@@ -1,4 +1,5 @@
 #include "ecmcFastSamplerService.h"
+#include "ecmcAsynPortDriver.h"
 #include "ecmcGlobalsExtern.h"
 #include "ecmcAxisBase.h"
 #include "ecmcAsynPortDriverUtils.h"
@@ -26,6 +27,7 @@ namespace {
 using Core=ecmcSamplerRuntime::Core;
 std::mutex control; // Never acquired by RT.
 bool accepting=false;
+bool parameterRuntimeOpen=false;
 std::condition_variable wakePublisher;
 
 // Providers must keep their storage live and synchronize writes with the
@@ -384,12 +386,19 @@ int ecmcFastSamplerPortStart() {
 }
 void ecmcFastSamplerRuntimeOpen() {
   std::lock_guard<std::mutex> lock(control);
+  parameterRuntimeOpen=true;
   accepting=port && ecmcSampler.open();
 }
 void ecmcFastSamplerRuntimeClose() {
   std::lock_guard<std::mutex> lock(control);
+  parameterRuntimeOpen=false;
   accepting=false;
   if (!ecmcSampler.close())
     while (!ecmcSampler.closed()) epicsThreadSleep(.001);
   wakePublisher.notify_one();
+}
+
+bool ecmcRuntimeParameterPage(unsigned page, std::string& output) {
+  std::unique_lock<std::mutex> lock(control,std::try_to_lock);
+  return lock.owns_lock() && parameterRuntimeOpen && ecmcParameterDiagnosticPage(page,output);
 }

@@ -12,6 +12,9 @@
 #include "ecmcRtLoggerPortDriver.h"
 #include "ecmcEcDiagCounter.h"
 #include "ecmcPlcDiagnostic.h"
+#include "ecmcFastSamplerService.h"
+#include <chrono>
+#include <string>
 #include "ecmcPlcProfile.h"
 #include "ecmcThreadTiming.h"
 #include "ecmcAxisDiagnosticText.h"
@@ -327,6 +330,9 @@ public:
     createRequiredParam("RTLOG_PLC_WRITE_ENABLED", asynParamInt32, &plcWriteEnabledParam_);
     setIntegerParam(0, plcWriteEnabledParam_, 0);
     createRequiredParam("RTLOG_PLC_SCAN_TIME", asynParamFloat64, &plcScanTimeParam_);
+    createRequiredParam("RTLOG_PARAM_DIAG_CMD", asynParamInt32, &paramDiagCmd_);
+    createRequiredParam("RTLOG_PARAM_DIAG_STAT", asynParamInt32, &paramDiagStat_);
+    createRequiredParam("RTLOG_PARAM_DIAG_DATA", asynParamInt8Array, &paramDiagData_);
     createRequiredParam("RTLOG_PLC_DIAG_CMD", asynParamInt32, &plcDiagCmd_);
     createRequiredParam("RTLOG_PLC_DIAG_STAT", asynParamInt32, &plcDiagStat_);
     createRequiredParam("RTLOG_PLC_DIAG_DATA", asynParamInt8Array, &plcDiagData_);
@@ -574,6 +580,13 @@ public:
       memcpy(value, message, *actual);
       return asynSuccess;
     }
+    if (user && user->reason == paramDiagData_) {
+      int addr=0;
+      if (getAddress(user,&addr) || addr || !value || !actual || paramDiagResponse_.size()>max) return asynError;
+      *actual=paramDiagResponse_.size();
+      memcpy(value,paramDiagResponse_.data(),*actual);
+      return asynSuccess;
+    }
     if (user && user->reason == plcDiagData_) {
       int addr=0;
       if (getAddress(user,&addr)) return asynError;
@@ -588,6 +601,12 @@ public:
       int addr = 0;
       if (getAddress(pasynUser, &addr) || addr != 0) return asynError;
       *value = plcWriteEnabled.load(std::memory_order_acquire);
+      return asynSuccess;
+    }
+    if (pasynUser && value && pasynUser->reason==paramDiagStat_) {
+      int addr=0;
+      if (getAddress(pasynUser,&addr) || addr) return asynError;
+      *value=paramDiagToken_;
       return asynSuccess;
     }
     if (pasynUser && value && pasynUser->reason==plcDiagStat_) {
@@ -755,6 +774,21 @@ public:
       }
       callParamCallbacks(plc);
       return asynSuccess;
+    }
+    if (pasynUser && pasynUser->reason==paramDiagStat_) return asynError;
+    if (pasynUser && pasynUser->reason==paramDiagCmd_) {
+      int addr=0;
+      if (getAddress(pasynUser,&addr) || addr || value<=0) return asynError;
+      const auto now=std::chrono::steady_clock::now();
+      if (now<paramDiagNext_) return asynError;
+      paramDiagNext_=now+std::chrono::seconds(1);
+      try {
+        std::string body;
+        if (!ecmcRuntimeParameterPage(static_cast<unsigned>(value)&65535u,body)) return asynError;
+        paramDiagResponse_="ECMCPARAM1 "+std::to_string(value)+"\n"+body;
+        paramDiagToken_=value;
+        return asynSuccess;
+      } catch (...) { return asynError; }
     }
     if (pasynUser && pasynUser->reason==plcDiagCmd_) {
       int addr=0;
@@ -1139,6 +1173,10 @@ private:
     }
     callParamCallbacks(0);
   }
+  int paramDiagCmd_=0, paramDiagStat_=0, paramDiagData_=0;
+  int paramDiagToken_=0;
+  std::string paramDiagResponse_;
+  std::chrono::steady_clock::time_point paramDiagNext_{};
   int plcDiagCmd_=0, plcDiagStat_=0, plcDiagData_=0;
   int plcScanTimeParam_=0;
   int plcProfileEnable_=0, plcProfileReset_=0, plcProfileCount_=0;

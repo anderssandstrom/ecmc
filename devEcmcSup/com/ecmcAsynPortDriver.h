@@ -132,6 +132,7 @@ public:
                                    const char **pptypeName,
                                    size_t      *psize);
 
+  bool parameterDiagnosticPage(unsigned page, std::string& output);
   virtual void      report(FILE *fp,
                            int   details);
   void              grepParam(FILE       *fp,
@@ -211,5 +212,7 @@ private:
   int epicsState_;
   std::map<std::string, std::string> paramAliases_;
 };
+
+bool ecmcParameterDiagnosticPage(unsigned page, std::string& output);
 
 #endif  /* ECMC_ASYN_PORT_DRIVER_H_ */

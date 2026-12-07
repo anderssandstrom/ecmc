@@ -19,6 +19,8 @@
 #include <math.h>
 #include <unistd.h>
 #include <atomic>
+#include <sstream>
+#include <locale>
 #include <new>
 #include <iocsh.h>
 
@@ -76,6 +78,7 @@ extern int epicsHookState;
 
 static initHookState currentEpicsState     = initHookAtIocBuild;
 static ecmcAsynPortDriver *ecmcAsynPortObj = NULL;
+static std::atomic<bool> parameterDiagIocReady{false};
 static std::atomic<const char *> appliedAsynStagger{"pending"};
 
 /** Callback hook for EPICS state.
@@ -142,6 +145,7 @@ static void getEpicsState(initHookState state) {
       ecmcAsynPortObj->refreshAllInUseParamsRT();
     }
     appliedAsynStagger.store(applied, std::memory_order_release);
+    parameterDiagIocReady.store(true, std::memory_order_release);
 
     break;
   }
@@ -1864,6 +1868,50 @@ void ecmcAsynPortDriver::report(FILE *fp, int details) {
     fprintf(fp, "  asyn_base_report_native:\n");
     asynPortDriver::report(fp, details);
   }
+}
+
+
+bool ecmcAsynPortDriver::parameterDiagnosticPage(unsigned page, std::string& output) {
+  constexpr size_t pageSize=32;
+  size_t total=ecmcParamAvailCount_;
+  for (const auto& child : auxiliaryPorts_) total+=child->ecmcParamAvailCount_;
+  const size_t start=static_cast<size_t>(page)*pageSize;
+  if (start>=total && page!=0) return false;
+  std::ostringstream out;
+  out.imbue(std::locale::classic());
+  out << total << " " << start << "\n";
+  size_t base=0;
+  auto emit=[&](ecmcAsynPortDriver* port) {
+    const size_t count=port->ecmcParamAvailCount_;
+    for (size_t i=start>base?start-base:0;i<count && base+i<start+pageSize;++i) {
+      auto* item=port->pEcmcParamAvailArray_[i];
+      if (!item || !item->getParamInfo()) continue;
+      const auto* info=item->getParamInfo();
+      auto field=[&](const char* value) {
+        static const char hex[]="0123456789abcdef";
+        if (value) for (const unsigned char* c=reinterpret_cast<const unsigned char*>(value);*c;++c)
+          out << hex[*c>>4] << hex[*c&15];
+      };
+      out << base+i << "\t"; field(port->portName); out << "\t";
+      field(info->name); out << "\t";
+      field(getEcDataTypeStr(item->getEcmcDataType())); out << "\t";
+      field(asynTypeToString(static_cast<long>(info->asynType))); out << "\t";
+      out << item->getEcmcBitCount() << "\t" << (info->dataIsArray?1:0) << "\n";
+    }
+    base+=count;
+  };
+  emit(this);
+  for (const auto& child : auxiliaryPorts_) {
+    if (base>=start+pageSize) break;
+    emit(child.get());
+  }
+  output=out.str();
+  return output.size()<=65500;
+}
+
+bool ecmcParameterDiagnosticPage(unsigned page, std::string& output) {
+  return parameterDiagIocReady.load(std::memory_order_acquire) &&
+         ecmcAsynPortObj && ecmcAsynPortObj->parameterDiagnosticPage(page,output);
 }
 
 void ecmcAsynPortDriver::grepParam(FILE *fp, const char *pattern, int details) {
