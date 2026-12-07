@@ -1896,7 +1896,14 @@ bool ecmcAsynPortDriver::parameterDiagnosticPage(unsigned page, std::string& out
       field(info->name); out << "\t";
       field(getEcDataTypeStr(item->getEcmcDataType())); out << "\t";
       field(asynTypeToString(static_cast<long>(info->asynType))); out << "\t";
-      out << item->getEcmcBitCount() << "\t" << (info->dataIsArray?1:0) << "\n";
+      out << item->getEcmcBitCount() << "\t" << (info->dataIsArray?1:0) << "\t";
+      field(info->initialized ? info->recordName : nullptr);
+      out << "\t" << (info->initialized ? info->sampleTimeCycles : -1) << "\t";
+      char groupEnv[64];
+      int group=-1;
+      if (ecmcAsynRefreshBalance::objectGroupEnv(info->name,true,groupEnv))
+        ecmcAsynRefreshBalance::parseGroup(getenv(groupEnv),group);
+      out << group << "\n";
     }
     base+=count;
   };
