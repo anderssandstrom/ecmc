@@ -1,4 +1,4 @@
-// Frozen DS402 reference: v11.0.8 and v11.2.4_RC1, identical blob 373b1d46073eb11a8935aac6cb1fe8342630511d.
+// Frozen DS402 reference: v11.2.4_RC1 blob 373b1d46073eb11a8935aac6cb1fe8342630511d; readEntries/errorReset match v11.0.8.
 // Only the class/include name is changed to allow side-by-side linking.
 /*************************************************************************\
 * Copyright (c) 2019 European Spallation Source ERIC
