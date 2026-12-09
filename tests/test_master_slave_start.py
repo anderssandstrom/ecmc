@@ -259,6 +259,41 @@ int main() {
     assert(a.executed == 1 && !a.getBusy());
     assert(std::abs(t.ecmcTrajectoryBase::getCurrentPosSet() - .1) < 1e-9);
   }
+  // A slave fault before the first trajectory execution must release
+  // master ownership, cancel the queued request and prevent replay.
+  {
+    ecmcAxisData d;
+    ecmcTrajectoryTrapetz t(d, .001);
+    ecmcAxisBase a(d, t);
+    ecmcAxisGroup masters, slaves;
+    masters.axis = &a; masters.data = &d; masters.trajectory = &t;
+    ecmcMasterSlaveStateMachine machine(nullptr, 0, "first move fault", .001, &masters, &slaves, 0, 0);
+    machine.validationOK_ = true;
+    machine.timeCounter_ = MST_SLV_START_DELAY_S;
+    machine.idleCounter_ = 3;
+    t.setAcc(1); t.setDec(1); t.setTargetVel(.4); t.setTargetPos(.2);
+    assert(a.setExecute(true) == 0 && a.autoEnableRequest_);
+    a.setEnable(true);
+    slaves.status.allEnableCmd = slaves.status.allEnabled = slaves.status.anyEnabled = true;
+    machine.stateIdle();
+    assert(machine.state_ == ECMC_MST_SLV_STATE_MASTERS);
+    slaves.error = ERROR_AXIS_SLAVED_AXIS_IN_ERROR;
+    for (int cycle = 0; cycle < 10 && machine.state_ != ECMC_MST_SLV_STATE_IDLE; ++cycle) {
+      machine.stateMaster();
+    }
+    assert(machine.state_ == ECMC_MST_SLV_STATE_IDLE);
+    assert(!a.getBusy() && !a.autoEnableRequest_ && a.executed == 0);
+    assert(slaves.requestedSource == ECMC_DATA_SOURCE_INTERNAL);
+    slaves.error = 0;
+    masters.setErrorReset();
+    slaves.status.allEnableCmd = slaves.status.allEnabled = slaves.status.anyEnabled = false;
+    slaves.status.allTrajExternal = slaves.status.anyTrajExternal = false;
+    for (int cycle = 0; cycle < 10; ++cycle) {
+      machine.stateIdle();
+      assert(a.tick() == 0);
+    }
+    assert(!slaves.blocked && !a.getBusy() && a.executed == 0);
+  }
   // Native execute may arrive on the final DISABLED cycle after explicit
   // enable. Losing globalBusy here leaves the group waiting for a master
   // request while the master waits for group readiness, until 0x1432f.
