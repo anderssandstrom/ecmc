@@ -111,6 +111,23 @@ ECMC_DS402_SWITCH_ON_INT_LIM 11*/
 void ecmcDriveDS402::readEntries(bool masterOK) {
   ecmcDriveBase::readEntries(masterOK);
 
+  // Do not advance the enable handshake from an invalid process image.
+  // A new enable request is required after communication returns.
+  if (!masterOK) {
+    controlWord_ = 0;
+    localEnabled_ = false;
+    enableAmpCmd_ = false;
+    localEnableAmpCmdOld_ = false;
+    data_->status_.statusWord_.enable = false;
+    data_->control_.controlWord_.enableCmd = false;
+    cycleCounter_ = 0;
+    if (enableStateMachine_ != ECMC_DS402_FAULT_STATE) {
+      enableStateMachine_ = startupFaultCleared_ ? ECMC_DS402_IDLE_STATE :
+                                                  ECMC_DS402_RESET_STATE;
+    }
+    return;
+  }
+
   if (cycleCounter_ > stateMachineTimeoutCycles_) {
     enableStateMachine_ = ECMC_DS402_FAULT_STATE;
     setErrorID(__FILE__,
@@ -152,6 +169,16 @@ void ecmcDriveDS402::readEntries(bool masterOK) {
            __LINE__);
   }
   ds402WarningOld_ = ds402Warning;
+
+  // Fault feedback has precedence over all enable-progress bits.
+  // Keep the startup/reset path separate so existing fault reset is retained.
+  if (ds402Fault &&
+      (enableStateMachine_ == ECMC_DS402_SWITCH_ON_DISABLED_STATE ||
+       enableStateMachine_ == ECMC_DS402_READY_TO_SWITCH_ON_STATE ||
+       enableStateMachine_ == ECMC_DS402_SWITCHED_ON_STATE ||
+       enableStateMachine_ == ECMC_DS402_OPERATION_ENABLED_STATE)) {
+    enableStateMachine_ = ECMC_DS402_FAULT_STATE;
+  }
 
   switch (enableStateMachine_) {
   case ECMC_DS402_IDLE_STATE:
@@ -236,6 +263,7 @@ void ecmcDriveDS402::readEntries(bool masterOK) {
     controlWord_           = 0;
     cycleCounter_          = 0;
     enableAmpCmd_          = false;
+    data_->status_.statusWord_.enable = false;
     data_->control_.controlWord_.enableCmd = false;
     setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_DRV_DS402_FAULT_STATE);
     break;
