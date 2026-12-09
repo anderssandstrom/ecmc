@@ -228,7 +228,8 @@ int main() {
       ecmcAxisData d;
       ecmcTrajectoryTrapetz t(d, .001);
       ecmcAxisBase a(d, t);
-      d.control_.command = d.status_.command = command;
+      d.control_.command = command;
+      d.status_.command = command;
       t.setAcc(1); t.setDec(1); t.setTargetVel(.4); t.setTargetPos(.2);
       assert(a.setExecute(true) == 0 && a.autoEnableRequest_);
       if (encoderWake) {
