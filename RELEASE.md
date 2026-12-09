@@ -1,5 +1,12 @@
 Release Notes
 ===
+# 11.2.4
+
+## Motion lifecycle
+
+* Clear the pending auto-enable/motion-start GlobalBusy flag and timer when execution is cancelled, including STOP after a slave drive fault before trajectory start. Cancel queued motion before invoking the sequencer so a sequencer error cannot bypass cleanup. Preserve trajectory-local Busy during deceleration.
+* Extend the hardware-free master/slave start regression with cancellation after enable feedback, with and without an injected slave-axis error, and verify no delayed motion after error reset.
+
 # 11.2.3
 
 Changes since 11.2.1.
