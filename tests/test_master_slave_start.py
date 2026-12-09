@@ -112,6 +112,7 @@ public:
   ecmcAxisGroupStatusSummary status{};
   ecmcTrajectoryBase *trajectory = nullptr;
   ecmcAxisBase *axis = nullptr;
+  ecmcAxisBase *peer = nullptr;
   ecmcAxisData *data = nullptr;
   bool blocked = false, enableRequested = false;
   bool otherMasterEnabled = true, otherMasterEnableCmd = true;
@@ -121,11 +122,15 @@ public:
   ecmcAxisGroupStatusSummary getStatusSummary(bool = true) {
     auto result = status;
     if (trajectory) {
-      result.anyEnabled = data->status_.statusWord_.enabled || otherMasterEnabled;
-      result.allEnabled = data->status_.statusWord_.enabled && otherMasterEnabled;
-      result.anyEnableCmd = data->status_.statusWord_.enable || otherMasterEnableCmd;
-      result.allEnableCmd = data->status_.statusWord_.enable && otherMasterEnableCmd;
-      result.anyBusy = result.allBusy = axis ? axis->getBusy() : trajectory->getBusy();
+      const bool peerEnabled = peer ? peer->data_.status_.statusWord_.enabled : otherMasterEnabled;
+      const bool peerEnableCmd = peer ? peer->getEnable() : otherMasterEnableCmd;
+      const bool axisBusy = axis ? axis->getBusy() : trajectory->getBusy();
+      result.anyEnabled = data->status_.statusWord_.enabled || peerEnabled;
+      result.allEnabled = data->status_.statusWord_.enabled && peerEnabled;
+      result.anyEnableCmd = data->status_.statusWord_.enable || peerEnableCmd;
+      result.allEnableCmd = data->status_.statusWord_.enable && peerEnableCmd;
+      result.anyBusy = axisBusy || (peer && peer->getBusy());
+      result.allBusy = axisBusy && (!peer || peer->getBusy());
       result.allAtTarget = !result.anyBusy;
     }
     result.firstErrorId = error;
@@ -138,6 +143,7 @@ public:
     ++enableCalls;
     enableRequested = value;
     if (axis) otherMasterEnableCmd = otherMasterEnabled = value;
+    if (peer) peer->setEnable(value);
     if (!value && trajectory) {
       data->status_.statusWord_.enable = data->status_.statusWord_.enabled = false;
       if (axis) axis->setEnable(false);
@@ -198,6 +204,63 @@ disabled = disabled.split('    statusWord.busy = false;', 1)[0]
 methods += '\nvoid ecmcAxisBase::clearDisabledBusy() {\n' + disabled + '\n}\n'
 main = r'''
 int main() {
+  // Idle enable ownership: stopping/disabling an independently enabled
+  // physical axis must not acquire motion ownership or disable its peer.
+  // Use real setExecute, autoEnableSM, trajectories and SM transitions;
+  // drive enable feedback and the sequencer/group boundaries are modeled.
+  for (bool autoDisableGroup : {false, true}) {
+    for (bool axisAutoDisable : {false, true}) {
+      for (bool smBeforeAxisTick : {false, true}) {
+        ecmcAxisData loData, hiData;
+        ecmcTrajectoryTrapetz loTraj(loData, .001), hiTraj(hiData, .001);
+        ecmcAxisBase lo(loData, loTraj), hi(hiData, hiTraj);
+        ecmcAxisGroup masters, slaves;
+        slaves.axis = &lo; slaves.data = &loData;
+        slaves.trajectory = &loTraj; slaves.peer = &hi;
+        slaves.autoDisableEnabled = axisAutoDisable;
+        ecmcMasterSlaveStateMachine sm(nullptr, 0, "idle enable ownership",
+                                        .001, &masters, &slaves, 0, autoDisableGroup);
+        sm.validationOK_ = true;
+        sm.timeCounter_ = MST_SLV_START_DELAY_S;
+        sm.idleCounter_ = 3;
+        for (auto* a : {&lo, &hi}) {
+          a->trajectory.setAcc(1); a->trajectory.setDec(1);
+          a->trajectory.setTargetVel(.4);
+        }
+        auto checkIdle = [&]() {
+          assert(!loData.status_.statusWord_.localBusy && !loData.status_.statusWord_.globalBusy);
+          assert(!hiData.status_.statusWord_.localBusy && !hiData.status_.statusWord_.globalBusy);
+          assert(sm.state_ == ECMC_MST_SLV_STATE_IDLE);
+          assert(slaves.enableCalls == 0 && masters.enableCalls == 0);
+          assert(!slaves.blocked && !masters.blocked);
+          assert(lo.executed == 0 && hi.executed == 0);
+        };
+        auto cycle = [&]() {
+          checkIdle();
+          if (smBeforeAxisTick) sm.execute();
+          assert(lo.tick() == 0 && hi.tick() == 0);
+          if (!smBeforeAxisTick) sm.execute();
+          checkIdle();
+        };
+        // Exercise both directions: LO disable leaves HI enabled and vice versa.
+        for (auto* disabled : {&lo, &hi}) {
+          auto* retained = disabled == &lo ? &hi : &lo;
+          lo.setEnable(true); hi.setEnable(true);
+          for (int i = 0; i < 250; ++i) {
+            cycle();
+            assert(lo.getEnable() && hi.getEnable());
+          }
+          disabled->setEnable(false);
+          checkIdle(); // Observe even a transient Busy before the next RT tick.
+          for (int i = 0; i < 250; ++i) {
+            cycle();
+            assert(!disabled->getEnable() && !disabled->data_.status_.statusWord_.enabled);
+            assert(retained->getEnable() && retained->data_.status_.statusWord_.enabled);
+          }
+        }
+      }
+    }
+  }
   // Regression: STOP (including motor-record STOP after a drive fault)
   // can arrive after enable feedback but before queued motion executes.
   // No DISABLED cycle may be needed to release global Busy.
