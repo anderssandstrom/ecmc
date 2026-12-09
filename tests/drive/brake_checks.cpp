@@ -3,6 +3,7 @@
 // DOC/INFERRED/COMPAT labels and open decisions: ../EXPECTATIONS.md (B1/B2).
 #include "ecmcDriveStepper.h"
 #include "ecmcDriveDS402.h"
+#include "ecmcDriveDS402Baseline.h"
 #include "ecmcAxisData.h"
 #include <cassert>
 #include <cstdio>
@@ -649,11 +650,57 @@ static void ds402LifecycleAudit() {
   if (failures) throw std::runtime_error("DS402 lifecycle audit: " + std::to_string(failures) + " failures");
 }
 
+static void ds402Differential() {
+  for (bool brake : {false, true}) for (int open : {0, 1, 3, 10})
+    for (int close : {0, 1, 3, 10}) for (bool startupFault : {false, true}) {
+      Bench<ecmcDriveDS402> current(open, close);
+      Bench<ecmcDriveDS402Baseline> reference(open, close);
+      CHECK(current.drive->setEnableBrake(brake) == 0);
+      CHECK(reference.drive->setEnableBrake(brake) == 0);
+      auto command = [&](bool enabled) { current.command(enabled); reference.command(enabled); };
+      auto tick = [&](uint64_t word) {
+        current.tickWord(word); reference.tickWord(word);
+        CHECK(current.control.value == reference.control.value);
+        CHECK(current.brake.value == reference.brake.value);
+        CHECK(current.drive->getEnable() == reference.drive->getEnable());
+        CHECK(current.drive->getEnabled() == reference.drive->getEnabled());
+        CHECK(current.drive->getEnabledLocal() == reference.drive->getEnabledLocal());
+        CHECK(current.drive->getErrorID() == reference.drive->getErrorID());
+        CHECK(current.drive->getWarningID() == reference.drive->getWarningID());
+        CHECK(current.data.status_.statusWord_.enable == reference.data.status_.statusWord_.enable);
+        CHECK(current.data.control_.controlWord_.enableCmd == reference.data.control_.controlWord_.enableCmd);
+      };
+      context = "DS402 differential brake=" + std::to_string(brake) +
+                " open=" + std::to_string(open) + " close=" + std::to_string(close) +
+                " startupFault=" + std::to_string(startupFault);
+      for (int i = 0; i < 8; ++i) tick(startupFault ? 0x08 : 0x40);
+      for (int i = 0; i < 8; ++i) tick(0x40);
+      for (int restart = 0; restart < 3; ++restart) {
+        command(true);
+        for (int i = 0; i < 60; ++i) {
+          const auto cw = reference.control.value;
+          uint64_t response = cw == 6 ? 0x21 : cw == 7 ? 0x23 : cw == 15 ? 0x27 : 0x40;
+          if (i % 11 == 0) response |= 0x80;
+          tick(response);
+        }
+        CHECK(current.drive->getEnabled());
+        command(false);
+        for (int i = 0; i < 40; ++i) {
+          const auto cw = reference.control.value;
+          tick(cw == 15 ? 0x27 : 0x40);
+        }
+        CHECK(!current.drive->getEnabled());
+        CHECK(current.control.value == 0);
+      }
+    }
+  std::cout << "PASS DS402 differential: 64 configurations, 192 normal enable/disable sequences\n";
+}
+
 int main() {
   try {
     driveLookupCompensation(); reducedTorque(); timing(); feedbackLoss(); feedbackLossWithoutBrake(); cancellationAndReenable();
     interlocksAndTimeout(); delayedDisableAcknowledgement(); configurationAndFaults();
-    boundedSignalTraces(); ds402Integration(); ds402LifecycleAudit();
+    boundedSignalTraces(); ds402Integration(); ds402Differential(); ds402LifecycleAudit();
     std::cout << "Drive brake: " << scenarios << " scenarios, " << cycles
               << " production cycles passed.\n";
   } catch (const std::exception &error) {
