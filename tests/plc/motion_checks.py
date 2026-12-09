@@ -54,28 +54,39 @@ expect global.position 0
 set global.execute 1
 step 2000
 ''')
-    # Actual PLC wrappers: a halt and a new absolute request in one scan.
-    # Use separate edge instances for the old and replacement request.
+    # STOP is asynchronous: a replacement command in the same scan must
+    # not bypass LocalBusy. Retry only after stop completion and error reset.
     restart = '''
 global.power := mc_power(1, global.enable);
 global.move := mc_move_abs(1, global.execute, 1, 2, 10, 10);
 if (global.halt) { global.halt_result := mc_halt(1, 0); };
+if (global.reset) { global.reset_result := mc_reset(1); };
 global.restart_result := mc_move_abs(1, global.restart, 0.5, 2, 10, 10);
 ''' + status
     suite.case('halt_then_new_move_same_scan', restart,
-               dict(done, position=0.5, halt_result=0, restart_result=0),
-               setup + 'var global.restart 0\n', '''
+               dict(done, position=0.5, halt_result=0, restart_result=0, reset_result=0),
+               setup + 'var global.restart 0\nvar global.reset 0\n', '''
 step 10
 set global.execute 1
-run 1
-expect global.move 0
+step 100
+expect global.busy 1
 set global.execute 0
 set global.halt 1
 set global.restart 1
 run 1
 expect global.halt_result 0
-expect global.restart_result 0
+expect global.restart_result 82716
 set global.halt 0
+set global.restart 0
+step 500
+expect global.busy 0
+expect_axis 1 velocity 0
+set global.reset 1
+run 1
+set global.reset 0
+step 10
+expect global.error 0
+set global.restart 1
 step 2000
 expect_axis 1 velocity 0
 ''')
