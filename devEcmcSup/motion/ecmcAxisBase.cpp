@@ -1503,6 +1503,22 @@ int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {
     bumpMotionCommandExecuteCounter();
   }
 
+  // Cancel queued motion before calling the sequencer: even a failed STOP
+  // must not leave a pending start or its global Busy flag behind.
+  // Local Busy remains owned by the trajectory (including a stop ramp).
+  if (!execute) {
+    if (autoEnableRequest_ || motionStartPending_) {
+      getSeq()->setGlobalBusy(false);
+      autoEnableTimeCounter_ = 0;
+    }
+    if (autoEnableRequest_ && encoderPowerEnablePending_) {
+      encoderPowerEnablePending_ = false;
+      if (!getEnable()) data_.control_.controlWord_.enableCmd = false;
+    }
+    autoEnableRequest_ = false;
+    motionStartPending_ = false;
+  }
+
   // Internal trajectory source
   if (data_.status_.statusWord_.trajsource == ECMC_DATA_SOURCE_INTERNAL) {
     // Allow direct homing without enable
@@ -1536,19 +1552,6 @@ int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {
 
     if (error) {      
       return setErrorID(__FILE__, __FUNCTION__, __LINE__, error);
-    }
-  }
-
-  if(!execute) {
-    if (autoEnableRequest_ && encoderPowerEnablePending_) {
-      encoderPowerEnablePending_ = false;
-      if (!getEnable()) data_.control_.controlWord_.enableCmd = false;
-      getSeq()->setGlobalBusy(false);
-    }
-    autoEnableRequest_ = false;
-    if (motionStartPending_) {
-      motionStartPending_ = false;
-      getSeq()->setGlobalBusy(false);
     }
   }
 
