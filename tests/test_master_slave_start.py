@@ -198,6 +198,27 @@ disabled = disabled.split('    statusWord.busy = false;', 1)[0]
 methods += '\nvoid ecmcAxisBase::clearDisabledBusy() {\n' + disabled + '\n}\n'
 main = r'''
 int main() {
+  // Regression: STOP (including motor-record STOP after a drive fault)
+  // can arrive after enable feedback but before queued motion executes.
+  // No DISABLED cycle may be needed to release global Busy.
+  for (bool driveFault : {false, true}) {
+    ecmcAxisData d;
+    ecmcTrajectoryTrapetz t(d, .001);
+    ecmcAxisBase a(d, t);
+    t.setAcc(1); t.setDec(1); t.setTargetVel(.4); t.setTargetPos(.2);
+    assert(a.setExecute(true) == 0);
+    assert(a.autoEnableRequest_ && a.getBusy() && !t.getBusy());
+    a.setEnable(true);
+    a.autoEnableTimeCounter_ = .1;
+    if (driveFault) a.setErrorID(ERROR_AXIS_SLAVED_AXIS_IN_ERROR);
+    assert(a.setExecute(false) == 0);
+    assert(!a.autoEnableRequest_ && !a.motionStartPending_);
+    assert(!d.status_.statusWord_.globalBusy && !a.getBusy());
+    assert(a.autoEnableTimeCounter_ == 0 && a.executed == 0);
+    a.errorReset();
+    for (int cycle = 0; cycle < 10; ++cycle) assert(a.tick() == 0);
+    assert(!a.getBusy() && a.executed == 0);
+  }
   // Native execute may arrive on the final DISABLED cycle after explicit
   // enable. Losing globalBusy here leaves the group waiting for a master
   // request while the master waits for group readiness, until 0x1432f.
