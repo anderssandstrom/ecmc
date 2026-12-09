@@ -3,7 +3,7 @@ project(ecmcDriveBrakeTests LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(SUP "${CMAKE_CURRENT_SOURCE_DIR}/../../devEcmcSup")
-add_executable(driveBrakeTests brake_checks.cpp support.cpp
+add_executable(driveBrakeTests brake_checks.cpp support.cpp ds402_baseline.cpp
   "${SUP}/motion/ecmcDriveBase.cpp"
   "${SUP}/motion/ecmcDriveStepper.cpp"
   "${SUP}/motion/ecmcDriveDS402.cpp"
