@@ -79,6 +79,7 @@ struct ecmcAxisBase {
   bool enabled = true, enable = true, moving = false;
   int fault = 0, startError = 0, pvtError = 0, enableError = 0;
   int stops = 0, moves = 0, pvtStarts = 0;
+  int stopDelay = 0;
   int getAxisID() { return 1; }
   ecmcAxisPVTSequence *getPVTObject() { return &pvt; }
   Seq *getSeq() { return &seq; }
@@ -105,7 +106,8 @@ struct ecmcAxisBase {
     if (pvtError) return pvtError;
     ++pvtStarts; moving = true; pvt.busy = true; return 0;
   }
-  int stopMotion(int) { ++stops; moving = false; pvt.busy = false; return 0; }
+  int stopMotion(int) { ++stops; if (!stopDelay) moving = false; pvt.busy = false; return 0; }
+  void tick() { if (stops && stopDelay && --stopDelay == 0) moving = false; }
   void setTargetPosToCurrSetPos() {}
   int setCommand(int) { return 0; }
 };
@@ -181,6 +183,53 @@ int main() {
               << " stops=" << first.stops << " busy=" << controller.getBusy()
               << " firstMoving=" << first.moving << " error=" << controller.getErrorID()
               << " state=" << controller.getSMState() << std::endl;
+    failures += !pass;
+  }
+  // Model a deceleration ramp: controller Busy must remain until both axes
+  // report trajectory idle, and no extra stop is required to finish the ramp.
+  {
+    ecmcAxisBase first, second;
+    first.stopDelay = 5;
+    second.startError = ERROR_AXIS_BLOCKED;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.addAxis(&second);
+    controller.setExecute(true);
+    controller.execute();
+    controller.execute();
+    bool pass = first.moving && first.stops == 1 &&
+                controller.getBusy() && controller.getSMState() == ECMC_PVT_ABORT;
+    for (int cycle = 0; cycle < 5; ++cycle) {
+      controller.execute();
+      pass &= controller.getBusy() && first.moving;
+      first.tick();
+    }
+    controller.execute();
+    pass &= !controller.getBusy() && !first.moving &&
+            controller.getSMState() == ECMC_PVT_IDLE &&
+            controller.getErrorID() == ERROR_AXIS_BLOCKED && first.stops == 1;
+    std::cout << (pass ? "PASS " : "FAIL ") << "partial startup abort waits for deceleration" << std::endl;
+    failures += !pass;
+  }
+  // Successful profile execution and completion must not call stopMotion.
+  {
+    ecmcAxisBase first, second;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.addAxis(&second);
+    controller.setExecute(true);
+    for (int cycle = 0; cycle < 1050; ++cycle) {
+      controller.execute();
+      if (controller.getSMState() == ECMC_PVT_WAIT_FOR_AXES_TO_REACH_START)
+        first.moving = second.moving = false;
+    }
+    bool pass = first.moves == 1 && second.moves == 1 &&
+                first.pvtStarts == 1 && second.pvtStarts == 1 &&
+                first.stops == 0 && second.stops == 0 &&
+                !first.pvt.busy && !second.pvt.busy && !controller.getBusy() &&
+                controller.getSMState() == ECMC_PVT_IDLE && controller.getErrorID() == 0 &&
+                !first.seq.globalBusy && !second.seq.globalBusy;
+    std::cout << (pass ? "PASS " : "FAIL ") << "normal multi-axis profile completion" << std::endl;
     failures += !pass;
   }
   return failures ? 1 : 0;
