@@ -14,6 +14,7 @@ repo = Path(__file__).resolve().parents[1]
 sup = repo / 'devEcmcSup'
 source = (sup / 'motion/ecmcMasterSlaveStateMachine.cpp').read_text()
 axis_source = (sup / 'motion/ecmcAxisBase.cpp').read_text()
+seq_source = (sup / 'motion/ecmcAxisSequencer.cpp').read_text()
 header = (sup / 'motion/ecmcMasterSlaveStateMachine.h').read_text()
 group_header = (sup / 'motion/ecmcAxisGroup.h').read_text()
 
@@ -40,18 +41,28 @@ preamble = r'''
 #define ecmcRtLoggerLogInfo(...) ((void)0)
 #define ecmcRtLoggerLogError(...) ((void)0)
 #define ecmcRtLoggerLogDebug(...) ((void)0)
+#define ecmcRtLoggerPortDriverGetCountEnableCommands(...) false
 '''
 start = group_header.index('struct ecmcAxisGroupStatusSummary')
 preamble += group_header[start:group_header.index('};', start) + 2]
 preamble += r'''
 
-class ecmcAxisSequencer {
+class ecmcAxisSequencer : public ecmcError {
 public:
+  bool productionStop = false;
+  bool executeOld_ = false, seqInProgress_ = false, localSeqBusy_ = false;
+  int seqState_ = 0;
+  ecmcAxisData *data_;
+  ecmcTrajectoryBase *traj_;
+  int stopPositionProduction(bool execute);
+  void setTrajAccAndDec();
+  bool getBusy();
   ecmcAxisData &data;
   ecmcTrajectoryBase &trajectory;
-  ecmcAxisSequencer(ecmcAxisData &d, ecmcTrajectoryBase &t) : data(d), trajectory(t) {}
+  ecmcAxisSequencer(ecmcAxisData &d, ecmcTrajectoryBase &t) : data_(&d), traj_(&t), data(d), trajectory(t) {}
   void setGlobalBusy(bool busy) { data.status_.statusWord_.globalBusy = busy; }
   int setExecute(bool execute) {
+    if (productionStop && !execute) return stopPositionProduction(execute);
     data.status_.statusWord_.execute = execute;
     const int result = trajectory.setExecute(execute);
     data.status_.statusWord_.localBusy = trajectory.getBusy();
@@ -65,6 +76,32 @@ public:
   ecmcAxisSequencer seq_;
   ecmcAsynDataItem publication;
   bool blocked = false, startupHeld = false;
+  bool productionEnable = false;
+  int enableDelay = 0, disableDelay = 0, feedbackCountdown = 0;
+  bool feedbackTarget = false;
+  struct Encoder { bool hwReady() { return true; } bool getPowerEnable() { return false; } void wakePower() {} } encoder;
+  Encoder* encArray_[1] = {&encoder};
+  struct Monitor { bool getSafetyInterlock() { return false; } bool getEnableAtTargetMon() { return true; } } monitor;
+  struct Filter { void initFilter(double) {} } filter;
+  Filter *extEncVeloFilter_ = &filter, *extTrajVeloFilter_ = &filter;
+  ecmcTrajectoryBase *traj_ = &trajectory;
+  double autoDisbleTimeCounter_ = 0;
+  bool autoDisableAtTargetLatched_ = false, enableAutoResetError_ = false, firstEnableDone_ = false;
+  int mrStopRequests = 0;
+  int setEnableProduction(bool);
+  int setEnableLocal(bool);
+  void updateEnabledState();
+  void updatePositionBusy();
+  bool getBlockCom() { return false; }
+  int validate() { return 0; }
+  int setExternalCommandBlockedError() { return ERROR_AXIS_BUSY; }
+  int setMasterSlaveCommandBlockedError() { return ERROR_AXIS_BUSY; }
+  Encoder* getEnc() { return &encoder; }
+  Monitor* getMon() { return &monitor; }
+  void bumpMotionCommandRequestCounter() {}
+  void setMRStop(bool value) { if (value) ++mrStopRequests; }
+  enum TestAxisState { ECMC_AXIS_STATE_DISABLED, ECMC_AXIS_STATE_ENABLED, ECMC_AXIS_STATE_STARTUP };
+  TestAxisState axisState_ = ECMC_AXIS_STATE_DISABLED;
   bool enableAutoEnable_ = true, autoEnableRequest_ = false, motionStartPending_ = false;
   bool encoderPowerEnablePending_ = false, encoderPowerMoveCompleted_ = false;
   bool encoderPowerReady() { return true; }
@@ -94,14 +131,30 @@ public:
   void bumpMotionCommandExecuteCounter() { ++executed; }
   void clearStaleSoftLimitInterlockForValidTarget() {}
   int setEnable(bool enabled) {
+    if (productionEnable) {
+      const bool changed = enabled != getEnable();
+      const int result = setEnableProduction(enabled);
+      if (!result && changed) {
+        feedbackTarget = enabled;
+        feedbackCountdown = enabled ? enableDelay : disableDelay;
+        if (!feedbackCountdown) data_.status_.statusWord_.enabled = enabled;
+      }
+      return result;
+    }
     if (!enabled) setExecute(false, true);
     data_.status_.statusWord_.enable = data_.status_.statusWord_.enabled = enabled;
     trajectory.setEnable(enabled);
     return 0;
   }
   double tick() {
+    if (productionEnable) {
+      if (feedbackCountdown > 0 && --feedbackCountdown == 0)
+        data_.status_.statusWord_.enabled = feedbackTarget;
+      updateEnabledState();
+    }
     const double position = trajectory.getNextPosSet();
-    data_.status_.statusWord_.localBusy = trajectory.getBusy();
+    if (productionEnable) updatePositionBusy();
+    else data_.status_.statusWord_.localBusy = trajectory.getBusy();
     autoEnableSM();
     data_.statusOld_ = data_.status_;
     return position;
@@ -192,6 +245,39 @@ methods += '\n'.join(method(signature, axis_source) for signature in (
     'int ecmcAxisBase::setExecute(bool execute) {',
     'int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {',
     'void ecmcAxisBase::autoEnableSM() {'))
+# Production enable handling with hardware/filter/MR boundaries stubbed.
+methods += method('int ecmcAxisBase::setEnable(bool enable)', axis_source).replace(
+    'ecmcAxisBase::setEnable(', 'ecmcAxisBase::setEnableProduction(', 1)
+methods += method('int ecmcAxisBase::setEnableLocal(bool enable)', axis_source).replace(
+    'mon_->getEnableAtTargetMon()', 'getMon()->getEnableAtTargetMon()')
+methods += method('void ecmcAxisSequencer::setTrajAccAndDec()', seq_source)
+methods += method('bool ecmcAxisSequencer::getBusy()', seq_source)
+# Production common STOP setup and MOVEABS falling-edge branch.
+seq_execute = method('int ecmcAxisSequencer::setExecute(bool execute)', seq_source)
+stop_setup = seq_execute.split('  if (execRisingEdge) {', 1)[0]
+pos_case = seq_execute.split('  case ECMC_CMD_MOVEABS:', 1)[1].split(
+    '  case ECMC_CMD_MOVEMODULO:', 1)[0]
+pos_stop = pos_case[pos_case.rindex('    errorCode = traj_->setExecute(statusWord.execute);'):]
+pos_stop = pos_stop.split('    break;', 1)[0]
+methods += '\n' + stop_setup.replace('ecmcAxisSequencer::setExecute(', 'ecmcAxisSequencer::stopPositionProduction(', 1)
+methods += '\n  assert(!execute && !execRisingEdge && status.command == ECMC_CMD_MOVEABS);\n'
+methods += pos_stop + '\n  return 0;\n}\n'
+# Operational axis states, excluding startup.
+operational = axis_source.split('case ECMC_AXIS_STATE_DISABLED:', 1)[1].split(
+    '  const bool logAxisStateChange', 1)[0]
+methods += '\nvoid ecmcAxisBase::updateEnabledState() {\n'
+methods += '  auto &status = data_.status_; auto &statusWord = status.statusWord_;\n'
+methods += '  const bool masterOK = true;\n  switch (axisState_) {\ncase ECMC_AXIS_STATE_DISABLED:'
+methods += operational + '\n}\n'
+busy = seq_source.split('// Reset busy (set in setExecute)', 1)[1].split(
+    '// Set target position for different scenarios', 1)[0]
+normal_busy = busy.split('// Normal motion', 1)[1].split('\n', 2)[1]
+assert 'statusWord.localBusy' in normal_busy
+methods += '\nvoid ecmcAxisBase::updatePositionBusy() {\n'
+methods += '  auto &statusWord = data_.status_.statusWord_;\n'
+methods += '  const bool trajBusy = trajectory.getBusy(), axisEnabled = statusWord.enabled;\n'
+methods += '  const bool startupFinished = data_.status_.startupFinsished;\n'
+methods += normal_busy + '\n}\n'
 methods += r'''
 int ecmcMasterSlaveStateMachine::initAsyn() { return 0; }
 void ecmcMasterSlaveStateMachine::refreshAsyn() {}
@@ -257,6 +343,63 @@ int main() {
             assert(!disabled->getEnable() && !disabled->data_.status_.statusWord_.enabled);
             assert(retained->getEnable() && retained->data_.status_.statusWord_.enabled);
           }
+        }
+      }
+    }
+  }
+  // Production enable and MOVEABS STOP with delayed amplifier/brake feedback.
+  for (int openDelay : {0, 1, 50, 250}) {
+    for (int closeDelay : {0, 1, 50, 250}) {
+      for (bool smBeforeAxisTick : {false, true}) {
+        ecmcAxisData loData, hiData;
+        ecmcTrajectoryTrapetz loTraj(loData, .001), hiTraj(hiData, .001);
+        ecmcAxisBase lo(loData, loTraj), hi(hiData, hiTraj);
+        ecmcAxisGroup masters, slaves;
+        slaves.axis = &lo; slaves.data = &loData; slaves.trajectory = &loTraj; slaves.peer = &hi;
+        slaves.autoDisableEnabled = false;
+        ecmcMasterSlaveStateMachine sm(nullptr, 0, "delayed idle disable",
+                                        .001, &masters, &slaves, 0, 1);
+        sm.validationOK_ = true;
+        sm.timeCounter_ = MST_SLV_START_DELAY_S;
+        sm.idleCounter_ = 3;
+        for (auto* a : {&lo, &hi}) {
+          a->productionEnable = a->seq_.productionStop = true;
+          a->enableDelay = openDelay; a->disableDelay = closeDelay;
+          a->data_.status_.startupFinsished = true;
+          a->trajectory.setAcc(1); a->trajectory.setDec(1);
+          a->trajectory.setTargetVel(.4);
+        }
+        auto check = [&]() {
+          assert(!lo.getBusy() && !hi.getBusy());
+          assert(!lo.seq_.getBusy() && !hi.seq_.getBusy());
+          assert(sm.state_ == ECMC_MST_SLV_STATE_IDLE);
+          assert(slaves.enableCalls == 0 && masters.enableCalls == 0);
+          assert(!slaves.blocked && !masters.blocked);
+          assert(lo.executed == 0 && hi.executed == 0);
+        };
+        auto cycle = [&]() {
+          check();
+          if (smBeforeAxisTick) { sm.execute(); check(); }
+          assert(lo.tick() == 0); check();
+          assert(hi.tick() == 0); check();
+          if (!smBeforeAxisTick) { sm.execute(); check(); }
+        };
+        for (auto* disabled : {&lo, &hi}) {
+          auto* retained = disabled == &lo ? &hi : &lo;
+          assert(lo.setEnable(true) == 0 && hi.setEnable(true) == 0);
+          for (int i = 0; i < openDelay + 250; ++i) cycle();
+          assert(loData.status_.statusWord_.enabled && hiData.status_.statusWord_.enabled);
+          assert(disabled->setEnable(false) == 0);
+          assert(!disabled->data_.control_.controlWord_.enableCmd);
+          assert(disabled->mrStopRequests > 0);
+          check();
+          for (int i = 0; i < closeDelay + 250; ++i) {
+            cycle();
+            assert(!disabled->getEnable());
+            assert(retained->getEnable() && retained->data_.status_.statusWord_.enabled);
+            assert(retained->data_.control_.controlWord_.enableCmd);
+          }
+          assert(!disabled->data_.status_.statusWord_.enabled);
         }
       }
     }
