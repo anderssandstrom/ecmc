@@ -54,30 +54,32 @@ expect global.position 0
 set global.execute 1
 step 2000
 ''')
-    # STOP is asynchronous: a replacement command in the same scan must
-    # not bypass LocalBusy. Retry only after stop completion and error reset.
+    # PLC wrappers share execute-edge state per axis, not per call site.
+    # Use one command stream. A falling edge explicitly stops execution.
     restart = '''
 global.power := mc_power(1, global.enable);
-global.move := mc_move_abs(1, global.execute, 1, 2, 10, 10);
-if (global.halt) { global.halt_result := mc_halt(1, 0); };
+if (global.halt) {
+    global.halt_result := mc_halt(1, 1);
+    global.release_edge := mc_move_abs(1, 0, global.target, 2, 10, 10);
+};
 if (global.reset) { global.reset_result := mc_reset(1); };
-global.restart_result := mc_move_abs(1, global.restart, 0.5, 2, 10, 10);
+global.move := mc_move_abs(1, global.execute, global.target, 2, 10, 10);
 ''' + status
     suite.case('halt_then_new_move_same_scan', restart,
-               dict(done, position=0.5, halt_result=0, restart_result=0, reset_result=0),
-               setup + 'var global.restart 0\nvar global.reset 0\n', '''
+               dict(done, position=0.5, halt_result=0, release_edge=0, reset_result=0),
+               setup + 'var global.reset 0\n', '''
 step 10
 set global.execute 1
-step 100
+run 1
+expect global.move 0
 expect global.busy 1
-set global.execute 0
+set global.target 0.5
 set global.halt 1
-set global.restart 1
 run 1
 expect global.halt_result 0
-expect global.restart_result 82716
+expect global.move 82716
 set global.halt 0
-set global.restart 0
+set global.execute 0
 step 500
 expect global.busy 0
 expect_axis 1 velocity 0
@@ -86,7 +88,27 @@ run 1
 set global.reset 0
 step 10
 expect global.error 0
-set global.restart 1
+set global.execute 1
+step 2000
+expect_axis 1 velocity 0
+''')
+    suite.case('halt_active_move_then_restart', restart,
+               dict(done, position=0.5, halt_result=0, release_edge=0, reset_result=0),
+               setup + 'var global.reset 0\n', '''
+step 10
+set global.execute 1
+step 100
+expect global.busy 1
+set global.execute 0
+set global.halt 1
+step 1
+set global.halt 0
+expect global.busy 1
+step 500
+expect global.busy 0
+expect_axis 1 velocity 0
+set global.target 0.5
+set global.execute 1
 step 2000
 expect_axis 1 velocity 0
 ''')
