@@ -219,6 +219,46 @@ int main() {
     for (int cycle = 0; cycle < 10; ++cycle) assert(a.tick() == 0);
     assert(!a.getBusy() && a.executed == 0);
   }
+  // Exercise the shared cancellation path for each command kind.
+  // The sequencer boundary in this harness is a trapezoidal trajectory stub:
+  // this tests pending ownership, not actual homing/PVT execution.
+  for (auto command : {ECMC_CMD_MOVEABS, ECMC_CMD_MOVEREL, ECMC_CMD_MOVEVEL,
+                       ECMC_CMD_HOMING, ECMC_CMD_MOVEPVTABS}) {
+    for (bool encoderWake : {false, true}) {
+      ecmcAxisData d;
+      ecmcTrajectoryTrapetz t(d, .001);
+      ecmcAxisBase a(d, t);
+      d.control_.command = d.status_.command = command;
+      t.setAcc(1); t.setDec(1); t.setTargetVel(.4); t.setTargetPos(.2);
+      assert(a.setExecute(true) == 0 && a.autoEnableRequest_);
+      if (encoderWake) {
+        a.encoderPowerEnablePending_ = true;
+        a.motionStartPending_ = true;
+      } else {
+        a.setEnable(true);
+      }
+      assert(a.setExecute(false) == 0);
+      assert(!a.autoEnableRequest_ && !a.motionStartPending_);
+      assert(!a.encoderPowerEnablePending_ && !a.getBusy());
+      for (int cycle = 0; cycle < 10; ++cycle) assert(a.tick() == 0);
+      assert(a.executed == 0);
+    }
+  }
+  // Cancel and explicitly request a new target before the next RT tick.
+  {
+    ecmcAxisData d;
+    ecmcTrajectoryTrapetz t(d, .001);
+    ecmcAxisBase a(d, t);
+    t.setAcc(1); t.setDec(1); t.setTargetVel(.4); t.setTargetPos(.2);
+    assert(a.setExecute(true) == 0);
+    a.setEnable(true);
+    assert(a.setExecute(false) == 0 && !a.getBusy());
+    t.setTargetPos(.1);
+    assert(a.setExecute(true) == 0);
+    for (int cycle = 0; cycle < 2000; ++cycle) a.tick();
+    assert(a.executed == 1 && !a.getBusy());
+    assert(std::abs(t.ecmcTrajectoryBase::getCurrentPosSet() - .1) < 1e-9);
+  }
   // Native execute may arrive on the final DISABLED cycle after explicit
   // enable. Losing globalBusy here leaves the group waiting for a master
   // request while the master waits for group readiness, until 0x1432f.
