@@ -162,16 +162,20 @@ void ecmcPVTController::execute() {
       busy_ = 0;
       break;
     case ECMC_PVT_ENABLE_AXES:      
-      if(setEnable(1) < 0) {
-        state_ = ECMC_PVT_ERROR;
+      error = setEnable(1);
+      if(error) {
+        setErrorID(error);
+        abortPVT();
         ecmcRtLoggerLogError("%s/%s:%d: ERROR: PVT controller execute failed: enabling axes failed.\n",
                __FILE__,
                __FUNCTION__,
                __LINE__);
+        break;
       }
       enabledState = checkEnabledState(1);
       if(enabledState < 0) {
-        state_ = ECMC_PVT_ERROR;
+        setErrorID(ERROR_PVT_CTRL_AXIS_NULL);
+        abortPVT();
         ecmcRtLoggerLogError("%s/%s:%d: ERROR: PVT controller execute failed: enabled-state check failed.\n",
                __FILE__,
                __FUNCTION__,
@@ -190,7 +194,7 @@ void ecmcPVTController::execute() {
       error = triggMoveAxesToStart();
       if(error) {
         setErrorID(error);
-        state_ = ECMC_PVT_ERROR;
+        abortPVT();
         ecmcRtLoggerLogError("%s/%s:%d: ERROR: PVT controller execute failed: axis error while triggering move to start position.\n",
                __FILE__,
                __FUNCTION__,
@@ -211,7 +215,7 @@ void ecmcPVTController::execute() {
       axesAtStartPosition = axesAtStart();
       if(axesAtStartPosition < 0) {
         setErrorID(-axesAtStartPosition);
-        state_ = ECMC_PVT_ERROR;
+        abortPVT();
         ecmcRtLoggerLogError("%s/%s:%d: ERROR: PVT controller execute failed: axis error while moving to start position.\n",
                __FILE__,
                __FUNCTION__,
@@ -239,8 +243,8 @@ void ecmcPVTController::execute() {
     case ECMC_PVT_TRIGG_PVT:
       error =  triggPVT();  
       if(error){
-        setErrorID(error);
-        state_ = ECMC_PVT_ERROR;
+        setErrorID(error < 0 ? -error : error);
+        abortPVT();
         ecmcRtLoggerLogError("%s/%s:%d: ERROR: PVT controller execute failed: triggering PVT objects failed.\n",
                __FILE__,
                __FUNCTION__,
@@ -301,6 +305,7 @@ void ecmcPVTController::execute() {
 
       // Wait for axes to stop
       if(axisNotBusy()) {
+        busy_ = false;
         state_ =  ECMC_PVT_IDLE;
       }
 
@@ -672,10 +677,11 @@ int ecmcPVTController::setEnable(bool enable) {
       }
       // do not enable if error
       if(axis->getError()) {
-        return -1;
-      }      
+        return axis->getErrorID();
+      }
       if(!axis->getEnable()) {
-        axis->setEnable(enable);
+        const int error = axis->setEnable(enable);
+        if(error) return error;
       }
     }
   }

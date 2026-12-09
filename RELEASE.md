@@ -7,6 +7,10 @@ Release Notes
 * Clear the pending auto-enable/motion-start GlobalBusy flag and timer when execution is cancelled, including STOP after a slave drive fault before trajectory start. Cancel queued motion before invoking the sequencer so a sequencer error cannot bypass cleanup. Preserve trajectory-local Busy during deceleration.
 * Extend the hardware-free master/slave start regression with cancellation after enable feedback, with and without an injected slave-axis error, and verify no delayed motion after error reset.
 
+* Cancel queued auto-enable motion on repeated disable commands, axis errors, blocked/startup-held states, and error reset. Disabling auto-enable (including by setting a non-positive timeout) cancels an ordinary auto-enable request rather than suspending it for replay; independent coordinated starts remain supported. Reject a disabled-axis internal motion request when auto-enable is switched off instead of accepting an unqueued request. Preserve homing set-position exceptions and the existing execution-attempt diagnostic semantics.
+* Abort all participating PVT axes in the RT controller if any enable, move-to-start or profile-start command fails; preserve the originating error and prevent successful enable feedback from overwriting failure. Use the existing abort/stop path, suppress triggers, and clear controller Busy when abort completes.
+* Add hardware-free lifecycle regression tests for six axis cancellation/rejection scenarios and six PVT scenarios, including simulated delayed stop feedback and successful multi-axis completion.
+
 # 11.2.3
 
 Changes since 11.2.1.

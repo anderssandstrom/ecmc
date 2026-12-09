@@ -815,7 +815,7 @@ void ecmcAxisBase::setReset(bool reset) {
   autoEnableTimeCounter_ = 0;
 
   if (reset) {
-    if (motionStartPending_) {
+    if (motionStartPending_ || autoEnableRequest_) {
       setExecute(false, true);
     }
     errorReset();
@@ -1462,12 +1462,12 @@ int ecmcAxisBase::setExecute(bool execute) {
   }
   // Auto enable if needed  (except for homing seq 15)
   //printf("ecmcAxisBase::setExecute(): 1 global busy %d, local busy %d\n", data_.status_.statusWord_.globalBusy, data_.status_.statusWord_.localBusy);
-  if(!getEnable() && execute && autoEnableTimoutS_ > 0 && !((data_.control_.cmdData == ECMC_SEQ_HOME_SET_POS) &&
+  if(!getEnable() && execute && enableAutoEnable_ && autoEnableTimoutS_ > 0 && !((data_.control_.cmdData == ECMC_SEQ_HOME_SET_POS) &&
           (data_.control_.command == ECMC_CMD_HOMING))) {
 
     getSeq()->setGlobalBusy(true);
     autoEnableTimeCounter_ = 0;
-    autoEnableRequest_ = true && enableAutoEnable_;
+    autoEnableRequest_ = true;
     // autoEnableSM will setExecute later when axis is enabled
     return 0;
   }
@@ -2159,7 +2159,13 @@ int ecmcAxisBase::setEnable(bool enable) {
     setExecute(false);
   }
   if (data_.status_.statusWord_.enable == enable &&
-      (!enable || encoderPowerReady())) return 0;
+      (!enable || encoderPowerReady())) {
+    // A repeated disable must still cancel queued motion.
+    if (!enable && (autoEnableRequest_ || motionStartPending_)) {
+      setExecute(false, true);
+    }
+    return 0;
+  }
 
   if (ecmcRtLoggerPortDriverGetCountEnableCommands(data_.status_.axisId)) {
     bumpMotionCommandRequestCounter();
@@ -4661,10 +4667,10 @@ void ecmcAxisBase::encoderPowerEnableSM() {
 
 void ecmcAxisBase::autoEnableSM() {
   if (encoderPowerEnablePending_) return;
-  if (motionStartPending_ &&
-      (!getEnable() || getError() || getBlocked() || getStartupCommandsHeld())) {
-    motionStartPending_ = false;
-    getSeq()->setGlobalBusy(false);
+  if ((motionStartPending_ && !getEnable()) ||
+      ((autoEnableRequest_ || motionStartPending_) &&
+       (getError() || getBlocked() || getStartupCommandsHeld()))) {
+    setExecute(false, true);
     return;
   }
   if( !enableAutoEnable_ && !motionStartPending_) {
@@ -4784,8 +4790,7 @@ void ecmcAxisBase::autoDisableSM() {
 
 int ecmcAxisBase::setAutoEnableTimeout(double timeS) {
   autoEnableTimoutS_ = timeS;
-  enableAutoEnable_ = timeS > 0;
-  return 0;
+  return setEnableAutoEnable(timeS > 0);
 }
 
 double ecmcAxisBase::getAutoEnableTimeout() {
@@ -4795,6 +4800,11 @@ double ecmcAxisBase::getAutoEnableTimeout() {
 int ecmcAxisBase::setEnableAutoEnable(bool enable) {
   if(enableAutoEnable_ != enable) {
     autoDisbleTimeCounter_ = 0;
+  }
+  // Explicitly disabling auto-enable must not suspend an old move for replay.
+  // An independent coordinated start with no auto-enable request is unaffected.
+  if (!enable && autoEnableRequest_ && !motionStartPending_) {
+    setExecute(false, true);
   }
   enableAutoEnable_ = enable;
   return 0;

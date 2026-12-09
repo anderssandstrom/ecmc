@@ -3,6 +3,7 @@
 // DOC/INFERRED/COMPAT labels and open decisions: ../EXPECTATIONS.md (B1/B2).
 #include "ecmcDriveStepper.h"
 #include "ecmcDriveDS402.h"
+#include "ecmcDriveDS402Baseline.h"
 #include "ecmcAxisData.h"
 #include <cassert>
 #include <cstdio>
@@ -586,11 +587,191 @@ static void ds402Integration() {
   CHECK(restart.drive->getErrorID() == 0 && restart.brake.value == 1);
 }
 
+// Audit DS402 fault precedence and recovery using actual drive and brake code.
+static void ds402LifecycleAudit() {
+  int failures = 0;
+  auto result = [&](bool pass, const std::string &name) {
+    std::cout << (pass ? "PASS " : "FAIL ") << name << '\n';
+    failures += !pass;
+  };
+  for (bool brake : {false, true}) {
+    for (uint64_t stage : {uint64_t(6), uint64_t(7), uint64_t(15)}) {
+      context = "DS402 fault during enable stage=" + std::to_string(stage);
+      Bench<ecmcDriveDS402> b;
+      CHECK(b.drive->setEnableBrake(brake) == 0);
+      b.tickWord(0x40);
+      b.command(true);
+      for (int i = 0; i < 30 && b.control.value != stage; ++i) ds402PlantTick(b);
+      CHECK(b.control.value == stage);
+      // Fault overlaps ready/switched-on bits (fault reaction / transitional
+      // feedback); fault must win over a nominal progress indication.
+      b.tickWord(0x0b);
+      b.tickWord(0x08);
+      b.tickWord(0x08);
+      const bool safe = b.drive->getErrorID() != 0 && b.control.value == 0 &&
+                        !b.data.status_.statusWord_.enable &&
+                        !b.data.control_.controlWord_.enableCmd && !b.brake.value;
+      result(safe, context + " brake=" + std::to_string(brake));
+    }
+    context = "DS402 timeout recovery without physical fault";
+    Bench<ecmcDriveDS402> timeout;
+    CHECK(timeout.drive->setEnableBrake(brake) == 0);
+    timeout.tickWord(0x40);
+    CHECK(timeout.drive->setStateMachineTimeout(.010) == 0);
+    timeout.command(true);
+    for (int i = 0; i < 40; ++i) timeout.tickWord(0x40);
+    const bool timedOut = timeout.drive->getErrorID() != 0;
+    timeout.command(false);
+    for (int i = 0; i < 4; ++i) timeout.tickWord(0x40);
+    timeout.drive->errorReset();
+    for (int i = 0; i < 5; ++i) timeout.tickWord(0x40);
+    const bool reset = timeout.drive->getErrorID() == 0 && !timeout.drive->getEnable();
+    timeout.command(true);
+    for (int i = 0; i < 30 && !timeout.drive->getEnabled(); ++i) ds402PlantTick(timeout);
+    result(timedOut && reset && timeout.drive->getEnabled() && timeout.drive->getErrorID() == 0,
+           context + " brake=" + std::to_string(brake));
+
+    context = "DS402 bus interruption during switch-on";
+    Bench<ecmcDriveDS402> bus;
+    CHECK(bus.drive->setEnableBrake(brake) == 0);
+    bus.tickWord(0x40); bus.command(true);
+    for (int i = 0; i < 30 && bus.control.value != 7; ++i) ds402PlantTick(bus);
+    CHECK(bus.control.value == 7);
+    // The PDO still contains a valid-looking acknowledgement, but master
+    // health is false. Do not progress to operation enabled on that sample.
+    bus.tickWord(0x23, false);
+    bus.tickWord(0x27, false);
+    const bool inhibited = bus.control.value != 15 && !bus.brake.value &&
+                           !bus.data.status_.statusWord_.enable;
+    for (int i = 0; i < 5; ++i) bus.tickWord(0x40, true);
+    result(inhibited && bus.control.value == 0 && !bus.drive->getEnable(),
+           context + " brake=" + std::to_string(brake));
+  }
+  if (failures) throw std::runtime_error("DS402 lifecycle audit: " + std::to_string(failures) + " failures");
+}
+
+static void ds402Differential() {
+  for (bool brake : {false, true}) for (int open : {0, 1, 3, 10})
+    for (int close : {0, 1, 3, 10}) for (bool startupFault : {false, true}) {
+      Bench<ecmcDriveDS402> current(open, close);
+      Bench<ecmcDriveDS402Baseline> reference(open, close);
+      CHECK(current.drive->setEnableBrake(brake) == 0);
+      CHECK(reference.drive->setEnableBrake(brake) == 0);
+      auto command = [&](bool enabled) { current.command(enabled); reference.command(enabled); };
+      auto tick = [&](uint64_t word) {
+        current.tickWord(word); reference.tickWord(word);
+        CHECK(current.control.value == reference.control.value);
+        CHECK(current.brake.value == reference.brake.value);
+        CHECK(current.drive->getEnable() == reference.drive->getEnable());
+        CHECK(current.drive->getEnabled() == reference.drive->getEnabled());
+        CHECK(current.drive->getEnabledLocal() == reference.drive->getEnabledLocal());
+        CHECK(current.drive->getErrorID() == reference.drive->getErrorID());
+        CHECK(current.drive->getWarningID() == reference.drive->getWarningID());
+        CHECK(current.data.status_.statusWord_.enable == reference.data.status_.statusWord_.enable);
+        CHECK(current.data.control_.controlWord_.enableCmd == reference.data.control_.controlWord_.enableCmd);
+      };
+      context = "DS402 differential brake=" + std::to_string(brake) +
+                " open=" + std::to_string(open) + " close=" + std::to_string(close) +
+                " startupFault=" + std::to_string(startupFault);
+      for (int i = 0; i < 8; ++i) tick(startupFault ? 0x08 : 0x40);
+      for (int i = 0; i < 8; ++i) tick(0x40);
+      for (int restart = 0; restart < 3; ++restart) {
+        command(true);
+        for (int i = 0; i < 60; ++i) {
+          const auto cw = reference.control.value;
+          uint64_t response = cw == 6 ? 0x21 : cw == 7 ? 0x23 : cw == 15 ? 0x27 : 0x40;
+          if (i % 11 == 0) response |= 0x80;
+          tick(response);
+        }
+        CHECK(current.drive->getEnabled());
+        command(false);
+        for (int i = 0; i < 40; ++i) {
+          const auto cw = reference.control.value;
+          tick(cw == 15 ? 0x27 : 0x40);
+        }
+        CHECK(!current.drive->getEnabled());
+        CHECK(current.control.value == 0);
+      }
+    }
+  std::cout << "PASS DS402 differential: 64 configurations, 192 normal enable/disable sequences\n";
+}
+
+// Exercise independent drive objects in the same simulated RT loop. This
+// verifies drive-level isolation, not the IOC's shared startup/PLC dispatch.
+static void ds402IsolationAndRecovery() {
+  for (bool brake : {false, true}) {
+    context = "DS402 persistent startup fault isolation brake=" + std::to_string(brake);
+    Bench<ecmcDriveDS402> faulty, healthy;
+    CHECK(faulty.drive->setEnableBrake(brake) == 0);
+    CHECK(healthy.drive->setEnableBrake(brake) == 0);
+    for (int i = 0; i < 10; ++i) {
+      faulty.tickWord(0x08);
+      healthy.tickWord(0x40);
+    }
+    healthy.command(true);
+    for (int i = 0; i < 40; ++i) {
+      faulty.tickWord(0x08);
+      ds402PlantTick(healthy);
+      CHECK(!faulty.drive->getEnabled() && !faulty.brake.value);
+      CHECK(healthy.drive->getErrorID() == 0);
+    }
+    CHECK(healthy.drive->getEnabled());
+    CHECK(!brake || healthy.brake.value == 1);
+    for (int i = 0; i < 10; ++i) {
+      faulty.tickWord(0x40);
+      ds402PlantTick(healthy);
+      CHECK(healthy.drive->getEnabled());
+    }
+    CHECK(!faulty.drive->getEnable());
+    faulty.command(true);
+    for (int i = 0; i < 40; ++i) {
+      ds402PlantTick(faulty);
+      ds402PlantTick(healthy);
+      CHECK(healthy.drive->getEnabled() && healthy.drive->getErrorID() == 0);
+    }
+    CHECK(faulty.drive->getEnabled());
+    for (int i = 0; i < 3; ++i) {
+      faulty.tickWord(0x08);
+      ds402PlantTick(healthy);
+      CHECK(healthy.drive->getEnabled() && healthy.drive->getErrorID() == 0);
+    }
+    CHECK(!faulty.drive->getEnable() && !faulty.brake.value);
+    CHECK(faulty.drive->getErrorID() == ERROR_DRV_DS402_FAULT_STATE);
+    std::cout << "PASS " << context << '\n';
+
+    context = "DS402 bus recovery requires fresh enable brake=" + std::to_string(brake);
+    Bench<ecmcDriveDS402> bus;
+    CHECK(bus.drive->setEnableBrake(brake) == 0);
+    bus.tickWord(0x40); bus.command(true);
+    for (int i = 0; i < 40; ++i) ds402PlantTick(bus);
+    CHECK(bus.drive->getEnabled());
+    for (int i = 0; i < 8; ++i) {
+      bus.tickWord(0x27, false);
+      CHECK(bus.control.value == 0 && !bus.brake.value && !bus.drive->getEnable());
+      CHECK(!bus.drive->getEnabled());
+    }
+    for (int i = 0; i < 8; ++i) {
+      bus.tickWord(0x40);
+      CHECK(bus.control.value == 0 && !bus.brake.value && !bus.drive->getEnable());
+    }
+    bus.drive->errorReset();
+    for (int i = 0; i < 8; ++i) {
+      bus.tickWord(0x40);
+      CHECK(bus.control.value == 0 && !bus.brake.value && !bus.drive->getEnable());
+    }
+    bus.command(true);
+    for (int i = 0; i < 40; ++i) ds402PlantTick(bus);
+    CHECK(bus.drive->getEnabled() && bus.drive->getErrorID() == 0);
+    CHECK(!brake || bus.brake.value == 1);
+    std::cout << "PASS " << context << '\n';
+  }
+}
+
 int main() {
   try {
     driveLookupCompensation(); reducedTorque(); timing(); feedbackLoss(); feedbackLossWithoutBrake(); cancellationAndReenable();
     interlocksAndTimeout(); delayedDisableAcknowledgement(); configurationAndFaults();
-    boundedSignalTraces(); ds402Integration();
+    boundedSignalTraces(); ds402Integration(); ds402Differential(); ds402LifecycleAudit(); ds402IsolationAndRecovery();
     std::cout << "Drive brake: " << scenarios << " scenarios, " << cycles
               << " production cycles passed.\n";
   } catch (const std::exception &error) {

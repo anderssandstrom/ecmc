@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Run production PVT controller lifecycle methods with controlled axis boundaries.
+
+The axis double records accepted motion, stop requests and trigger activity.
+This isolates group rollback from hardware, not the actual axis stop ramp.
+"""
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+source = (root / 'devEcmcSup/motion/ecmcPVTController.cpp').read_text()
+header = (root / 'devEcmcSup/motion/ecmcPVTController.h').read_text()
+
+def method(signature):
+    start = source.index(signature)
+    brace = source.index('{', start)
+    depth, end = 1, brace + 1
+    while depth:
+        depth += (source[end] == '{') - (source[end] == '}')
+        end += 1
+    return source[start:end]
+
+program = r'''
+#include <vector>
+#include <cstddef>
+#include <memory>
+#include <iostream>
+#include <cassert>
+#include "ecmcErrorsList.h"
+using std::size_t;
+#define ecmcRtLoggerLogDebug(...) ((void)0)
+#define ecmcRtLoggerLogError(...) ((void)0)
+#define ECMC_RT_LOG_AXIS_PVT_DEBUG(...) ((void)0)
+#define ECMC_CMD_MOVEABS 3
+#define ECMC_MAX_AXES 128
+enum trgMode { TRG_INT_ON_SEG_CHANGE, TRG_EXT_ON_PULSE_TRG };
+class ecmcError {
+public:
+  int error = 0;
+  int setErrorID(int e) { error = e; return e; }
+  int getErrorID() const { return error; }
+  void errorReset() { error = 0; }
+};
+class ecmcDataLink : public ecmcError {
+public:
+  int output = 0;
+  int writeDataValue(size_t, int value) { output = value; return 0; }
+};
+class ecmcDataAccess;
+class ecmcAsynPortDriver;
+class ecmcAsynDataItem;
+struct ecmcAxisPVTSequence {
+  bool busy = false;
+  int triggers = 0;
+  void setBusy(bool value) { busy = value; }
+  bool getBusy() { return busy; }
+  void setExecute(bool value) { busy = value; }
+  void setNextTime(double) {}
+  void setCurrTime(double) {}
+  double endTime() { return 1.; }
+  void setTrgDAQMode(trgMode) {}
+  void setTrgDAQ() { ++triggers; }
+  void startPosition(double *value) { *value = .25; }
+  bool getRelMode() { return false; }
+  void setPositionOffset(double) {}
+};
+struct ecmcAxisBase {
+  struct Seq {
+    bool globalBusy = false;
+    void setGlobalBusy(bool value) { globalBusy = value; }
+  } seq;
+  struct Mon {
+    bool getEnableAtTargetMon() { return false; }
+    bool getAtTarget() { return true; }
+  } mon;
+  ecmcAxisPVTSequence pvt;
+  bool enabled = true, enable = true, moving = false;
+  int fault = 0, startError = 0, pvtError = 0, enableError = 0;
+  int stops = 0, moves = 0, pvtStarts = 0;
+  int stopDelay = 0;
+  int getAxisID() { return 1; }
+  ecmcAxisPVTSequence *getPVTObject() { return &pvt; }
+  Seq *getSeq() { return &seq; }
+  Mon *getMon() { return &mon; }
+  int getErrorID() { return fault; }
+  bool getError() { return fault != 0; }
+  bool getSumInterlockOrStop() { return false; }
+  bool getEnable() { return enable; }
+  bool getEnabled() { return enabled; }
+  int setEnable(bool value) {
+    if (value && enableError) return enableError;
+    enabled = enable = value;
+    return 0;
+  }
+  bool getTrajBusy() { return moving; }
+  bool getLocalBusy() { return moving; }
+  bool getGlobalBusy() { return seq.globalBusy; }
+  double getCurrentPositionSetpoint() { return 0.; }
+  int moveAbsolutePosition(double) {
+    if (startError) return startError;
+    ++moves; moving = true; return 0;
+  }
+  int movePVTAbs(bool) {
+    if (pvtError) return pvtError;
+    ++pvtStarts; moving = true; pvt.busy = true; return 0;
+  }
+  int stopMotion(int) { ++stops; if (!stopDelay) moving = false; pvt.busy = false; return 0; }
+  void tick() { if (stops && stopDelay && --stopDelay == 0) moving = false; }
+  void setTargetPosToCurrSetPos() {}
+  int setCommand(int) { return 0; }
+};
+'''
+program += '\n'.join(line for line in header.splitlines() if not line.startswith('#include'))
+program += '\n' + '\n'.join(method(sig) for sig in (
+    'ecmcPVTController::ecmcPVTController(',
+    'ecmcPVTController::~ecmcPVTController()',
+    'void ecmcPVTController::addAxis(',
+    'void ecmcPVTController::clearPVTAxes()',
+    'void ecmcPVTController::setExecute(',
+    'void ecmcPVTController::execute()',
+    'bool  ecmcPVTController::getBusy()',
+    'int ecmcPVTController::triggMoveAxesToStart()',
+    'int ecmcPVTController::axesAtStart()',
+    'int ecmcPVTController::triggPVT()',
+    'void ecmcPVTController::errorReset()',
+    'int ecmcPVTController::validate()',
+    'int ecmcPVTController::validateAxisBindings()',
+    'int ecmcPVTController::anyAxisInterlocked()',
+    'int ecmcPVTController::abortPVT()',
+    'int ecmcPVTController::axisNotBusy()',
+    'void ecmcPVTController::initPVT()',
+    'int ecmcPVTController::setTriggerDuration(',
+    'int ecmcPVTController::setAxesBusy(',
+    'ecmcPVTSMType  ecmcPVTController::getSMState()',
+    'void ecmcPVTController::setTriggerOutput(',
+    'int ecmcPVTController::setEnable(',
+    'int ecmcPVTController::checkEnabledState('))
+program += r'''
+int ecmcPVTController::initAsyn() { return 0; }
+void ecmcPVTController::refreshAsyn() {}
+int main() {
+  int failures = 0;
+  for (int scenario = 0; scenario < 4; ++scenario) {
+    ecmcAxisBase first, second;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.addAxis(&second);
+    const char *name = "";
+    if (scenario == 0) {
+      name = "partial move-to-start failure stops previously started axis";
+      second.startError = ERROR_AXIS_BLOCKED;
+    } else if (scenario == 1) {
+      name = "partial PVT start failure stops previously started axis";
+      second.pvtError = ERROR_AXIS_BLOCKED;
+    } else if (scenario == 2) {
+      name = "enable failure terminates profile without starting motion";
+      second.enabled = second.enable = false;
+      second.enableError = ERROR_AXIS_BLOCKED;
+    } else {
+      name = "axis error during enable cannot be overwritten by feedback";
+      second.fault = ERROR_AXIS_BLOCKED;
+    }
+    controller.setExecute(true);
+    for (int cycle = 0; cycle < 20; ++cycle) {
+      controller.execute();
+      // Successful positioning completes only in the PVT startup scenario.
+      if (scenario == 1 && controller.getSMState() == ECMC_PVT_WAIT_FOR_AXES_TO_REACH_START) {
+        first.moving = second.moving = false;
+      }
+    }
+    const bool attempted = scenario == 0 ? first.moves == 1 :
+                           scenario == 1 ? first.pvtStarts == 1 : first.moves == 0;
+    const bool stopped = scenario < 2 ? first.stops > 0 : true;
+    const bool pass = attempted && stopped && !first.moving && !second.moving &&
+                      !first.pvt.busy && !second.pvt.busy && !controller.getBusy() &&
+                      !first.seq.globalBusy && !second.seq.globalBusy &&
+                      controller.getErrorID() != 0 && first.pvt.triggers == 0 &&
+                      second.pvt.triggers == 0 && controller.output == 0;
+    std::cout << (pass ? "PASS " : "FAIL ") << name
+              << " moves=" << first.moves << " pvtStarts=" << first.pvtStarts
+              << " stops=" << first.stops << " busy=" << controller.getBusy()
+              << " firstMoving=" << first.moving << " error=" << controller.getErrorID()
+              << " state=" << controller.getSMState() << std::endl;
+    failures += !pass;
+  }
+  // Model a deceleration ramp: controller Busy must remain until both axes
+  // report trajectory idle, and no extra stop is required to finish the ramp.
+  {
+    ecmcAxisBase first, second;
+    first.stopDelay = 5;
+    second.startError = ERROR_AXIS_BLOCKED;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.addAxis(&second);
+    controller.setExecute(true);
+    controller.execute();
+    controller.execute();
+    bool pass = first.moving && first.stops == 1 &&
+                controller.getBusy() && controller.getSMState() == ECMC_PVT_ABORT;
+    for (int cycle = 0; cycle < 5; ++cycle) {
+      controller.execute();
+      pass &= controller.getBusy() && first.moving;
+      first.tick();
+    }
+    controller.execute();
+    pass &= !controller.getBusy() && !first.moving &&
+            controller.getSMState() == ECMC_PVT_IDLE &&
+            controller.getErrorID() == ERROR_AXIS_BLOCKED && first.stops == 1;
+    std::cout << (pass ? "PASS " : "FAIL ") << "partial startup abort waits for deceleration" << std::endl;
+    failures += !pass;
+  }
+  // Successful profile execution and completion must not call stopMotion.
+  {
+    ecmcAxisBase first, second;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.addAxis(&second);
+    controller.setExecute(true);
+    for (int cycle = 0; cycle < 1050; ++cycle) {
+      controller.execute();
+      if (controller.getSMState() == ECMC_PVT_WAIT_FOR_AXES_TO_REACH_START)
+        first.moving = second.moving = false;
+    }
+    bool pass = first.moves == 1 && second.moves == 1 &&
+                first.pvtStarts == 1 && second.pvtStarts == 1 &&
+                first.stops == 0 && second.stops == 0 &&
+                !first.pvt.busy && !second.pvt.busy && !controller.getBusy() &&
+                controller.getSMState() == ECMC_PVT_IDLE && controller.getErrorID() == 0 &&
+                !first.seq.globalBusy && !second.seq.globalBusy;
+    std::cout << (pass ? "PASS " : "FAIL ") << "normal multi-axis profile completion" << std::endl;
+    failures += !pass;
+  }
+  return failures ? 1 : 0;
+}
+'''
+with tempfile.TemporaryDirectory(prefix='ecmc-pvt-lifecycle-') as tmp:
+    cpp, binary = Path(tmp) / 'checks.cpp', Path(tmp) / 'checks'
+    cpp.write_text(program)
+    subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-O0', '-UNDEBUG',
+                    '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                    '-I' + str(root / 'devEcmcSup/main'), str(cpp), '-o', str(binary)],
+                   check=True)
+    subprocess.run([str(binary)], check=True)
