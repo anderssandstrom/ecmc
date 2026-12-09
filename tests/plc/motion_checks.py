@@ -54,6 +54,31 @@ expect global.position 0
 set global.execute 1
 step 2000
 ''')
+    # Actual PLC wrappers: a halt and a new absolute request in one scan.
+    # Use separate edge instances for the old and replacement request.
+    restart = '''
+global.power := mc_power(1, global.enable);
+global.move := mc_move_abs(1, global.execute, 1, 2, 10, 10);
+if (global.halt) { global.halt_result := mc_halt(1, 0); };
+global.restart_result := mc_move_abs(1, global.restart, 0.5, 2, 10, 10);
+''' + status
+    suite.case('halt_then_new_move_same_scan', restart,
+               dict(done, position=0.5, halt_result=0, restart_result=0),
+               setup + 'var global.restart 0\n', '''
+step 10
+set global.execute 1
+run 1
+expect global.move 0
+set global.execute 0
+set global.halt 1
+set global.restart 1
+run 1
+expect global.halt_result 0
+expect global.restart_result 0
+set global.halt 0
+step 2000
+expect_axis 1 velocity 0
+''')
     relative = absolute.replace('mc_move_abs', 'mc_move_rel')
     suite.case('relative_moves', relative, done, setup, '''
 step 10
