@@ -586,11 +586,74 @@ static void ds402Integration() {
   CHECK(restart.drive->getErrorID() == 0 && restart.brake.value == 1);
 }
 
+// Audit DS402 fault precedence and recovery using actual drive and brake code.
+static void ds402LifecycleAudit() {
+  int failures = 0;
+  auto result = [&](bool pass, const std::string &name) {
+    std::cout << (pass ? "PASS " : "FAIL ") << name << '\n';
+    failures += !pass;
+  };
+  for (bool brake : {false, true}) {
+    for (uint64_t stage : {uint64_t(6), uint64_t(7), uint64_t(15)}) {
+      context = "DS402 fault during enable stage=" + std::to_string(stage);
+      Bench<ecmcDriveDS402> b;
+      CHECK(b.drive->setEnableBrake(brake) == 0);
+      b.tickWord(0x40);
+      b.command(true);
+      for (int i = 0; i < 30 && b.control.value != stage; ++i) ds402PlantTick(b);
+      CHECK(b.control.value == stage);
+      // Fault overlaps ready/switched-on bits (fault reaction / transitional
+      // feedback); fault must win over a nominal progress indication.
+      b.tickWord(0x0b);
+      b.tickWord(0x08);
+      b.tickWord(0x08);
+      const bool safe = b.drive->getErrorID() != 0 && b.control.value == 0 &&
+                        !b.data.status_.statusWord_.enable &&
+                        !b.data.control_.controlWord_.enableCmd && !b.brake.value;
+      result(safe, context + " brake=" + std::to_string(brake));
+    }
+    context = "DS402 timeout recovery without physical fault";
+    Bench<ecmcDriveDS402> timeout;
+    CHECK(timeout.drive->setEnableBrake(brake) == 0);
+    timeout.tickWord(0x40);
+    CHECK(timeout.drive->setStateMachineTimeout(.010) == 0);
+    timeout.command(true);
+    for (int i = 0; i < 40; ++i) timeout.tickWord(0x40);
+    const bool timedOut = timeout.drive->getErrorID() != 0;
+    timeout.command(false);
+    for (int i = 0; i < 4; ++i) timeout.tickWord(0x40);
+    timeout.drive->errorReset();
+    for (int i = 0; i < 5; ++i) timeout.tickWord(0x40);
+    const bool reset = timeout.drive->getErrorID() == 0 && !timeout.drive->getEnable();
+    timeout.command(true);
+    for (int i = 0; i < 30 && !timeout.drive->getEnabled(); ++i) ds402PlantTick(timeout);
+    result(timedOut && reset && timeout.drive->getEnabled() && timeout.drive->getErrorID() == 0,
+           context + " brake=" + std::to_string(brake));
+
+    context = "DS402 bus interruption during switch-on";
+    Bench<ecmcDriveDS402> bus;
+    CHECK(bus.drive->setEnableBrake(brake) == 0);
+    bus.tickWord(0x40); bus.command(true);
+    for (int i = 0; i < 30 && bus.control.value != 7; ++i) ds402PlantTick(bus);
+    CHECK(bus.control.value == 7);
+    // The PDO still contains a valid-looking acknowledgement, but master
+    // health is false. Do not progress to operation enabled on that sample.
+    bus.tickWord(0x23, false);
+    bus.tickWord(0x27, false);
+    const bool inhibited = bus.control.value != 15 && !bus.brake.value &&
+                           !bus.data.status_.statusWord_.enable;
+    for (int i = 0; i < 5; ++i) bus.tickWord(0x40, true);
+    result(inhibited && bus.control.value == 0 && !bus.drive->getEnable(),
+           context + " brake=" + std::to_string(brake));
+  }
+  if (failures) throw std::runtime_error("DS402 lifecycle audit: " + std::to_string(failures) + " failures");
+}
+
 int main() {
   try {
     driveLookupCompensation(); reducedTorque(); timing(); feedbackLoss(); feedbackLossWithoutBrake(); cancellationAndReenable();
     interlocksAndTimeout(); delayedDisableAcknowledgement(); configurationAndFaults();
-    boundedSignalTraces(); ds402Integration();
+    boundedSignalTraces(); ds402Integration(); ds402LifecycleAudit();
     std::cout << "Drive brake: " << scenarios << " scenarios, " << cycles
               << " production cycles passed.\n";
   } catch (const std::exception &error) {
