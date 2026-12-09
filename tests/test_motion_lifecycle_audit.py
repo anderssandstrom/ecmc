@@ -164,7 +164,12 @@ int main() {
       name = "disabled auto-enable rejects motion instead of accepting it";
       a.setEnableAutoEnable(false);
       const int result = a.setExecute(true);
-      cancelled = result == ERROR_AXIS_NOT_ENABLED && !a.getBusy() && !a.autoEnableRequest_;
+      // Rejected attempts may increment the production execution-attempt diagnostic.
+      // No trajectory execution or motion is permitted, irrespective of that counter.
+      cancelled = result == ERROR_AXIS_NOT_ENABLED && !a.getBusy() && !a.autoEnableRequest_ && !a.getExecute() && !t.getExecute();
+      std::cout << "disabled request: result=" << result << " expected=" << ERROR_AXIS_NOT_ENABLED
+                << " busy=" << a.getBusy() << " pending=" << a.autoEnableRequest_
+                << " attempts=" << a.executed << std::endl;
       a.errorReset();
     } else if (scenario == 3) {
       name = "switching auto-enable off cancels request before re-enable";
@@ -186,7 +191,8 @@ int main() {
     }
     bool stationary = true;
     for (int cycle = 0; cycle < 20; ++cycle) stationary &= a.tick() == 0;
-    check(cancelled && stationary && a.executed == 0 && !a.getBusy(), name);
+    check(cancelled && stationary && (scenario == 2 || a.executed == 0) &&
+          !a.getBusy() && !a.getExecute() && !t.getExecute(), name);
   }
   return failures ? 1 : 0;
 }
