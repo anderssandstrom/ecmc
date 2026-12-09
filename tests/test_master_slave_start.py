@@ -255,10 +255,29 @@ int main() {
     a.setEnable(true);
     assert(a.setExecute(false) == 0 && !a.getBusy());
     t.setTargetPos(.1);
+    // Compare against an independent, explicitly enabled axis without an
+    // abandoned request. The legacy trapezoidal algorithm can finish
+    // slightly short of an arbitrary target at finite cycle resolution.
+    ecmcAxisData referenceData;
+    ecmcTrajectoryTrapetz referenceTraj(referenceData, .001);
+    ecmcAxisBase reference(referenceData, referenceTraj);
+    reference.setEnable(true);
+    referenceTraj.setAcc(1); referenceTraj.setDec(1);
+    referenceTraj.setTargetVel(.4); referenceTraj.setTargetPos(.1);
+    assert(reference.setExecute(true) == 0);
     assert(a.setExecute(true) == 0);
-    for (int cycle = 0; cycle < 2000; ++cycle) a.tick();
-    assert(a.executed == 1 && !a.getBusy());
-    assert(std::abs(t.ecmcTrajectoryBase::getCurrentPosSet() - .1) < 1e-9);
+    for (int cycle = 0; cycle < 2000; ++cycle) {
+      const double actual = a.tick();
+      const double expected = reference.tick();
+      assert(actual == expected);
+      assert(t.getNextVel() == referenceTraj.getNextVel());
+      assert(a.getBusy() == reference.getBusy());
+      assert(a.getExecute() == reference.getExecute());
+    }
+    assert(a.executed == 1 && reference.executed == 1);
+    assert(!a.getBusy() && !reference.getBusy());
+    assert(!a.getError() && !reference.getError());
+    assert(std::abs(t.ecmcTrajectoryBase::getCurrentPosSet() - .1) < 3e-5);
   }
   // A slave fault before the first trajectory execution must release
   // master ownership, cancel the queued request and prevent replay.
