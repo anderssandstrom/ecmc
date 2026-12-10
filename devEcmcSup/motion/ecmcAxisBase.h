@@ -409,6 +409,7 @@ protected:
   void initEncoders();  
   void autoEnableSM();
   int validateEncoderPowerBackup(int source, int backup);
+  int executeStartupReference();
   bool encoderPowerReady();
   bool encoderPowerFeedbackReady();
   void switchEncoderPowerFeedback(int index);

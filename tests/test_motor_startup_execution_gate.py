@@ -109,6 +109,7 @@ struct ecmcAxisBase : ecmcError {
   int id = 0;
   int getAxisID() { return id; }
   bool getStartupCommandsHeld() const;
+  int executeStartupReference() { return ERROR_AXIS_STARTUP_COMMANDS_HELD; }
   bool inStartup = false, startupEnablePending_ = false, enabled = false;
   bool encoderPowerEnablePending_ = false;
   int motionRequests = 0, samples = 0;
