@@ -2193,6 +2193,20 @@ asynStatus ecmcMotorRecordAxis::readEcmcAxisStatusData() {
   drvlocal.ecmcTrjSrc = drvlocal.ecmcAxis->getTrajDataSourceType() == 
                         ECMC_DATA_SOURCE_EXTERNAL;
 
+  // External trajectories report local Busy regardless of drive feedback.
+  // Allow the motor handshake to complete while startup holds motion commands.
+  const bool externalStartupIdle =
+    drvlocal.ecmcTrjSrc && drvlocal.ecmcAxis->getStartupCommandsHeld() &&
+    !drvlocal.ecmcAxis->getMotorRecordStartupReady() &&
+    !drvlocal.ecmcAxis->getGlobalBusy();
+  if (drvlocal.externalStartupIdle && !externalStartupIdle && drvlocal.ecmcBusy) {
+    drvlocal.moveReady = false;
+  }
+  drvlocal.externalStartupIdle = externalStartupIdle;
+  if (externalStartupIdle) {
+    drvlocal.ecmcBusy = false;
+  }
+
   drvlocal.ecmcIgnoreDisableAxisStatus = drvlocal.ecmcAxis->getMRIgnoreDisableStatusCheck();
 
   // Get values from ecmc
@@ -2308,7 +2322,9 @@ asynStatus ecmcMotorRecordAxis::poll(bool *moving) {
         !drvlocal.status_.statusWord_.enable ||
         !drvlocal.status_.statusWord_.enabled;
 
-      if(drvlocal.ecmcAtTargetMonEnable) {
+      if (drvlocal.externalStartupIdle) {
+        drvlocal.moveReady = true;
+      } else if (drvlocal.ecmcAtTargetMonEnable) {
         drvlocal.moveReady = drvlocal.status_.statusWord_.attarget ||
                              terminalFailure || commandStopped;
       } else {

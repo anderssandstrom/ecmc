@@ -154,6 +154,7 @@ private:
     char cmdErrorMessage[80];               /* From driver */
     char sErrorMessage[80];               /* From controller */
     bool ecmcBusy;
+    bool externalStartupIdle;
     unsigned int ecmcMotionCommandExecuteCounter;
     bool ecmcSafetyInterlock;
     bool ecmcSummaryInterlock;
