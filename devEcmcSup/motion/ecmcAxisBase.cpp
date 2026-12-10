@@ -1454,11 +1454,52 @@ void ecmcAxisBase::printAxisStatus() {
     data_.status_.statusWord_.homeswitch);
 }
 
+// Position-only homing during startup must finish synchronously: preExecute()
+// cancels sequencer execution while the command hold is active.
+int ecmcAxisBase::executeStartupReference() {
+  if (data_.control_.command != ECMC_CMD_HOMING ||
+      !data_.status_.startupFinsished ||
+      getInStartupPhase() || data_.interlocks_.etherCatMasterInterlock ||
+      getTrajDataSourceType() != ECMC_DATA_SOURCE_INTERNAL ||
+      getEncDataSourceType() != ECMC_DATA_SOURCE_INTERNAL ||
+      getAllowHome() != 1 || getEnable() || getEnabledOnly() ||
+      getTrajBusy() || autoEnableRequest_ || motionStartPending_) {
+    return ERROR_AXIS_BUSY;
+  }
+
+  auto *encoder = getPrimEnc();
+  if (!encoder || !encoder->hwReady() || !encoder->checkAllDataValid() ||
+      !encoderPowerReady() || getErrorID()) {
+    return ERROR_AXIS_BUSY;
+  }
+
+  int homeSequence = data_.control_.cmdData;
+  double homePosition = getSeq()->getHomePosition();
+  if (homeSequence == ECMC_SEQ_HOME_USE_ENC_CFGS &&
+      encoder->getHomeParamsValid()) {
+    homeSequence = encoder->getHomeSeqId();
+    homePosition = encoder->getHomePosition();
+  }
+  if (homeSequence != ECMC_SEQ_HOME_SET_POS || !std::isfinite(homePosition)) {
+    return ERROR_AXIS_BUSY;
+  }
+
+  // Same bumpless position and homed flag as sequence 15. Do not start the
+  // sequencer, switch drive mode, auto-enable, or schedule a post-home move.
+  const int error = setPosition(homePosition);
+  if (!error) {
+    bumpMotionCommandExecuteCounter();
+    data_.control_.controlWord_.executeCmd = 0;
+    data_.axAsynParams_[ECMC_ASYN_AX_CONTROL_BIN_ID]->refreshParamRT(1);
+  }
+  return error;
+}
+
 // Ignore busy so that PVT can run (PVT controller will check that traj is not busy)
 int ecmcAxisBase::setExecute(bool execute) {
-  // Reject before auto-enable can queue a move for later execution.
+  // Handle startup referencing before auto-enable can queue a move.
   if (execute && getStartupCommandsHeld()) {
-    return ERROR_AXIS_BUSY;
+    return setExecute(execute, false);
   }
   // Auto enable if needed  (except for homing seq 15)
   //printf("ecmcAxisBase::setExecute(): 1 global busy %d, local busy %d\n", data_.status_.statusWord_.globalBusy, data_.status_.statusWord_.localBusy);
@@ -1477,7 +1518,7 @@ int ecmcAxisBase::setExecute(bool execute) {
 
 int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {
   if (execute && getStartupCommandsHeld()) {
-    return ERROR_AXIS_BUSY;
+    return executeStartupReference();
   }
   // Keep coordination in command handling: do not start the sequencer or
   // trajectory until the state machine has prepared the slave group.

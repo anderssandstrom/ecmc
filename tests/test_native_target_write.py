@@ -89,6 +89,7 @@ class ecmcAxisBase {
   bool getBlockCom() { return blockCom; }
   bool getBlocked() { return blocked; }
   bool getStartupCommandsHeld() { return startup; }
+  int executeStartupReference() { return ERROR_AXIS_BUSY; }
   int setExternalCommandBlockedError() { return 101; }
   int setMasterSlaveCommandBlockedError() { return 102; }
   int getErrorID() { return error; }

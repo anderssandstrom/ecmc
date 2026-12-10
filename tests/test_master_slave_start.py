@@ -123,6 +123,7 @@ public:
   void clearDisabledBusy();
   void autoEnableSM();
   bool getStartupCommandsHeld() { return startupHeld; }
+  int executeStartupReference() { return ERROR_AXIS_BUSY; }
   bool getEnable() { return data_.status_.statusWord_.enable; }
   bool getExecute() { return data_.status_.statusWord_.execute; }
   bool getBusy() { return data_.status_.statusWord_.localBusy || data_.status_.statusWord_.globalBusy; }
