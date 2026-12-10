@@ -63,6 +63,7 @@ public:
     int waitNumPollsBeforeReady = 0;
     Axis *ecmcAxis = nullptr;
     bool moveReady = false, ecmcBusy = false;
+    bool externalStartupIdle = false;
     unsigned int ecmcMotionCommandExecuteCounter = 0;
     bool ecmcSummaryInterlock = false, ecmcSoftLimitInterlock = false;
     bool ecmcAtTargetMonEnable = true;
@@ -240,7 +241,20 @@ void testCompletionReasons() {
   }
 }
 
+void testEnabledExternalStartup() {
+  ecmcMotorRecordAxis axis;
+  auto &status = axis.drvlocal.status_.statusWord_;
+  status.execute = status.enable = status.enabled = true;
+  status.attarget = false;
+  axis.drvlocal.ecmcAtTargetMonEnable = true;
+  axis.drvlocal.externalStartupIdle = true;
+  axis.expect(false); // Even external startup must wait for a fresh RT sample.
+  axis.drvlocal.status_.cycleCounter = 1;
+  axis.expect(true);
+}
+
 int main() {
+  testEnabledExternalStartup();
   testFreshSamples();
   testCommandRearming();
   testNativeMotionAfterIdle();
