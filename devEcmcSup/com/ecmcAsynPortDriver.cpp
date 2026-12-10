@@ -40,6 +40,7 @@
 
 #include "ecmcAsynPortDriver.h"
 #include "ecmcAsynRefreshBalance.h"
+#include "ecmcAsynSettingsReport.h"
 #include "ecmcErrorsList.h"
 #include <atomic>
 #include <functional>
@@ -1866,6 +1867,41 @@ void ecmcAsynPortDriver::report(FILE *fp, int details) {
   }
 }
 
+// Read-only diagnostic, invoked from IOC shell, not from the cyclic thread.
+void ecmcAsynPortDriver::asynSettingsReport(FILE *fp, const char *groupFilter,
+                                         const char *pattern) {
+  using namespace ecmcAsynSettings;
+  Filter filter;
+  if (!parseFilter(groupFilter, filter)) {
+    fprintf(fp, "Invalid group: use all, auto, none, or a nonnegative integer.\n");
+    return;
+  }
+  std::vector<Row> rows;
+  std::function<void(ecmcAsynPortDriver*)> collect =
+    [&](ecmcAsynPortDriver* port) {
+      for (int i=0;i<port->ecmcParamInUseCount_;++i) {
+        auto* item=port->pEcmcParamInUseArray_[i];
+        if (!item) continue;
+        const auto* info=item->getParamInfo();
+        if (!info || !info->initialized || !info->name) continue;
+        if (pattern && *pattern && !port->paramNameOrAliasMatches(item,pattern)) continue;
+        char env[64];
+        int group=-1;
+        const bool grouped=ecmcAsynRefreshBalance::objectGroupEnv(info->name,true,env);
+        const bool valid=!grouped || ecmcAsynRefreshBalance::parseGroup(getenv(env),group);
+        if (!matches(filter,grouped,valid,group)) continue;
+        rows.push_back({info->name,port->portName,asynTypeToString(static_cast<long>(info->asynType)),
+                        grouped ? (valid ? std::to_string(group) : "invalid") : "-",
+                        info->sampleTimeMS,info->sampleTimeCycles,
+                        item->getScalarRefreshPhaseOffset(),info->isIOIntr,
+                        item->linkedToAsynClient(),info->dataIsArray});
+      }
+      for (const auto& child:port->auxiliaryPorts_) collect(child.get());
+    };
+  collect(this);
+  print(fp,rows,appliedAsynStagger.load(std::memory_order_acquire));
+}
+
 void ecmcAsynPortDriver::grepParam(FILE *fp, const char *pattern, int details) {
   const char *functionName = "grepParam";
 
@@ -2416,6 +2452,18 @@ static const iocshArg *const initArgs_5[]  = { &initArg0_5 };
 static const iocshFuncDef    initFuncDef_5 = { "ecmcReport", 1, initArgs_5 };
 static void initCallFunc_5(const iocshArgBuf *args) {
   ecmcReport(args[0].ival);
+}
+
+static const iocshArg asynSettingsGroupArg={"Group (all, auto, none or ID)",iocshArgString};
+static const iocshArg asynSettingsPatternArg={"Parameter glob (optional)",iocshArgString};
+static const iocshArg *const asynSettingsArgs[]={&asynSettingsGroupArg,&asynSettingsPatternArg};
+static const iocshFuncDef asynSettingsDef={"ecmcAsynReport",2,asynSettingsArgs};
+static void asynSettingsCall(const iocshArgBuf *args) {
+  if (!ecmcAsynPortObj) {
+    printf("ecmcAsynReport: ECMC port not configured.\n");
+    return;
+  }
+  ecmcAsynPortObj->asynSettingsReport(stdout,args[0].sval,args[1].sval);
 }
 
 /* EPICS iocsh shell command: ecmcGrepParam*/
@@ -3841,6 +3889,7 @@ void ecmcAsynPortDriverRegister(void) {
   iocshRegister(&initFuncDef_3,  initCallFunc_3);
   iocshRegister(&initFuncDef_4,  initCallFunc_4);
   iocshRegister(&initFuncDef_5,  initCallFunc_5);
+  iocshRegister(&asynSettingsDef, asynSettingsCall);
   iocshRegister(&initFuncDef_6,  initCallFunc_6);
   iocshRegister(&initFuncDef_7,  initCallFunc_7);
   iocshRegister(&initFuncDef_8,  initCallFunc_8);
