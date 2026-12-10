@@ -125,6 +125,7 @@ struct Task {
   int exeRTFunc(int) { ++calls; trace.push_back(name); return result; }
 };
  #include "ecmcPlcWriteMailbox.h"
+#include "ecmcPlcDiagnostic.h"
 struct Plc {
   ecmcPlcWrite::Mailbox plcWriteMailbox;
   bool dataInputs = false;
