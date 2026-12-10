@@ -1868,9 +1868,13 @@ void ecmcAsynPortDriver::report(FILE *fp, int details) {
 }
 
 // Read-only diagnostic, invoked from IOC shell, not from the cyclic thread.
-void ecmcAsynPortDriver::asynSettingsReport(FILE *fp, const char *groupFilter,
+void ecmcAsynPortDriver::asynSettingsReport(FILE *fp, int details, const char *groupFilter,
                                          const char *pattern) {
   using namespace ecmcAsynSettings;
+  if (details<0 || details>2) {
+    fprintf(fp,"Details: 0=summary, 1=objects, 2=parameters.\n");
+    return;
+  }
   Filter filter;
   if (!parseFilter(groupFilter, filter)) {
     fprintf(fp, "Invalid group: use all, auto, none, or a nonnegative integer.\n");
@@ -1899,7 +1903,7 @@ void ecmcAsynPortDriver::asynSettingsReport(FILE *fp, const char *groupFilter,
       for (const auto& child:port->auxiliaryPorts_) collect(child.get());
     };
   collect(this);
-  print(fp,rows,appliedAsynStagger.load(std::memory_order_acquire));
+  print(fp,rows,appliedAsynStagger.load(std::memory_order_acquire),details);
 }
 
 void ecmcAsynPortDriver::grepParam(FILE *fp, const char *pattern, int details) {
@@ -2454,16 +2458,17 @@ static void initCallFunc_5(const iocshArgBuf *args) {
   ecmcReport(args[0].ival);
 }
 
+static const iocshArg asynSettingsDetailArg={"Details (0=summary, 1=objects, 2=parameters)",iocshArgInt};
 static const iocshArg asynSettingsGroupArg={"Group (all, auto, none or ID)",iocshArgString};
 static const iocshArg asynSettingsPatternArg={"Parameter glob (optional)",iocshArgString};
-static const iocshArg *const asynSettingsArgs[]={&asynSettingsGroupArg,&asynSettingsPatternArg};
-static const iocshFuncDef asynSettingsDef={"ecmcAsynReport",2,asynSettingsArgs};
+static const iocshArg *const asynSettingsArgs[]={&asynSettingsDetailArg,&asynSettingsGroupArg,&asynSettingsPatternArg};
+static const iocshFuncDef asynSettingsDef={"ecmcAsynReport",3,asynSettingsArgs};
 static void asynSettingsCall(const iocshArgBuf *args) {
   if (!ecmcAsynPortObj) {
     printf("ecmcAsynReport: ECMC port not configured.\n");
     return;
   }
-  ecmcAsynPortObj->asynSettingsReport(stdout,args[0].sval,args[1].sval);
+  ecmcAsynPortObj->asynSettingsReport(stdout,args[0].ival,args[1].sval,args[2].sval);
 }
 
 /* EPICS iocsh shell command: ecmcGrepParam*/

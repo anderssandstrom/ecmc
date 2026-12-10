@@ -134,7 +134,7 @@ public:
 
   virtual void      report(FILE *fp,
                            int   details);
-  void              asynSettingsReport(FILE *fp, const char *group, const char *pattern);
+  void              asynSettingsReport(FILE *fp, int details, const char *group, const char *pattern);
   void              grepParam(FILE       *fp,
                               const char *pattern,
                               int details);
