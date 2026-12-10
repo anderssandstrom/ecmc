@@ -705,9 +705,10 @@ void cyclic_task(void *usr) {
         }
         if (!ioReady)
           axis->setStartupHoldReason("waiting for I/O readiness");
-        else if (axis->getInStartupPhase())
-          axis->setStartupHoldReason("waiting for axis initialization", axis->getAxisID());
-        else if (!axis->getMotorRecordStartupReady())
+        else if (axis->getInStartupPhase()) {
+          const char *reason = axis->getHwNotReadyReason();
+          axis->setStartupHoldReason(reason ? reason : "waiting for axis initialization", axis->getAxisID());
+        } else if (!axis->getMotorRecordStartupReady())
           axis->setStartupHoldReason("waiting for motor-record startup handshake", axis->getAxisID());
         else if (blockingGroup >= 0)
           axis->setStartupHoldReason("waiting for master/slave group startup", blockingAxis, blockingGroup);

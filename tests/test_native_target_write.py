@@ -161,7 +161,7 @@ int main() {
   int writes=a.targetWrites;
   a.blocked=true; assert(setAxisTargetPos(1,.6)==102); a.blocked=false;
   a.blockCom=true; assert(setAxisTargetPos(1,.6)==101); a.blockCom=false;
-  a.startup=true; assert(setAxisTargetPos(1,.6)==ERROR_AXIS_BUSY); a.startup=false;
+  a.startup=true; assert(setAxisTargetPos(1,.6)==ERROR_AXIS_STARTUP_COMMANDS_HELD); a.startup=false;
   a.error=123; assert(setAxisTargetPos(1,.6)==123); a.error=0;
   a.source=1; assert(setAxisTargetPos(1,.6)==ERROR_MAIN_TRAJ_SOURCE_NOT_INTERNAL); a.source=0;
   a.data_.control_.command=ECMC_CMD_HOMING;

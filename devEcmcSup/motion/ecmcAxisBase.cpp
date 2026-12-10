@@ -962,13 +962,16 @@ int ecmcAxisBase::setErrorID(int errorID) {
       data_.status_.statusWord_.inrealtime &&
       ecmcRtLoggerIsEnabled() &&
       (errorID != ecmcError::getErrorID())) {
-    ecmcRtLoggerLogError("%s/%s:%d: ERROR: Axis[%d]: %s (0x%x).\n",
+    const char *reason = errorID == ERROR_AXIS_HW_NOT_READY ? getHwNotReadyReason() : nullptr;
+    ecmcRtLoggerLogError("%s/%s:%d: ERROR: Axis[%d]: %s (0x%x)%s%s.\n",
                          __FILE__,
                          __FUNCTION__,
                          __LINE__,
                          data_.status_.axisId,
                          ecmcError::convertErrorIdToString(errorID),
-                         errorID);
+                         errorID,
+                         reason ? ": " : "",
+                         reason ? reason : "");
   }
 
   return ecmcError::setErrorID(errorID);
@@ -1458,7 +1461,7 @@ void ecmcAxisBase::printAxisStatus() {
 int ecmcAxisBase::setExecute(bool execute) {
   // Reject before auto-enable can queue a move for later execution.
   if (execute && getStartupCommandsHeld()) {
-    return ERROR_AXIS_BUSY;
+    return ERROR_AXIS_STARTUP_COMMANDS_HELD;
   }
   // Auto enable if needed  (except for homing seq 15)
   //printf("ecmcAxisBase::setExecute(): 1 global busy %d, local busy %d\n", data_.status_.statusWord_.globalBusy, data_.status_.statusWord_.localBusy);
@@ -1477,7 +1480,7 @@ int ecmcAxisBase::setExecute(bool execute) {
 
 int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {
   if (execute && getStartupCommandsHeld()) {
-    return ERROR_AXIS_BUSY;
+    return ERROR_AXIS_STARTUP_COMMANDS_HELD;
   }
   // Keep coordination in command handling: do not start the sequencer or
   // trajectory until the state machine has prepared the slave group.
@@ -2151,7 +2154,7 @@ void ecmcAxisBase::refreshStatusWd() {
 }
 int ecmcAxisBase::setEnable(bool enable) {
   if (enable && getStartupCommandsHeld()) {
-    return ERROR_AXIS_BUSY;
+    return ERROR_AXIS_STARTUP_COMMANDS_HELD;
   }
   if (!enable && encoderPowerEnablePending_) {
     encoderPowerEnablePending_ = false;
@@ -4022,33 +4025,31 @@ int ecmcAxisBase::getCSPDriveEncoderIndex() {
 }
 
 bool ecmcAxisBase::getHwReady() {
+  return getHwNotReadyReason() == nullptr;
+}
 
-  // Initial startup must verify every managed encoder, even if the tracking
-  // counter is currently primary. Subsequent intentional idle power-off is OK.
+const char *ecmcAxisBase::getHwNotReadyReason() {
+  // Initial startup checks managed encoders even when they are not primary.
   if (!data_.status_.startupFinsished) {
     for (int i = 0; i < data_.status_.encoderCount; ++i) {
-      if (encArray_[i]->getPowerEnable() &&
-          (!encArray_[i]->getPowerReady() || !encArray_[i]->hwReady()))
-        return false;
+      auto * const encoder = encArray_[i];
+      if (encoder->getPowerEnable()) {
+        if (!encoder->getPowerReady()) return "waiting for encoder power readiness";
+        if (!encoder->hwReady()) return "power-managed encoder not ready";
+      }
     }
   }
 
-  /* Only check prim encoder (allow encoders to be in error state 
-  if they are not used) */
   auto * const primEnc = getPrimEnc();
-  // An intentionally unpowered encoder does not prevent IOC/axis startup.
-  // setEnable has a separate strict power/readiness gate before drive enable.
-  bool ready = (primEnc->getPowerOff() && !encoderPowerEnablePending_) || primEnc->hwReady();
-  if (!ready) {
-    return false;
+  // An intentionally unpowered primary encoder is allowed during idle.
+  if (!(primEnc->getPowerOff() && !encoderPowerEnablePending_) && !primEnc->hwReady()) {
+    return "primary encoder not ready";
   }
 
-  // Check drive if REAL axis
-  auto * const drv = getDrv();
-  if(drv) {
-    ready = ready && drv->hwReady();
+  if (auto * const drv = getDrv(); drv && !drv->hwReady()) {
+    return "drive not ready";
   }
-  return ready;
+  return nullptr;
 }
 
 void ecmcAxisBase::initEncoders() {
@@ -4105,7 +4106,7 @@ int ecmcAxisBase::moveOnTargetPosWrite(double posTarget) {
   // must not retrigger moves (in particular relative moves) every RT scan.
   if (getBlockCom()) return setExternalCommandBlockedError();
   if (getBlocked()) return setMasterSlaveCommandBlockedError();
-  if (getStartupCommandsHeld()) return ERROR_AXIS_BUSY;
+  if (getStartupCommandsHeld()) return ERROR_AXIS_STARTUP_COMMANDS_HELD;
   if (getErrorID()) return getErrorID();
   if (!std::isfinite(posTarget)) return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
   const motionCommandTypes command = data_.control_.command;

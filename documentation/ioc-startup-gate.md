@@ -73,14 +73,22 @@ runtime ownership/command-blocking rules still apply after a coordinated group
 takes control.
 
 Motion sequences and PVT retain the aggregate startup gate. They wait for all configured axes. The per-axis and
-shared motion holds have separate diagnostic PVs. PLCs, plugins and C++ logic can establish feedback,
+shared motion holds have separate diagnostic PVs. The axis startup hold reason
+identifies encoder readiness, encoder power or drive readiness when hardware
+blocks axis initialization. The realtime log includes the hardware reason with
+`ERROR_AXIS_HW_NOT_READY` (`0x1432D`). PLCs, plugins and C++ logic can establish feedback,
 limits and reset faults while these holds remain active. Their authors must account
 for incomplete coordinate/soft-limit restoration: direct EtherCAT writes and
 parameter or coordinate changes are not covered by the axis enable/execute guards.
 Use normal motion command interfaces and do not issue motion via raw PDO writes.
 Do not depend on a rejected startup command being replayed.
-Execute/enable requests during the hold return `ERROR_AXIS_BUSY` without latching
-a new axis error or queuing the request for later. STOP, disable, position loading
+In PLCs, `mc_get_startup_commands_held(axisId)` returns 1 while startup holds
+commands for that axis and 0 after release. Check it alongside sensor readiness
+and axis busy before requesting startup homing.
+
+Execute, enable and native target-triggered motion requests rejected by the
+startup hold return `ERROR_AXIS_STARTUP_COMMANDS_HELD` (`0x14332`). The rejection
+does not latch a new axis error or queue the request for later. STOP, disable, position loading
 and status polling remain available. Plugin/logic enter-RT initialization hooks
 still run during runtime setup; their supported axis motion/enable requests are
 subject to the same hold. The dedicated safety plugin continues to run.

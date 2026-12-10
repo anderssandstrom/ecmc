@@ -380,6 +380,7 @@ public:
   double     getCurrentPositionSetpoint();
   ecmcAxisDataStatus* getAxisStatusStruct();
   bool       getHwReady();
+  const char *getHwNotReadyReason();
 
 protected:
   static_assert(sizeof(double) == sizeof(unsigned long long),

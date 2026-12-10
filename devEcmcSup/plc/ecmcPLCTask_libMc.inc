@@ -85,6 +85,7 @@ const char* mcLibCmdList[] = { "mc_move_abs(",
                                "mc_get_err(",
                                "mc_reset(",
                                "mc_get_busy(",
+                               "mc_get_startup_commands_held(",
                                "mc_get_homed(",
                                "mc_get_axis_err(",
                                "mc_set_ignore_disabled_motion_cmds(",
@@ -531,6 +532,13 @@ inline double mc_get_busy(double axIndex)
   int index=(int)axIndex;
   CHECK_PLC_AXIS_RETURN_IF_ERROR(index);
   return (double) axes[index]->getBusy();
+}
+
+inline double mc_get_startup_commands_held(double axIndex)
+{
+  int index = (int)axIndex;
+  CHECK_PLC_AXIS_RETURN_IF_ERROR(index);
+  return (double)axes[index]->getStartupCommandsHeld();
 }
 
 inline double mc_get_act_pos(double axIndex, double encIndex)

@@ -908,6 +908,7 @@ int ecmcPLCTask::loadMcLib() {
   ecmcPLCTaskAddFunction("mc_get_err",      ec_get_err);
   ecmcPLCTaskAddFunction("mc_reset",        mc_reset);
   ecmcPLCTaskAddFunction("mc_get_busy",     mc_get_busy);
+  ecmcPLCTaskAddFunction("mc_get_startup_commands_held", mc_get_startup_commands_held);
   ecmcPLCTaskAddFunction("mc_get_homed",    mc_get_homed);
   ecmcPLCTaskAddFunction("mc_get_axis_err", mc_get_axis_err);
   ecmcPLCTaskAddFunction("mc_set_ignore_disabled_motion_cmds", mc_set_ignore_disabled_motion_cmds);

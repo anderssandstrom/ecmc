@@ -11,6 +11,12 @@ root = Path(__file__).resolve().parents[1] / 'devEcmcSup'
 main = (root / 'main/ecmcMainThread.cpp').read_text()
 axis = (root / 'motion/ecmcAxisBase.cpp').read_text()
 header = (root / 'motion/ecmcAxisBase.h').read_text()
+plc_mc = (root / 'plc/ecmcPLCTask_libMc.inc').read_text()
+errors = (root / 'main/ecmcErrorsList.h').read_text()
+error_decoder = (root / 'main/ecmcError.cpp').read_text()
+plc_task = (root / 'plc/ecmcPLCTask.cpp').read_text()
+assert '"mc_get_startup_commands_held("' in plc_mc
+assert 'ecmcPLCTaskAddFunction("mc_get_startup_commands_held", mc_get_startup_commands_held)' in plc_task
 group = (root / 'motion/ecmcAxisGroup.cpp').read_text()
 master_slave = (root / 'motion/ecmcMasterSlaveStateMachine.cpp').read_text()
 
@@ -67,14 +73,32 @@ stubs = r'''
 #include <vector>
 #include <cstring>
 #include <ctime>
-constexpr int ERROR_AXIS_BUSY = 1, ECMC_MODE_CONFIG = 0;
+#include <cstdarg>
+#include <cstdio>
+constexpr int ECMC_MODE_CONFIG = 0;
+''' + errors + r'''
 std::atomic<bool> startupCommandsHeld {true};
 std::atomic<int> startupSharedBlockingAxis {-1};
 bool ecmcStartupCommandsHeld() { return startupCommandsHeld.load(); }
 void ecmcRtLoggerLogInfo(const char *, ...) {}
 int waitWarnings = 0;
-void ecmcRtLoggerLogError(const char *, ...) { ++waitWarnings; }
-struct ecmcAxisBase {
+char lastErrorLog[512];
+bool ecmcRtLoggerIsEnabled() { return true; }
+void ecmcRtLoggerLogError(const char *format, ...) {
+  ++waitWarnings;
+  va_list args;
+  va_start(args, format);
+  std::vsnprintf(lastErrorLog, sizeof(lastErrorLog), format, args);
+  va_end(args);
+}
+struct ecmcError {
+  int error = 0;
+  int getErrorID() const { return error; }
+  int setErrorID(int value) { return error = value; }
+  static const char *convertErrorIdToString(int errorId);
+};
+struct ecmcAxisBase : ecmcError {
+  int setErrorID(int errorID);
   std::atomic<bool> motorRecordStartupReady_ {true};
   std::atomic<bool> startupCommandsReleased_ {false};
   std::atomic<const char *> startupHoldReason_ {"waiting for IOC/bus stabilization"};
@@ -88,7 +112,25 @@ struct ecmcAxisBase {
   bool inStartup = false, startupEnablePending_ = false, enabled = false;
   bool encoderPowerEnablePending_ = false;
   int motionRequests = 0, samples = 0;
-  struct { struct { bool enableAtStartup = true; struct { bool enableCmd = false; } controlWord_; } control_; } data_;
+  struct { struct { bool enableAtStartup = true; struct { bool enableCmd = false; } controlWord_; } control_;
+    struct {
+      bool startupFinsished = false;
+      int encoderCount = 1, axisId = 0;
+      struct { bool inrealtime = true; } statusWord_;
+    } status_;
+  } data_;
+  struct Hardware {
+    bool ready = true, powerEnabled = false, powerReady = true, powerOff = false;
+    bool hwReady() const { return ready; }
+    bool getPowerEnable() const { return powerEnabled; }
+    bool getPowerReady() const { return powerReady; }
+    bool getPowerOff() const { return powerOff; }
+  } encoder, drive;
+  Hardware *encArray_[1] = {&encoder};
+  Hardware *getPrimEnc() { return &encoder; }
+  Hardware *getDrv() { return &drive; }
+  bool getHwReady();
+  const char *getHwNotReadyReason();
   bool getInStartupPhase() { return inStartup; }
   void execute(bool ok) { ++samples; preExecute(ok); }
   void setMRCnen(bool) {}
@@ -178,15 +220,16 @@ int main() {
   withRecord.startupEnablePending_ = true;
   ecTimeoutSeconds = .002;
   for (int n = 0; n < 3; ++n) {
-    assert(withRecord.setEnable(true) == ERROR_AXIS_BUSY);
-    assert(withRecord.setExecute(true) == ERROR_AXIS_BUSY);
-    assert(withRecord.setExecute(true, true) == ERROR_AXIS_BUSY);
+    assert(mc_get_startup_commands_held(0) == 1);
+    assert(withRecord.setEnable(true) == ERROR_AXIS_STARTUP_COMMANDS_HELD);
+    assert(withRecord.setExecute(true) == ERROR_AXIS_STARTUP_COMMANDS_HELD);
+    assert(withRecord.setExecute(true, true) == ERROR_AXIS_STARTUP_COMMANDS_HELD);
     assert(withRecord.setExecute(false) == 0);
     assert(withRecord.setEnable(false) == 0);
     tick();
     assert(!startup.commandsReleased && totalProducerCalls() == 0);
     assert(!withRecord.enabled);
-    assert(!withoutRecord.getStartupCommandsHeld());
+    assert(mc_get_startup_commands_held(1) == 0);
     assert(withoutRecord.setEnable(true) == 0);
     assert(withoutRecord.setExecute(true) == 0);
   }
@@ -209,6 +252,8 @@ int main() {
   io.timing = true;
   tick();
   assert(startup.commandsReleased && !ecmcStartupCommandsHeld());
+  assert(mc_get_startup_commands_held(0) == 0);
+  assert(!strcmp(withRecord.getStartupHoldReason(), "released"));
   assert(sequence.calls == 1 && plc.globalCalls == 6 && pvt.calls == 1);
   assert(slave.calls == 1 && plugin.calls == 6 && cpp.calls == 6);
   assert(withRecord.enabled && !withRecord.startupEnablePending_);
@@ -242,6 +287,16 @@ int main() {
   startupCommandsHeld = true; startup = StartupState(true);
   startup.axisInitializationReleased = true; ecStat = true;
   withRecord.inStartup = true;
+  withRecord.encoder.ready = false;
+  assert(!withRecord.getHwReady());
+  assert(!strcmp(withRecord.getHwNotReadyReason(), "primary encoder not ready"));
+  withRecord.encoder.powerEnabled = true;
+  withRecord.encoder.powerReady = false;
+  assert(!strcmp(withRecord.getHwNotReadyReason(), "waiting for encoder power readiness"));
+  withRecord.encoder.powerReady = true;
+  assert(!strcmp(withRecord.getHwNotReadyReason(), "power-managed encoder not ready"));
+  withRecord.encoder.ready = true;
+  withRecord.drive.ready = false;
   const int oldShared = totalProducerCalls(), oldGroup = slave.calls;
   const int oldPlugin = plugin.calls, oldCpp = cpp.calls;
   const int oldGlobalPlc = plc.globalCalls, oldAxisPlc = plc.axisCalls[0];
@@ -252,7 +307,10 @@ int main() {
   assert(plc.axisCalls[2] == 1); // Virtual axis PLC also runs before group release.
   assert(!withoutRecord.getStartupCommandsHeld() && withoutRecord.setEnable(true) == 0);
   assert(!withRecord.enabled && withRecord.getStartupCommandsHeld());
-  assert(virtualAxis.getStartupCommandsHeld() && virtualAxis.setEnable(true) == ERROR_AXIS_BUSY);
+  assert(!strcmp(withRecord.getStartupHoldReason(), "drive not ready"));
+  withRecord.drive.ready = true;
+  assert(withRecord.getHwReady());
+  assert(virtualAxis.getStartupCommandsHeld() && virtualAxis.setEnable(true) == ERROR_AXIS_STARTUP_COMMANDS_HELD);
   assert(!strcmp(virtualAxis.getStartupHoldReason(),"waiting for master/slave group startup"));
   assert(virtualAxis.getStartupBlockingAxis() == 0 && virtualAxis.getStartupBlockingGroup() == 2);
   assert(slave.calls == oldGroup && otherGroup.calls == 1);
@@ -261,6 +319,26 @@ int main() {
   tick();
   assert(startup.commandsReleased && !virtualAxis.getStartupCommandsHeld());
   assert(virtualAxis.getStartupBlockingAxis() == -1 && virtualAxis.getStartupBlockingGroup() == -1);
+
+  // Verify the operator-facing message and the stable hardware error ID.
+  static_assert(ERROR_AXIS_STARTUP_COMMANDS_HELD != ERROR_AXIS_BUSY);
+  assert(!strcmp(ecmcError::convertErrorIdToString(ERROR_AXIS_STARTUP_COMMANDS_HELD),
+                 "ERROR_AXIS_STARTUP_COMMANDS_HELD"));
+  withRecord.data_.status_.axisId = 6;
+  withRecord.encoder.powerEnabled = false;
+  withRecord.encoder.ready = false;
+  assert(withRecord.setErrorID(ERROR_AXIS_HW_NOT_READY) == ERROR_AXIS_HW_NOT_READY);
+  assert(strstr(lastErrorLog, "Axis[6]: ERROR_AXIS_HW_NOT_READY (0x1432d): primary encoder not ready."));
+  const int previousLogs = waitWarnings;
+  withRecord.setErrorID(ERROR_AXIS_HW_NOT_READY);
+  assert(waitWarnings == previousLogs);
+  withRecord.setErrorID(0);
+  withRecord.encoder.ready = true;
+  withRecord.drive.ready = false;
+  withRecord.setErrorID(ERROR_AXIS_HW_NOT_READY);
+  assert(strstr(lastErrorLog, "Axis[6]: ERROR_AXIS_HW_NOT_READY (0x1432d): drive not ready."));
+  withRecord.setErrorID(ERROR_AXIS_BUSY);
+  assert(strstr(lastErrorLog, "Axis[6]: ERROR_AXIS_BUSY (0x1431c)."));
 }
 '''
 with tempfile.TemporaryDirectory() as directory:
@@ -270,6 +348,15 @@ with tempfile.TemporaryDirectory() as directory:
         'const char *ecmcAxisBase::getStartupHoldReason() const',
         'int ecmcAxisBase::getStartupBlockingAxis() const',
         'int ecmcAxisBase::getStartupBlockingGroup() const'))
+    logic += r"""
+ecmcAxisBase *axes[] = {&withRecord, &withoutRecord};
+#define CHECK_PLC_AXIS_RETURN_IF_ERROR(index) if (index < 0 || index > 1) return -1
+"""
+    logic += method(error_decoder, 'const char * ecmcError::convertErrorIdToString(')
+    logic += method(axis, 'int ecmcAxisBase::setErrorID(int errorID)')
+    logic += method(axis, 'bool ecmcAxisBase::getHwReady()')
+    logic += method(axis, 'const char *ecmcAxisBase::getHwNotReadyReason()')
+    logic += method(plc_mc, 'inline double mc_get_startup_commands_held(')
     logic += method(group, 'bool ecmcAxisGroup::getStartupReady() const')
     logic += method(group, 'int ecmcAxisGroup::getStartupBlockingAxis() const')
     logic += method(master_slave, 'bool ecmcMasterSlaveStateMachine::getStartupReady() const')
@@ -279,4 +366,4 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-O2',
                     '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
-print('Startup execution gate: producers, command rejection, restore handshake, and absent motor records passed.')
+print('Startup execution gate: producers, command rejection, restore handshake, PLC readiness, and hardware error messages passed.')

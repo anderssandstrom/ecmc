@@ -100,6 +100,7 @@ struct Axis {
   int getErrorID() { return error; }
   void errorReset() { error = 0; ++resets; }
   bool getInStartupPhase() { return startup; }
+  const char *getHwNotReadyReason() { return nullptr; }
   bool getMotorRecordStartupReady() { return motorReady; }
   void execute(int) { ++cycles; trace.push_back(name); }
   void stopMotion(bool disable) {
