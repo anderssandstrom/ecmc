@@ -125,7 +125,9 @@ struct Task {
   int exeRTFunc(int) { ++calls; trace.push_back(name); return result; }
 };
  #include "ecmcPlcWriteMailbox.h"
-#include "ecmcPlcDiagnostic.h"
+// The dispatch fixture isolates the snapshot endpoint; its real mailbox
+// is exercised by test_plc_metadata.py.
+namespace ecmcPlcDiagnostic { inline void tickRT() {} }
 struct Plc {
   ecmcPlcWrite::Mailbox plcWriteMailbox;
   bool dataInputs = false;
