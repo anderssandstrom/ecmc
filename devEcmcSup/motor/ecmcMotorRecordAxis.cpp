@@ -2193,6 +2193,21 @@ asynStatus ecmcMotorRecordAxis::readEcmcAxisStatusData() {
   drvlocal.ecmcTrjSrc = drvlocal.ecmcAxis->getTrajDataSourceType() == 
                         ECMC_DATA_SOURCE_EXTERNAL;
 
+  // External trajectories report local Busy even with the drive disabled.
+  // Publish motor Done during the handshake so position restore can finish.
+  const bool externalStartupIdle =
+    drvlocal.ecmcTrjSrc && drvlocal.ecmcAxis->getStartupCommandsHeld() &&
+    !drvlocal.ecmcAxis->getMotorRecordStartupReady() &&
+    !drvlocal.ecmcAxis->getEnable() && !drvlocal.ecmcAxis->getEnabledOnly() &&
+    !drvlocal.ecmcAxis->getGlobalBusy();
+  if (drvlocal.externalStartupIdle && !externalStartupIdle && drvlocal.ecmcBusy) {
+    drvlocal.moveReady = false;
+  }
+  drvlocal.externalStartupIdle = externalStartupIdle;
+  if (externalStartupIdle) {
+    drvlocal.ecmcBusy = false;
+  }
+
   drvlocal.ecmcIgnoreDisableAxisStatus = drvlocal.ecmcAxis->getMRIgnoreDisableStatusCheck();
 
   // Get values from ecmc
