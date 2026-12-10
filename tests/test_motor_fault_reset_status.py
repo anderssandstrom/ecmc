@@ -79,6 +79,7 @@ public:
   struct Local {
     int waitNumPollsBeforeReady = 0;
     bool moveReady=false, ecmcBusy=false, ecmcSummaryInterlock=false;
+    bool externalStartupIdle=false;
     unsigned int ecmcMotionCommandExecuteCounter=0;
     bool ecmcSoftLimitInterlock=false, ecmcAtTargetMonEnable=true;
     struct { int errorCode=0; Word statusWord_; } status_;

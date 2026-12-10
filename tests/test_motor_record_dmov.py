@@ -63,6 +63,7 @@ public:
     int waitNumPollsBeforeReady = 0;
     Axis *ecmcAxis = nullptr;
     bool moveReady = false, ecmcBusy = false;
+    bool externalStartupIdle = false;
     unsigned int ecmcMotionCommandExecuteCounter = 0;
     bool ecmcSummaryInterlock = false, ecmcSoftLimitInterlock = false;
     bool ecmcAtTargetMonEnable = true;
@@ -240,7 +241,20 @@ void testCompletionReasons() {
   }
 }
 
+void testExternalStartupCompletion() {
+  ecmcMotorRecordAxis axis;
+  axis.drvlocal.externalStartupIdle = true;
+  axis.expect(false); // Still requires a fresh RT sample.
+  axis.drvlocal.status_.cycleCounter = 1;
+  axis.expect(true); // Startup handshake must not require AtTarget.
+  axis.drvlocal.externalStartupIdle = false;
+  axis.drvlocal.ecmcBusy = true;
+  ++axis.drvlocal.ecmcMotionCommandExecuteCounter;
+  axis.expect(false); // Real motion must report busy after release.
+}
+
 int main() {
+  testExternalStartupCompletion();
   testFreshSamples();
   testCommandRearming();
   testNativeMotionAfterIdle();

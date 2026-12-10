@@ -98,6 +98,9 @@ struct Axis {
   bool getRealTimeStarted() { return rtStarted; }
   bool getInStartupPhase() { return startup; }
   bool getBusy() { return false; }
+  bool getStartupCommandsHeld() { return startup; }
+  bool getMotorRecordStartupReady() { return !startup; }
+  bool getGlobalBusy() { return false; }
   int getPrintDbg() { return 0; }
   bool getSoftLimitInterlock() { return false; }
   int getTrajDataSourceType() { return 0; }
@@ -140,6 +143,7 @@ struct ecmcMotorRecordAxis : asynMotorAxis {
     Axis *ecmcAxis;
     int restoreMotorSoftlimits = 1; bool axisInStartup = false;
     bool ecmcSafetyInterlock = false, ecmcBusy = false, ecmcAtTarget = false;
+    bool externalStartupIdle = false;
     unsigned int ecmcMotionCommandExecuteCounter = 0;
     bool ecmcAtTargetMonEnable = false, ecmcSummaryInterlock = false;
     bool ecmcSoftLimitInterlock = false, ecmcIgnoreDisableAxisStatus = false;
