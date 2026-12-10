@@ -39,8 +39,6 @@ int allowCallbackEpicsState = 1;
 std::vector<int> dispatched;
 struct ecmcPLCTask {
   int id = -1;
-  int snapshots = 0;
-  void captureDiagnosticSnapshot() { ++snapshots; }
   void execute(bool) { dispatched.push_back(id); }
   int getFirstScanDone() { return 1; }
   std::string code;
@@ -125,18 +123,15 @@ int main(int argc, char **argv) {
   highEnable.value = 0;
   dispatch.execute(true);
   assert((dispatched == std::vector<int>{2}));
-  assert(high.snapshots == 1 && low.snapshots == 0);
   dispatch.execute(31, true);
-  assert(high.snapshots == 2 && (dispatched == std::vector<int>{2}));
+  assert((dispatched == std::vector<int>{2}));
   dispatched.clear();
   highEnable.value = 1;
   dispatch.plcStartAfterEpics_[31] = 1;
   allowCallbackEpicsState = 0;
   dispatch.execute(true);
   assert((dispatched == std::vector<int>{2}));
-  assert(high.snapshots == 3);
   dispatch.execute(31, true);
-  assert(high.snapshots == 4 && (dispatched == std::vector<int>{2}));
   dispatched.clear();
   allowCallbackEpicsState = 1;
   dispatch.plcs_[2] = nullptr;

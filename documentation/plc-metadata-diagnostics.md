@@ -33,3 +33,16 @@ updated to include the production metadata header and PLC index used by clearExp
 that fixture correction has only been statically reviewed locally. No full IOC
 build or hardware RT latency measurement was completed. Metadata traffic can still
 cause indirect CPU/cache contention; admission control is not a latency guarantee.
+
+## Online value capture
+
+Negative tokens retain the existing ECMCPLCV1 protocol used by ecmc_cfg_tool.
+The low six token bits select a page of 32 registered variables. Metadata and
+source bindings are assembled during compilation. A single common parameter
+snapshot mailbox captures the requested page near the end of the main RT cycle,
+independent of PLC execution, enable state or scan rate. The idle RT path is one
+atomic state check. Values are the stored PLC values, not a new hardware read.
+Formatting, admission and cancellation remain outside RT. Invalidation cancels
+an outstanding copy before storage is removed. Online write-once is unchanged.
+The generic scalar mailbox is reusable by other parameter providers; this change
+does not expose a new arbitrary-name network protocol.

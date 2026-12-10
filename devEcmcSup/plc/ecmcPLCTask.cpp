@@ -197,11 +197,19 @@ int ecmcPLCTask::compile() {
     if (exprStr_.size()+64<=ecmcPlcDiagnostic::capacity) {
       metadata+=exprStr_;
       metadata+="\n";
-      for (int i=0;i<localVariableCount_;++i)
-        if (localArray_[i]) metadata+=std::string("L\t")+localArray_[i]->getVarName()+"\n";
-      for (int i=0;i<globalVariableCount_;++i)
-        if (globalArray_[i]) metadata+=std::string("G\t")+globalArray_[i]->getVarName()+"\n";
-      ecmcPlcDiagnostic::publish(plcIndex_,std::move(metadata),localVariableCount_+globalVariableCount_);
+      std::vector<ecmcParameterSnapshot::Source> sources;
+      sources.reserve(localVariableCount_+globalVariableCount_);
+      for (int i=0;i<localVariableCount_;++i) {
+        if (!localArray_[i]) continue;
+        metadata+=std::string("L\t")+localArray_[i]->getVarName()+"\n";
+        sources.push_back(ecmcParameterSnapshot::Source::scalar(&localArray_[i]->getDataRef()));
+      }
+      for (int i=0;i<globalVariableCount_;++i) {
+        if (!globalArray_[i]) continue;
+        metadata+=std::string("G\t")+globalArray_[i]->getVarName()+"\n";
+        sources.push_back(ecmcParameterSnapshot::Source::scalar(&globalArray_[i]->getDataRef()));
+      }
+      ecmcPlcDiagnostic::publish(plcIndex_,std::move(metadata),std::move(sources));
     }
   } catch (...) {
     // Diagnostics must not prevent a successful PLC compilation.
@@ -233,18 +241,9 @@ void ecmcPLCTask::rebuildVariableAccessLists() {
   }
 }
 
-void ecmcPLCTask::captureDiagnosticSnapshot() {
-  if (!compiled_) return;
-  ecmcPlcDiagnostic::capture(plcIndex_, [this](unsigned i) {
-    return i < static_cast<unsigned>(localVariableCount_)
-      ? localArray_[i]->getData() : globalArray_[i-localVariableCount_]->getData();
-  });
-}
-
 int ecmcPLCTask::execute(bool ecOK) {
   if (!compiled_ || (skipCyclesCounter_ < skipCycles_)) {
     skipCyclesCounter_++;
-    captureDiagnosticSnapshot();
     return 0;
   }
   skipCyclesCounter_ = 0;
@@ -255,12 +254,10 @@ int ecmcPLCTask::execute(bool ecOK) {
 
   // Wait for EC OK
   if (!ecOK && inStartup_) {
-    captureDiagnosticSnapshot();
     return 0;
   }
 
   if (!exprtk_) {
-    captureDiagnosticSnapshot();
     return 0;
   }
 
@@ -301,7 +298,6 @@ int ecmcPLCTask::execute(bool ecOK) {
   }
 
   if (profileActive) profileTimes[3] = ecmcPlcProfile::Clock::now();
-  captureDiagnosticSnapshot();
   if (profileActive) {
     profileTimes[4] = ecmcPlcProfile::Clock::now();
     ecmcPlcProfile::record(plcIndex_, profileCommand, profileTimes);

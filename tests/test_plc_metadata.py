@@ -27,14 +27,33 @@ int main() {
   assert(read(1,data,capacity,&actual)); assert(actual==0);
   publish(0,std::string(capacity,'x')); assert(status(0)==0);
   invalidate(1); assert(status(1)==0);
-  publish(0,"3\nabc\nL\tx\n",1);
+  double stored=42.5;
+  publish(0,"3\nabc\nL\tx\n",{ecmcParameterSnapshot::Source::scalar(&stored)});
   std::this_thread::sleep_for(std::chrono::milliseconds(1010));
   assert(request(0,-64)); assert(status(0)==0);
-  double stored=42.5;
-  capture(0,[&](unsigned i) { assert(i==0); return stored; });
+  tickRT();
   assert(status(0)==-64);
   assert(read(0,data,capacity,&actual));
   assert(std::string(data,actual)=="ECMCPLCV1 -64 0 1\n42.5\n");
+  // The common service also accepts non-PLC scalar types.
+  ecmcParameterSnapshot::Mailbox generic;
+  int integer=17;
+  float floating=2.5f;
+  ecmcParameterSnapshot::Source inputs[]={ecmcParameterSnapshot::Source::scalar(&integer),
+                                        ecmcParameterSnapshot::Source::scalar(&floating)};
+  generic.tickRT(); assert(!generic.ready());
+  assert(generic.submit(inputs,2));
+  assert(!generic.submit(inputs,2));
+  integer=18;
+  generic.tickRT(); assert(generic.ready());
+  assert(generic.values()[0]==18 && generic.values()[1]==2.5);
+  generic.cancel();
+  assert(generic.submit(inputs,2));
+  generic.cancel(); generic.tickRT(); assert(!generic.ready());
+  // Reconfiguration must cancel pending reads before source destruction.
+  std::this_thread::sleep_for(std::chrono::milliseconds(1010));
+  assert(request(0,-128));
+  invalidate(0); tickRT(); assert(status(0)==0);
 }
 ''')
     binary = str(Path(tmp)/'test')

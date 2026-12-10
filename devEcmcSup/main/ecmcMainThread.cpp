@@ -54,6 +54,7 @@
 #include "ecmcFastSamplerService.h"
 #include "ecmcThreadTiming.h"
 #include "ecmcAsynRefreshCycle.h"
+#include "ecmcPlcDiagnostic.h"
 
 /****************************************************************************/
 extern int allowCallbackEpicsState;
@@ -840,6 +841,7 @@ void cyclic_task(void *usr) {
       safetypluginError = safetyplugin->exeRTFunc(controllerError);
     }
 
+    ecmcPlcDiagnostic::tickRT();
     ecmcSampler.tick(samplerCycle++);
 
     if (localAsynPort && localAsynPort->getEpicsState() >= 14) {
