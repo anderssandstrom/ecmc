@@ -151,12 +151,12 @@ const char* mcLibCmdList[] = { "mc_move_abs(",
                                "mc_grp_get_any_at_bwd_limit(",
                                "mc_grp_get_any_at_limit(",
                                "mc_grp_set_slaved_axis_ilocked(",
-                               "mc_grp_set_autoenable_enable(,"
-                               "mc_grp_set_autodisable_enable(,"
-                               "mc_set_autoenable_enable(,"
-                               "mc_set_autodisable_enable(,"
-                               "mc_grp_set_ctrl_within_db(,"
-                               "mc_grp_get_ctrl_within_db(,"
+                               "mc_grp_set_autoenable_enable(",
+                               "mc_grp_set_autodisable_enable(",
+                               "mc_set_autoenable_enable(",
+                               "mc_set_autodisable_enable(",
+                               "mc_grp_set_ctrl_within_db(",
+                               "mc_grp_get_ctrl_within_db(",
                                "mc_grp_get_any_ilocked(",
                                "mc_get_hw_ready(",
                                "mc_ctrl_i_reset(",
@@ -185,7 +185,7 @@ static int statLastAxesExecuteHome_[ECMC_MAX_AXES]={};
 static int statLastSeqExecuteArm_[ECMC_MAX_MOTION_SEQUENCES]={};
 static int statLastSeqExecuteSetStep_[ECMC_MAX_MOTION_SEQUENCES]={};
 static int mc_errorCode = 0;
-static int mc_cmd_count = 95;
+static constexpr int mc_cmd_count = sizeof(mcLibCmdList) / sizeof(mcLibCmdList[0]);
 
 // Note cannot use ecmcAxisBase::move* since the execution in plc with execute needs to be correct
 inline double mc_move_abs(double axIndex,double execute,double pos, double vel, double acc,double dec)
