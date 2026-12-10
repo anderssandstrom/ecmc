@@ -563,6 +563,7 @@ with tempfile.TemporaryDirectory() as directory:
                     '-I' + str(ROOT / 'devEcmcSup/com'),
                     '-I' + str(ROOT / 'devEcmcSup/ethercat'),
                     '-I' + str(ROOT / 'devEcmcSup/plc'),
+                    '-I' + str(ROOT / 'devEcmcSup/main'),
                     '-pthread',
                     '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(exe)],
                    check=True)
