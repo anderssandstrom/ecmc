@@ -47,6 +47,7 @@ public:
   ecmcPLCDataIF *findBindingVariable(const char *name) const;
   int          validate();
   int          execute(bool ecOK);
+  void         captureDiagnosticSnapshot();
   std::string* getExpr();
   std::string* getRawExpr();
   int          appendRawExpr(const char *exprStr);

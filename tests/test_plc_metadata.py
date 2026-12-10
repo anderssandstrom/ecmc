@@ -27,6 +27,14 @@ int main() {
   assert(read(1,data,capacity,&actual)); assert(actual==0);
   publish(0,std::string(capacity,'x')); assert(status(0)==0);
   invalidate(1); assert(status(1)==0);
+  publish(0,"3\nabc\nL\tx\n",1);
+  std::this_thread::sleep_for(std::chrono::milliseconds(1010));
+  assert(request(0,-64)); assert(status(0)==0);
+  double stored=42.5;
+  capture(0,[&](unsigned i) { assert(i==0); return stored; });
+  assert(status(0)==-64);
+  assert(read(0,data,capacity,&actual));
+  assert(std::string(data,actual)=="ECMCPLCV1 -64 0 1\n42.5\n");
 }
 ''')
     binary = str(Path(tmp)/'test')

@@ -233,9 +233,18 @@ void ecmcPLCTask::rebuildVariableAccessLists() {
   }
 }
 
+void ecmcPLCTask::captureDiagnosticSnapshot() {
+  if (!compiled_) return;
+  ecmcPlcDiagnostic::capture(plcIndex_, [this](unsigned i) {
+    return i < static_cast<unsigned>(localVariableCount_)
+      ? localArray_[i]->getData() : globalArray_[i-localVariableCount_]->getData();
+  });
+}
+
 int ecmcPLCTask::execute(bool ecOK) {
   if (!compiled_ || (skipCyclesCounter_ < skipCycles_)) {
     skipCyclesCounter_++;
+    captureDiagnosticSnapshot();
     return 0;
   }
   skipCyclesCounter_ = 0;
@@ -246,10 +255,12 @@ int ecmcPLCTask::execute(bool ecOK) {
 
   // Wait for EC OK
   if (!ecOK && inStartup_) {
+    captureDiagnosticSnapshot();
     return 0;
   }
 
   if (!exprtk_) {
+    captureDiagnosticSnapshot();
     return 0;
   }
 
@@ -290,10 +301,7 @@ int ecmcPLCTask::execute(bool ecOK) {
   }
 
   if (profileActive) profileTimes[3] = ecmcPlcProfile::Clock::now();
-  ecmcPlcDiagnostic::capture(plcIndex_, [this](unsigned i) {
-    return i < static_cast<unsigned>(localVariableCount_)
-      ? localArray_[i]->getData() : globalArray_[i-localVariableCount_]->getData();
-  });
+  captureDiagnosticSnapshot();
   if (profileActive) {
     profileTimes[4] = ecmcPlcProfile::Clock::now();
     ecmcPlcProfile::record(plcIndex_, profileCommand, profileTimes);

@@ -228,10 +228,12 @@ int ecmcPLCMain::execute(bool ecOK) {
 
     ecmcPLCDataIF * const plcEnable = plcEnable_[plcIndex];
     if (!plcEnable || !plcEnable->getData()) {
+      plc->captureDiagnosticSnapshot();
       continue;
     }
 
     if (plcStartAfterEpics_[plcIndex] && !allowCallbackEpicsState) {
+      plc->captureDiagnosticSnapshot();
       continue;
     }
 
@@ -266,10 +268,12 @@ int ecmcPLCMain::execute(int plcIndex, bool ecOK) {
 
   ecmcPLCDataIF * const plcEnable = plcEnable_[plcIndex];
   if (!plcEnable || !plcEnable->getData()) {
+    plc->captureDiagnosticSnapshot();
     return 0;
   }
 
   if (plcStartAfterEpics_[plcIndex] && !allowCallbackEpicsState) {
+    plc->captureDiagnosticSnapshot();
     return 0;
   }
 
