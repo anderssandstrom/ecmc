@@ -45,7 +45,7 @@ static_assert(ATOMIC_INT_LOCK_FREE == 2, "MCU diagnostics require lock-free int 
 std::atomic<int> mcuError{ERROR_MAIN_IN_STARTUP_PHASE};
 std::atomic<int> mcuThreadStatus{0};
 static_assert(ATOMIC_INT_LOCK_FREE == 2, "Master/slave status requires lock-free atomics");
-std::atomic<uint32_t> masterSlaveStatus[ECMC_MAX_MST_SLVS_SMS]{};
+std::atomic<uint32_t> masterSlaveStatusSnapshot[ECMC_MAX_MST_SLVS_SMS]{};
 std::atomic<int> plcWriteEnabled{0};
 struct DomainFailPublication {
   int master=0, domain=0, param=-1;
@@ -1142,7 +1142,7 @@ private:
   uint32_t publishedMasterSlaveStatus_[ECMC_MAX_MST_SLVS_SMS]{};
   void publishMasterSlaveStatus() {
     for (int id=0; id<ECMC_MAX_MST_SLVS_SMS; ++id) {
-      const uint32_t status=masterSlaveStatus[id].load(std::memory_order_acquire);
+      const uint32_t status=masterSlaveStatusSnapshot[id].load(std::memory_order_acquire);
       if (status==publishedMasterSlaveStatus_[id]) continue;
       if (setIntegerParam(id,masterSlaveStatusParam_,static_cast<epicsInt32>(status))==asynSuccess) {
         publishedMasterSlaveStatus_[id]=status;
@@ -1852,7 +1852,7 @@ ecmcEcDiag::Counter *ecmcRtLoggerRegisterDomainFailCounter(int master,int domain
 
 void ecmcRtLoggerPortDriverSetMasterSlaveStatus(int index, uint32_t status) {
   if (index >= 0 && index < ECMC_MAX_MST_SLVS_SMS) {
-    masterSlaveStatus[index].store(status, std::memory_order_release);
+    masterSlaveStatusSnapshot[index].store(status, std::memory_order_release);
   }
 }
 
