@@ -178,7 +178,7 @@ struct Producer {
 struct IoDriver { bool timing = true; bool timingReady() { return timing; } } io;
 bool ioActive = true, ecStat = true, additionalIoReady = true;
 bool axisDataInputsConfigured[5] = {};
-constexpr int ECMC_MAX_PLCS = 16, ECMC_MAX_MST_SLVS_SMS = 16;
+// ECMC_MAX_PLCS and ECMC_MAX_MST_SLVS_SMS are provided by ecmcDefinitions.h.
 ''' + startup_state + r'''
 StartupState startup(true);
 int i = 0, appModeCmd = 1;
