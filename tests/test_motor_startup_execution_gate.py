@@ -76,7 +76,6 @@ stubs = r'''
 #include <cstdarg>
 #include <cstdio>
 #include "ecmcPluginProfile.h"
-constexpr int ECMC_MODE_CONFIG = 0;
 ''' + errors + r'''
 std::atomic<bool> startupCommandsHeld {true};
 std::atomic<int> startupSharedBlockingAxis {-1};
@@ -369,6 +368,6 @@ ecmcAxisBase *axes[] = {&withRecord, &withoutRecord};
     logic += method(master_slave, 'bool ecmcMasterSlaveStateMachine::isMasterAxis(int axisIndex) const')
     cpp.write_text(stubs + logic + guards + '\nvoid tick() {\n' + release + producers + '\n}\n' + tests)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-O2',
-                    '-I'+str(ROOT/'devEcmcSup/main'), '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(exe)], check=True)
+                    '-I'+str(root/'main'), '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print('Startup execution gate: producers, command rejection, restore handshake, PLC readiness, and hardware error messages passed.')

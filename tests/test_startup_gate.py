@@ -76,8 +76,6 @@ const char *testGetenv(const char *) { return waitSetting; }
 void ecmcRtLoggerLogInfo(const char *, ...) {}
 void ecmcRtLoggerLogError(const char *, ...) {}
 enum { ERROR_AXIS_HW_NOT_READY = 1, ERROR_AXIS_HARDWARE_STATUS_NOT_OK = 2 };
-enum { ECMC_GLOBAL_CMD_STOP_ALL_AXES = 1, ECMC_GLOBAL_CMD_DISABLE_ALL_AXES = 2 };
-enum { ECMC_MODE_CONFIG = 0 };
 unsigned commands = 0;
 unsigned ecmcTakeGlobalMotionCommands() { unsigned value = commands; commands = 0; return value; }
 struct Axis {
