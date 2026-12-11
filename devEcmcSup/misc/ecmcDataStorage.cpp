@@ -12,6 +12,7 @@
 
 #include "ecmcDataStorage.h"
 #include "ecmcErrorsList.h"
+#include "ecmcRtLoggerPortDriver.h"
 #include <new>
 
 ecmcDataStorage::ecmcDataStorage(ecmcAsynPortDriver *asynPortDriver,
@@ -156,6 +157,7 @@ int ecmcDataStorage::setBufferSize(int elements) {
   }
   delete[] buffer_;
   buffer_ = tempBuffer;
+  ecmcRtLoggerPortDriverSetStorageSize(index_,bufferSize_);
 
   return 0;
 }
@@ -631,7 +633,8 @@ int ecmcDataStorage::updateAsyn(bool force) {
   dataAsynDataItem_->refreshParamRT(force);
   statusAsynDataItem_->refreshParamRT(force);
   indexAsynDataItem_->refreshParamRT(force);
-  sizeAsynDataItem_->refreshParamRT(force);
+  if (sizeAsynDataItem_->linkedToAsynClient() || sizeAsynDataItem_->hasDataUpdatedCallbacks())
+    sizeAsynDataItem_->refreshParamRT(force);
   return 0;
 }
 

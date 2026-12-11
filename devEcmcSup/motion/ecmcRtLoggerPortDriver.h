@@ -34,6 +34,8 @@ struct ecmcEcTimingDiag {
   int64_t timestampCorrectionNs;
 };
 
+void ecmcRtLoggerPortDriverSetAxisWarning(int axis, int warning);
+void ecmcRtLoggerPortDriverSetStorageSize(int index, int size);
 void ecmcRtLoggerPortDriverSetAxisStatusText(int axis, int error, int warning, int interlock, int ignored);
 void ecmcRtLoggerPortDriverSetAxisMotorMessage(int axis, const char *message);
 void ecmcRtLoggerPortDriverSetPlcScanTime(int plc, double seconds);

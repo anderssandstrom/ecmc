@@ -62,6 +62,7 @@ struct AxisTextStatus {
   std::atomic<char> motorMessage[40]{};
 };
 AxisTextStatus axisText[ECMC_MAX_AXES];
+std::atomic<int> storageSize[ECMC_MAX_DATA_STORAGE_OBJECTS]{};
 
 
 const char *ECMC_RT_LOGGER_PORT_NAME = "ecmcRTLog";
@@ -223,6 +224,10 @@ public:
       for(int k=0;k<3;++k) setIntegerParam(id,cppDiagInt_[k],0);
       setStringParam(id,cppDiagText_,"");
     }
+    createRequiredParam("RTLOG_AXIS_WARNING_ID", asynParamInt32, &axisWarningParam_);
+    createRequiredParam("RTLOG_DS_SIZE", asynParamInt32, &storageSizeParam_);
+    for (int id=0; id<ECMC_MAX_AXES; ++id) setIntegerParam(id,axisWarningParam_,0);
+    for (int id=0; id<ECMC_MAX_DATA_STORAGE_OBJECTS; ++id) setIntegerParam(id,storageSizeParam_,0);
     createRequiredParam("RTLOG_MS_STATUS", asynParamInt32, &masterSlaveStatusParam_);
     for (int id=0; id<ECMC_MAX_MST_SLVS_SMS; ++id) {
       setIntegerParam(id, masterSlaveStatusParam_, 0);
@@ -755,7 +760,9 @@ public:
   }
 
   asynStatus writeInt32(asynUser *pasynUser, epicsInt32 value) override {
-    if (pasynUser && pasynUser->reason == masterSlaveStatusParam_) return asynError;
+    if (pasynUser && (pasynUser->reason == masterSlaveStatusParam_ ||
+                     pasynUser->reason == axisWarningParam_ ||
+                     pasynUser->reason == storageSizeParam_)) return asynError;
     if (pasynUser) for(int param:cppDiagInt_) if(pasynUser->reason==param) return asynError;
     if (pasynUser && pasynUser->reason == plcWriteEnabledParam_) return asynError;
     if (pasynUser) {
@@ -1064,6 +1071,7 @@ public:
   void service() {
     publishMcuDiagnostics();
     publishMasterSlaveStatus();
+    publishStorageSize();
     publishDomainFailCounters();
     publishThreadTiming();
     publishPlcProfiles();
@@ -1090,6 +1098,16 @@ public:
   }
 
 private:
+  int axisWarningParam_=0, storageSizeParam_=0;
+  int storageSizePublished_[ECMC_MAX_DATA_STORAGE_OBJECTS]{};
+  void publishStorageSize() {
+    for (int id=0;id<ECMC_MAX_DATA_STORAGE_OBJECTS;++id) {
+      const int size=storageSize[id].load(std::memory_order_acquire);
+      if (size!=storageSizePublished_[id] &&
+          setIntegerParam(id,storageSizeParam_,size)==asynSuccess &&
+          callParamCallbacks(id)==asynSuccess) storageSizePublished_[id]=size;
+    }
+  }
   int masterSlaveStatusParam_=0;
   uint32_t publishedMasterSlaveStatus_[ECMC_MAX_MST_SLVS_SMS]{};
   void publishMasterSlaveStatus() {
@@ -1243,6 +1261,7 @@ private:
       if (error) snprintf(message, sizeof(message), "E: %s (0x%x)", ecmcError::convertErrorIdToString(error), error);
       else if (warning) snprintf(message, sizeof(message), "W: %s (0x%x)", ecmcError::convertWarningIdToString(warning), warning);
       else snprintf(message, sizeof(message), "%s", motor);
+      setIntegerParam(axis, axisWarningParam_, warning);
       setStringParam(axis, axisIlockShortTextParam_, shortText);
       setStringParam(axis, axisIlockTextParam_, longText);
       setStringParam(axis, axisMessageTextParam_, message);
@@ -1917,6 +1936,14 @@ const char *ecmcRtLoggerPortDriverGetPortName() {
   return ECMC_RT_LOGGER_PORT_NAME;
 }
 
+void ecmcRtLoggerPortDriverSetAxisWarning(int axis, int warning) {
+  if (axis>=0 && axis<ECMC_MAX_AXES)
+    axisText[axis].warning.store(warning,std::memory_order_relaxed);
+}
+void ecmcRtLoggerPortDriverSetStorageSize(int index, int size) {
+  if (index>=0 && index<ECMC_MAX_DATA_STORAGE_OBJECTS)
+    storageSize[index].store(size,std::memory_order_release);
+}
 void ecmcRtLoggerPortDriverSetAxisStatusText(int axis, int error, int warning, int interlock, int ignored) {
   if (axis < 0 || axis >= ECMC_MAX_AXES) return;
   // Independent diagnostic scalars, not a coherent control snapshot. There

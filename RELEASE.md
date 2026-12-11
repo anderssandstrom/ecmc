@@ -2,6 +2,8 @@ Release Notes
 ===
 # 11.2.4
 
+* Publish numeric axis warning IDs and data-storage capacity on `ecmcRTLog`; retain legacy synchronous subscribers. Data storage status/full, index and waveform retain their coordinated acquisition publication path.
+
 * Publish master/slave status words on `ecmcRTLog` when changed. Keep control/state writes and legacy raw status clients on the original asyn interface; only active legacy subscribers retain the original RT refresh path.
 
 * Route built-in CppLogic read-only diagnostics through ecmcRTLog using fixed lock-free snapshots. Preserve existing application/control ports and plugin ABI; legacy raw diagnostic parameters are mirrored by the existing non-RT callback worker.

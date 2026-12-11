@@ -778,7 +778,10 @@ void ecmcAxisBase::postExecute(bool masterOK) {
   statusWord2Param_->refreshParamRT(0);
   data_.axAsynParams_[ECMC_ASYN_AX_CONTROL_BIN_ID]->refreshParamRT(0);
   data_.axAsynParams_[ECMC_ASYN_AX_ERROR_ID]->refreshParamRT(0);
-  data_.axAsynParams_[ECMC_ASYN_AX_WARNING_ID]->refreshParamRT(0);
+  auto *warningParam = data_.axAsynParams_[ECMC_ASYN_AX_WARNING_ID];
+  if (warningParam->linkedToAsynClient() || warningParam->hasDataUpdatedCallbacks()) {
+    warningParam->refreshParamRT(0);
+  }
 
   if (positionTargetAsyn_ != data_.control_.positionTarget) {
     refreshAsynTargetValue();
@@ -1590,7 +1593,8 @@ int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {
     }
     int error = seq_.setExecute(execute);
     if (data_.status_.warningCode != warningCodeOld) {
-      data_.axAsynParams_[ECMC_ASYN_AX_WARNING_ID]->refreshParamRT(1);
+      ecmcRtLoggerPortDriverSetAxisWarning(data_.status_.axisId, data_.status_.warningCode);
+    data_.axAsynParams_[ECMC_ASYN_AX_WARNING_ID]->refreshParamRT(1);
     }
     //printf("ecmcAxisBase::setExecute(): 3 global busy %d, local busy %d\n", data_.status_.statusWord_.globalBusy, data_.status_.statusWord_.localBusy);
 
@@ -4185,6 +4189,7 @@ void ecmcAxisBase::setTargetPos(double posTarget) {
   const int warningCodeOld = data_.status_.warningCode;
   getSeq()->setTargetPos(posTarget);
   if (data_.status_.warningCode != warningCodeOld) {
+    ecmcRtLoggerPortDriverSetAxisWarning(data_.status_.axisId, data_.status_.warningCode);
     data_.axAsynParams_[ECMC_ASYN_AX_WARNING_ID]->refreshParamRT(1);
   }
   refreshAsynTargetValue();  
@@ -4194,6 +4199,7 @@ void ecmcAxisBase::setTargetPosAndCmd(double posTarget) {
   const int warningCodeOld = data_.status_.warningCode;
   getSeq()->setTargetPos(posTarget);
   if (data_.status_.warningCode != warningCodeOld) {
+    ecmcRtLoggerPortDriverSetAxisWarning(data_.status_.axisId, data_.status_.warningCode);
     data_.axAsynParams_[ECMC_ASYN_AX_WARNING_ID]->refreshParamRT(1);
   }
   data_.control_.positionTarget = getSeq()->getTargetPos();
