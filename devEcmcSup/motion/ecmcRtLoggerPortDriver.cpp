@@ -361,6 +361,7 @@ public:
     createRequiredParam("RTLOG_PLUGIN_PROFILE_COUNT",asynParamFloat64,&pluginProfileCount_);
     createRequiredParam("RTLOG_PLUGIN_PROFILE_EXE_AVG",asynParamFloat64,&pluginProfileAvg_);
     createRequiredParam("RTLOG_PLUGIN_PROFILE_EXE_MAX",asynParamFloat64,&pluginProfileMax_);
+    createRequiredParam("RTLOG_PLUGIN_PROFILE_EXE_MIN",asynParamFloat64,&pluginProfileMin_);
     for(int id=0;id<ecmcPluginProfile::count;++id) {
       setIntegerParam(id,pluginProfileEnable_,0);
       setIntegerParam(id,pluginProfileReset_,0);
@@ -1009,7 +1010,7 @@ public:
 
     for(int param:cppDiagDouble_) if(pasynUser->reason==param) return asynError;
     if(pasynUser->reason==pluginProfileCount_ || pasynUser->reason==pluginProfileAvg_ ||
-       pasynUser->reason==pluginProfileMax_) return asynError;
+       pasynUser->reason==pluginProfileMax_ || pasynUser->reason==pluginProfileMin_) return asynError;
     if (pasynUser->reason==plcProfileCount_ || pasynUser->reason==plcScanTimeParam_) return asynError;
     for (int k=0;k<ecmcPlcProfile::phases;++k)
       if (pasynUser->reason==plcProfileAvg_[k] || pasynUser->reason==plcProfileMax_[k]) return asynError;
@@ -1239,11 +1240,12 @@ private:
   int plcDiagCmd_=0, plcDiagStat_=0, plcDiagData_=0;
   int plcScanTimeParam_=0;
   int pluginProfileEnable_=0,pluginProfileReset_=0,pluginProfileCount_=0;
-  int pluginProfileAvg_=0,pluginProfileMax_=0;
+  int pluginProfileAvg_=0,pluginProfileMax_=0,pluginProfileMin_=0;
   void clearPluginProfile(int id) {
     setDoubleParam(id,pluginProfileCount_,0);
     setDoubleParam(id,pluginProfileAvg_,0);
     setDoubleParam(id,pluginProfileMax_,0);
+    setDoubleParam(id,pluginProfileMin_,0);
   }
   void publishPluginProfiles() {
     for(int id=0;id<ecmcPluginProfile::count;++id) {
@@ -1253,6 +1255,7 @@ private:
       setDoubleParam(id,pluginProfileCount_,static_cast<double>(sample.executions));
       setDoubleParam(id,pluginProfileAvg_,sample.executions?sample.sum/sample.executions:0);
       setDoubleParam(id,pluginProfileMax_,sample.maximum);
+      setDoubleParam(id,pluginProfileMin_,sample.minimum);
       callParamCallbacks(id);
     }
   }

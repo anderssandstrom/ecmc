@@ -6,12 +6,13 @@
 #include "ecmcDefinitions.h"
 
 namespace ecmcPluginProfile {
-constexpr int count=ECMC_MAX_PLUGINS;
+constexpr int safetyId=ECMC_MAX_PLUGINS;
+constexpr int count=ECMC_MAX_PLUGINS+1;
 using Clock=std::chrono::steady_clock;
 static_assert(ATOMIC_INT_LOCK_FREE==2,"Plugin profiling requires lock-free control");
 struct Statistics {
   uint64_t executions=0;
-  double sum=0, maximum=0;
+  double sum=0, maximum=0, minimum=0;
   unsigned generation=0;
 };
 struct Slot {
@@ -51,6 +52,7 @@ inline void record(int i,unsigned cmd,Clock::time_point start,Clock::time_point 
   if(!s.started) { s.deadline=start+windowDuration(); s.started=true; }
   if(a.executions!=UINT64_MAX) {
     const double ns=std::chrono::duration<double,std::nano>(end-start).count();
+    if(a.executions==0 || ns<a.minimum) a.minimum=ns;
     ++a.executions;
     a.sum+=ns;
     if(ns>a.maximum) a.maximum=ns;

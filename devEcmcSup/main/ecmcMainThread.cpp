@@ -853,7 +853,15 @@ void cyclic_task(void *usr) {
     // Special safety plugin executes after ordinary producers and slow work,
     // including during startup hold, before publication and EtherCAT send.
     if (safetyplugin != NULL) {
-      safetypluginError = safetyplugin->exeRTFunc(controllerError);
+      const unsigned profile=ecmcPluginProfile::command(ecmcPluginProfile::safetyId);
+      if(profile&1u) {
+        const auto start=ecmcPluginProfile::Clock::now();
+        safetypluginError = safetyplugin->exeRTFunc(controllerError);
+        const auto end=ecmcPluginProfile::Clock::now();
+        ecmcPluginProfile::record(ecmcPluginProfile::safetyId,profile,start,end);
+      } else {
+        safetypluginError = safetyplugin->exeRTFunc(controllerError);
+      }
     }
 
     ecmcPlcDiagnostic::tickRT();
