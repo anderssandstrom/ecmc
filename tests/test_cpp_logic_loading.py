@@ -33,6 +33,7 @@ load = source[start:source.index('  const ecmcCppLogicItemBinding* itemBindings 
 load += '  return 0; // Harness boundary: instance created, before binding/asyn setup.\n}\n'
 prelude = r'''
 #include <cassert>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -60,6 +61,8 @@ public:
     CppLogicConfig config;
     std::string libFilename, configString, createErrorMessage, lastErrorMessage;
     bool enteredRt = false, loaded = false, debugTextInitialized = false;
+    std::atomic<bool> diagnosticReady{false};
+    double lastExecTimeMs=0,lastInputTimeMs=0,lastOutputTimeMs=0,lastTotalTimeMs=0;
     struct Port {};
     Port *asynPort = nullptr;
     std::vector<int> builtinParams, exportedParams, itemBindings;
@@ -75,6 +78,8 @@ public:
 };
 ecmcCppLogicLib::Impl *g_hostServiceCppLogic = nullptr, *g_activeCppLogic = nullptr;
 void updateStatusWord(ecmcCppLogicLib::Impl *) {}
+// Loader fixture stops before diagnostic/asyn registration.
+void publishCppDiagnostics(ecmcCppLogicLib::Impl *) {}
 void getEcmcCppLogicHostServices(ecmcCppLogicHostServices *services) { *services = {}; }
 double currentCycleTimeS() { return .001; }
 void publishCurrentDebugText(const char *) {}

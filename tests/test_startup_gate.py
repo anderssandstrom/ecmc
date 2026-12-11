@@ -52,6 +52,7 @@ stubs = constants + '\n' + r'''
 #include <ctime>
 #include <string>
 #include <vector>
+#include "ecmcPluginProfile.h"
 std::vector<std::string> trace;
 void expectTrace(std::initializer_list<const char *> expected) {
   const std::vector<std::string> wanted(expected.begin(), expected.end());

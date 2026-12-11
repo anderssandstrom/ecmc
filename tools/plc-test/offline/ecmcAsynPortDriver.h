@@ -28,6 +28,8 @@ class ecmcAsynDataItem {
   void setEcmcMinValueInt(int64_t) {}
   void setEcmcMaxValueInt(int64_t) {}
   void addSupportedAsynType(asynParamType) {}
+  bool linkedToAsynClient() { return true; } // recording offline sink represents a legacy client
+  bool hasDataUpdatedCallbacks() const { return false; }
   void refreshParam(int) {}
   // Controlled EPICS sampling contract: sampleCycles RT calls per publication.
   void refreshParamRT(int force) {

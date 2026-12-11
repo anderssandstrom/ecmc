@@ -38,6 +38,7 @@ preamble = r'''
 #include <iostream>
 #include <cstdint>
 #include <algorithm>
+#define ecmcRtLoggerPortDriverSetAxisWarning(...) ((void)0)
 #define ecmcRtLoggerLogInfo(...) ((void)0)
 #define ecmcRtLoggerLogError(...) ((void)0)
 #define ecmcRtLoggerLogDebug(...) ((void)0)

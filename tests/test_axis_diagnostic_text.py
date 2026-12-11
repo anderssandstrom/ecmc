@@ -26,6 +26,9 @@ struct ecmcError {
  static const char *convertWarningIdToString(int) { return "native warning"; }
 };
 ''' + state + setters + '\nstruct Publisher {\n' + publisher + r'''
+ int axisWarningParam_=4;
+ std::map<int,int> warnings;
+ void setIntegerParam(int axis, int param, int value) { assert(param==axisWarningParam_); warnings[axis]=value; }
  std::map<std::pair<int,int>,std::string> texts;
  void setStringParam(int axis, int param, const char *text) { texts[{axis,param}]=text; }
  void callParamCallbacks(int) {}
@@ -65,9 +68,10 @@ int main() {
  assert(p.longInterlock(1).empty());
  ecmcRtLoggerPortDriverSetAxisStatusText(1,0,456,0,ECMC_CMD_NOCMD);
  p.publishAxisText(); assert(p.message(1)=="W: native warning (0x1c8)");
+ assert(p.warnings[1]==456);
  ecmcRtLoggerPortDriverSetAxisMotorMessage(1,"");
  ecmcRtLoggerPortDriverSetAxisStatusText(1,0,0,0,ECMC_CMD_NOCMD);
- p.publishAxisText(); assert(p.message(1).empty());
+ p.publishAxisText(); assert(p.message(1).empty()); assert(p.warnings[1]==0);
  assert(p.interlock(2)=="HrdFwd");
  ecmcRtLoggerPortDriverSetAxisStatusText(-1,1,1,1,1);
  ecmcRtLoggerPortDriverSetAxisStatusText(ECMC_MAX_AXES,1,1,1,1);

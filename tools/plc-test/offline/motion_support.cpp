@@ -61,6 +61,9 @@ int ecmcTrajectoryS::validate() { unavailableSCurve(); return 0; }
 double ecmcTrajectoryS::internalTraj(double *, double *, bool *) { unavailableSCurve(); return 0; }
 
 void ecmcRtLoggerPortDriverSetAxisStatusText(int, int, int, int, int) {}
+void ecmcRtLoggerPortDriverSetAxisWarning(int, int) {}
+void ecmcRtLoggerPortDriverSetStorageSize(int, int) {}
+void ecmcRtLoggerPortDriverSetMasterSlaveStatus(int, uint32_t) {}
 
 void ecmcLogAxisSetting(int, const char *, double) {}
 void ecmcLogAxisZeroGain(int, const char *, int) {}
