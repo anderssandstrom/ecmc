@@ -43,6 +43,8 @@ namespace {
 static_assert(ATOMIC_INT_LOCK_FREE == 2, "MCU diagnostics require lock-free int atomics");
 std::atomic<int> mcuError{ERROR_MAIN_IN_STARTUP_PHASE};
 std::atomic<int> mcuThreadStatus{0};
+static_assert(ATOMIC_INT_LOCK_FREE == 2, "Master/slave status requires lock-free atomics");
+std::atomic<uint32_t> masterSlaveStatus[ECMC_MAX_MST_SLVS_SMS]{};
 std::atomic<int> plcWriteEnabled{0};
 struct DomainFailPublication {
   int master=0, domain=0, param=-1;
@@ -220,6 +222,10 @@ public:
       for(int k=0;k<6;++k) setDoubleParam(id,cppDiagDouble_[k],0);
       for(int k=0;k<3;++k) setIntegerParam(id,cppDiagInt_[k],0);
       setStringParam(id,cppDiagText_,"");
+    }
+    createRequiredParam("RTLOG_MS_STATUS", asynParamInt32, &masterSlaveStatusParam_);
+    for (int id=0; id<ECMC_MAX_MST_SLVS_SMS; ++id) {
+      setIntegerParam(id, masterSlaveStatusParam_, 0);
     }
     createRequiredParam("ecmc.thread.latency.min", asynParamInt32, &threadTimingParam_[0]);
     setIntegerParam(0, threadTimingParam_[0], 0);
@@ -749,6 +755,7 @@ public:
   }
 
   asynStatus writeInt32(asynUser *pasynUser, epicsInt32 value) override {
+    if (pasynUser && pasynUser->reason == masterSlaveStatusParam_) return asynError;
     if (pasynUser) for(int param:cppDiagInt_) if(pasynUser->reason==param) return asynError;
     if (pasynUser && pasynUser->reason == plcWriteEnabledParam_) return asynError;
     if (pasynUser) {
@@ -1056,6 +1063,7 @@ public:
 
   void service() {
     publishMcuDiagnostics();
+    publishMasterSlaveStatus();
     publishDomainFailCounters();
     publishThreadTiming();
     publishPlcProfiles();
@@ -1082,6 +1090,18 @@ public:
   }
 
 private:
+  int masterSlaveStatusParam_=0;
+  uint32_t publishedMasterSlaveStatus_[ECMC_MAX_MST_SLVS_SMS]{};
+  void publishMasterSlaveStatus() {
+    for (int id=0; id<ECMC_MAX_MST_SLVS_SMS; ++id) {
+      const uint32_t status=masterSlaveStatus[id].load(std::memory_order_acquire);
+      if (status==publishedMasterSlaveStatus_[id]) continue;
+      if (setIntegerParam(id,masterSlaveStatusParam_,static_cast<epicsInt32>(status))==asynSuccess) {
+        publishedMasterSlaveStatus_[id]=status;
+        callParamCallbacks(id);
+      }
+    }
+  }
   int cppDiagDouble_[6]{}, cppDiagInt_[3]{}, cppDiagText_=0;
   unsigned long long cppDiagVersion_[ECMC_MAX_PLUGINS]{};
   void publishCppDiagnostics() {
@@ -1760,6 +1780,12 @@ ecmcEcDiag::Counter *ecmcRtLoggerRegisterDomainFailCounter(int master,int domain
     return portDriver_->registerDomainFailCounter(master,domain);
   } catch (const std::exception &) {
     return nullptr;
+  }
+}
+
+void ecmcRtLoggerPortDriverSetMasterSlaveStatus(int index, uint32_t status) {
+  if (index >= 0 && index < ECMC_MAX_MST_SLVS_SMS) {
+    masterSlaveStatus[index].store(status, std::memory_order_release);
   }
 }
 

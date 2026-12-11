@@ -11,6 +11,7 @@
 \*************************************************************************/
 #include "ecmcMasterSlaveStateMachine.h"
 #include "ecmcRtLogger.h"
+#include "ecmcRtLoggerPortDriver.h"
 
 #define ecmcRtLoggerLogDebug(...) \
   ECMC_RT_LOG_DEBUG_SOURCE(ECMC_RT_LOG_SOURCE_MASTER_SLAVE, index_, __VA_ARGS__)
@@ -1001,6 +1002,8 @@ int ecmcMasterSlaveStateMachine::initAsyn() {
   paramTemp->refreshParam(1);
   asynStatus_ = paramTemp;
 
+  // Initial status is available to the logger before the first RT cycle.
+  ecmcRtLoggerPortDriverSetMasterSlaveStatus(index_, statusWord_);
   // asyn init fine!
   asynInitOk_ = true;
   return 0;
@@ -1070,8 +1073,16 @@ int ecmcMasterSlaveStateMachine::createAsynParam(const char        *nameFormat,
 }
 
 void ecmcMasterSlaveStateMachine::refreshAsyn() {
-  statusWord_ = buildStatusWord();
-  asynStatus_->refreshParamRT(0);
+  const uint32_t status = buildStatusWord();
+  if (status != statusWord_) {
+    statusWord_ = status;
+    ecmcRtLoggerPortDriverSetMasterSlaveStatus(index_, statusWord_);
+  }
+  // Preserve old databases, raw asyn clients and synchronous data subscribers.
+  // With the new DB and no legacy subscribers this skips the scalar asyn path.
+  if (asynStatus_->linkedToAsynClient() || asynStatus_->hasDataUpdatedCallbacks()) {
+    asynStatus_->refreshParamRT(0);
+  }
   asynControl_->refreshParamRT(0);
   asynState_->refreshParamRT(0);
 }
