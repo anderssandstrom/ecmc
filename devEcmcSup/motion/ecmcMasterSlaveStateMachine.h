@@ -144,6 +144,7 @@ class ecmcMasterSlaveStateMachine : public ecmcError {
     void latchFault(int errorCode, int status);
     uint32_t buildStatusWord() const;
     void enterIdleFromMaster();
+    void cancelMasterToIdle();
     void abortMasterToIdle(int errorCode, const char *reason);
     int initAsyn();
     void refreshAsyn();
@@ -162,6 +163,7 @@ class ecmcMasterSlaveStateMachine : public ecmcError {
     bool asynInitOk_;
     bool validationOK_;
     bool masterTrajectoryStartAllowed_;
+    bool masterStartDisableRequested_ = false;
     bool optionAutoDisableMasters_;
     ecmcAxisGroup *masterGrp_;
     ecmcAxisGroup *slaveGrp_;    

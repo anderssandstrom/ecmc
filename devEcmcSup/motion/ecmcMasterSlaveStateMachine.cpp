@@ -80,7 +80,7 @@ ecmcMasterSlaveStateMachine::ecmcMasterSlaveStateMachine(ecmcAsynPortDriver *asy
   if (errorCode) {
     setErrorID(errorCode);
   } else {
-    masterGrp_->setMotionStartPermissive(&masterTrajectoryStartAllowed_);
+    masterGrp_->setMotionStartPermissive(&masterTrajectoryStartAllowed_, &masterStartDisableRequested_);
   }
 };
 
@@ -190,6 +190,7 @@ uint32_t ecmcMasterSlaveStateMachine::buildStatusWord() const {
 }
 
 void ecmcMasterSlaveStateMachine::resetMasterRuntimeState() {
+  masterStartDisableRequested_ = false;
   masterTrajectoryStartAllowed_ = false;
   masterGroupWasBusy_ = false;
   masterGroupReachedTarget_ = false;
@@ -208,6 +209,23 @@ void ecmcMasterSlaveStateMachine::enterIdleFromMaster() {
   masterGrp_->setEnableAutoDisable(1);
   transitionTo(ECMC_MST_SLV_STATE_IDLE,
                ECMC_MST_SLV_TRANSITION_MASTER_COMPLETE);
+  status_ = ECMC_MST_SLV_STATUS_IDLE;
+  resetMasterRuntimeState();
+}
+
+void ecmcMasterSlaveStateMachine::cancelMasterToIdle() {
+  masterTrajectoryStartAllowed_ = false;
+  masterGrp_->halt();
+  slaveGrp_->halt();
+  masterGrp_->setEnable(0);
+  slaveGrp_->setEnable(0);
+  masterGrp_->setMRCnen(0);
+  slaveGrp_->setMRCnen(0);
+  masterGrp_->setMRStop(1);
+  slaveGrp_->setMRStop(1);
+  slaveGrp_->setTrajSrc(ECMC_DATA_SOURCE_INTERNAL);
+  masterGrp_->setEnableAutoDisable(1);
+  transitionTo(ECMC_MST_SLV_STATE_IDLE, ECMC_MST_SLV_TRANSITION_MASTER_COMPLETE);
   status_ = ECMC_MST_SLV_STATUS_IDLE;
   resetMasterRuntimeState();
 }
@@ -271,6 +289,7 @@ void ecmcMasterSlaveStateMachine::execute(){
       resetMasterRuntimeState();
     }
     masterTrajectoryStartAllowed_ = true;
+    masterStartDisableRequested_ = false;
     controlOld_ = control_;
     return;
   }
@@ -333,6 +352,14 @@ int ecmcMasterSlaveStateMachine::stateIdle(){
   const bool anyMasterEnabled   = masterStatus.anyEnabled;
   const bool anyMasterEnableCmd = masterStatus.anyEnableCmd;
   const bool anySlaveTrajAnyExt = slaveStatus.anyTrajExternal;
+
+  // A cancelled queued master start must not be re-enabled by its peer.
+  if (masterStartDisableRequested_ && !masterStatus.anyLocalBusy &&
+      !masterStatus.firstErrorId && !anySlaveErrorId && !slaveStatus.anyIlocked) {
+    cancelMasterToIdle();
+    return 0;
+  }
+  masterStartDisableRequested_ = false;
 
   // State transision to SLAVE
   if( anySlaveBusy &&
@@ -508,12 +535,22 @@ int ecmcMasterSlaveStateMachine::stateMaster(){
   const bool slaveAnyError = slaveStatus.firstErrorId > 0;
   // Reuse the group summary: no extra axis scan in the RT cycle. Physical
   // axes remain independent; only new master trajectories wait for readiness.
-  masterTrajectoryStartAllowed_ = slaveStatus.allEnabled &&
+  masterTrajectoryStartAllowed_ = masterStatus.allEnabled &&
+                                  slaveStatus.allEnabled &&
                                   slaveStatus.allTrajExternal &&
                                   !slaveStatus.anyIlocked && !slaveAnyError;
   const bool masterAnyEnabled = masterStatus.anyEnabled;
   const bool masterAnyBusy = masterStatus.anyBusy;
   const bool masterAnyError = masterStatus.firstErrorId > 0;
+
+  // Normal disable at standstill or before execution is not a drive fault.
+  if (!masterStatus.anyLocalBusy && !masterAnyError && !slaveAnyError &&
+      !slaveStatus.anyIlocked &&
+      (masterStartDisableRequested_ || (!masterAnyBusy && !masterStatus.allEnableCmd))) {
+    cancelMasterToIdle();
+    return 0;
+  }
+  masterStartDisableRequested_ = false;
 
   if(slaveAnyError) {
     masterGrp_->setSlavedAxisInError();
@@ -752,7 +789,10 @@ int ecmcMasterSlaveStateMachine::stateMaster(){
   const bool masterAutoDisableWindow = masterGroupReachedTarget_ &&
                                        !masterStatusNow.anyBusy;
 
-  if(masterAutoDisableWindow) {
+  const bool disableExpected = control_.autoDisableMasters ||
+                               masterStatusNow.anyAutoDisableConfigured ||
+                               masterDisableInProgress_;
+  if(masterAutoDisableWindow && disableExpected) {
     status_ = ECMC_MST_SLV_STATUS_WAIT_MASTER_DISABLE;
     masterAtTargetTimeS_ += sampleTimeS_;
     if((masterAtTargetTimeoutS_ >= 0) &&

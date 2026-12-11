@@ -107,6 +107,7 @@ public:
   bool encoderPowerReady() { return true; }
   int prepareEncoderPowerMotion() { assert(false); return 0; }
   const bool *motionStartPermissive_ = nullptr;
+  bool *motionStartDisableRequest_ = nullptr;
   double autoEnableTimeCounter_ = 0, autoEnableTimoutS_ = 5;
   int executed = 0;
   motionCommandTypes ignoredMotionMessage_ = ECMC_CMD_NOCMD;
@@ -142,6 +143,7 @@ public:
       }
       return result;
     }
+    if (!enabled && motionStartDisableRequest_ && (autoEnableRequest_ || motionStartPending_)) *motionStartDisableRequest_ = true;
     if (!enabled) setExecute(false, true);
     data_.status_.statusWord_.enable = data_.status_.statusWord_.enabled = enabled;
     trajectory.setEnable(enabled);
@@ -169,6 +171,7 @@ public:
   ecmcAxisBase *peer = nullptr;
   ecmcAxisData *data = nullptr;
   bool blocked = false, enableRequested = false;
+  bool realisticEnable = false;
   bool otherMasterEnabled = true, otherMasterEnableCmd = true;
   int enableCalls = 0;
   dataSource requestedSource = ECMC_DATA_SOURCE_INTERNAL;
@@ -181,23 +184,30 @@ public:
       const bool axisBusy = axis ? axis->getBusy() : trajectory->getBusy();
       result.anyEnabled = data->status_.statusWord_.enabled || peerEnabled;
       result.allEnabled = data->status_.statusWord_.enabled && peerEnabled;
+      if (realisticEnable) result.allEnabled = result.allEnabled && data->status_.statusWord_.enable && peerEnableCmd;
       result.anyEnableCmd = data->status_.statusWord_.enable || peerEnableCmd;
       result.allEnableCmd = data->status_.statusWord_.enable && peerEnableCmd;
       result.anyBusy = axisBusy || (peer && peer->getBusy());
+      result.anyLocalBusy = data->status_.statusWord_.localBusy || (peer && peer->data_.status_.statusWord_.localBusy);
       result.allBusy = axisBusy && (!peer || peer->getBusy());
       result.allAtTarget = !result.anyBusy;
     }
     result.firstErrorId = error;
     return result;
   }
-  void setMotionStartPermissive(const bool *permission) {
-    if (axis) axis->motionStartPermissive_ = permission;
+  void setMotionStartPermissive(const bool *permission, bool *cancel = nullptr) {
+    for (auto* a : {axis, peer}) if (a) {
+      a->motionStartPermissive_ = permission;
+      a->motionStartDisableRequest_ = cancel;
+    }
   }
   int setEnable(bool value) {
     ++enableCalls;
     enableRequested = value;
     if (axis) otherMasterEnableCmd = otherMasterEnabled = value;
     if (peer) peer->setEnable(value);
+    if (realisticEnable && axis) { axis->setEnable(value); return 0; }
+    if (realisticEnable && !value) status.allEnableCmd = status.anyEnableCmd = status.allEnabled = status.anyEnabled = false;
     if (!value && trajectory) {
       data->status_.statusWord_.enable = data->status_.statusWord_.enabled = false;
       if (axis) axis->setEnable(false);
@@ -241,6 +251,7 @@ methods = '\n'.join(method(signature) for signature in (
     'void ecmcMasterSlaveStateMachine::transitionTo(',
     'void ecmcMasterSlaveStateMachine::latchFault(',
     'void ecmcMasterSlaveStateMachine::enterIdleFromMaster()',
+    'void ecmcMasterSlaveStateMachine::cancelMasterToIdle()',
     'void ecmcMasterSlaveStateMachine::abortMasterToIdle('))
 methods += '\n'.join(method(signature, axis_source) for signature in (
     'int ecmcAxisBase::setExecute(bool execute) {',
@@ -520,6 +531,64 @@ int main() {
       assert(a.tick() == 0);
     }
     assert(!slaves.blocked && !a.getBusy() && a.executed == 0);
+  }
+  // Cancel during IDLE preparation and MASTER source acknowledgement.
+  // The other master remains enabled until the state machine handles disable.
+  for (bool enteredMaster : {false, true}) {
+    ecmcAxisData d, peerData;
+    ecmcTrajectoryTrapetz t(d, .001), peerTraj(peerData, .001);
+    ecmcAxisBase a(d, t), peer(peerData, peerTraj);
+    ecmcAxisGroup masters, slaves;
+    masters.axis = &a; masters.peer = &peer;
+    masters.data = &d; masters.trajectory = &t;
+    masters.realisticEnable = slaves.realisticEnable = true;
+    ecmcMasterSlaveStateMachine sm(nullptr, 0, "pending disable group", .001, &masters, &slaves, 0, 0);
+    sm.validationOK_ = true; sm.timeCounter_ = MST_SLV_START_DELAY_S; sm.idleCounter_ = 3;
+    for (auto* axis : {&a, &peer}) {
+      axis->trajectory.setAcc(1); axis->trajectory.setDec(1);
+      axis->trajectory.setTargetVel(.4);
+    }
+    a.setEnable(true);
+    t.setTargetPos(.2);
+    assert(a.setExecute(true) == 0 && a.motionStartPending_);
+    sm.stateIdle();
+    assert(peer.getEnable() && a.getBusy());
+    if (enteredMaster) {
+      slaves.status.allEnabled = slaves.status.anyEnabled = slaves.status.allEnableCmd = true;
+      sm.stateIdle();
+      assert(sm.state_ == ECMC_MST_SLV_STATE_MASTERS);
+    }
+    assert(a.setEnable(false) == 0 && !a.getBusy());
+    for (int i = 0; i < 50; ++i) {
+      sm.execute(); assert(a.tick() == 0); assert(peer.tick() == 0);
+      assert(!a.getEnable() && !peer.getEnable() && !a.getBusy());
+      assert(a.executed == 0 && !a.getError() && !sm.lastFaultCode_);
+    }
+    assert(sm.state_ == ECMC_MST_SLV_STATE_IDLE);
+    // A genuinely new command is allowed, including subsequent hot moves.
+    a.setEnable(true);
+    t.setTargetPos(.15);
+    assert(a.setExecute(true) == 0 && a.getBusy());
+    sm.stateIdle();
+    slaves.status.allEnabled = slaves.status.anyEnabled = slaves.status.allEnableCmd = true;
+    sm.stateIdle();
+    slaves.status.allTrajExternal = true;
+    sm.stateMaster();
+    for (int i = 0; i < 2000; ++i) { a.tick(); peer.tick(); sm.execute(); }
+    assert(a.executed == 1 && !a.getBusy() && !sm.lastFaultCode_);
+    assert(sm.state_ == ECMC_MST_SLV_STATE_MASTERS && sm.masterTrajectoryStartAllowed_);
+    sm.masterAtTargetTimeoutS_ = .01;
+    for (int i = 0; i < 100; ++i) sm.execute();
+    assert(sm.state_ == ECMC_MST_SLV_STATE_MASTERS && !sm.lastFaultCode_);
+    a.setExecute(false);
+    t.setTargetPos(.3);
+    assert(a.setExecute(true) == 0 && a.executed == 2 && !a.motionStartPending_);
+    for (int i = 0; i < 2000; ++i) { a.tick(); peer.tick(); sm.execute(); }
+    assert(!a.getBusy() && !sm.lastFaultCode_);
+    a.setEnable(false);
+    sm.execute();
+    assert(sm.state_ == ECMC_MST_SLV_STATE_IDLE && !a.getEnable() && !peer.getEnable());
+    assert(!sm.lastFaultCode_ && !a.getError());
   }
   // Native execute may arrive on the final DISABLED cycle after explicit
   // enable. Losing globalBusy here leaves the group waiting for a master

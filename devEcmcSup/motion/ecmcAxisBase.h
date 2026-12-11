@@ -87,7 +87,10 @@ public:
   void                       postExecute(bool masterOK);
   int                        setExecute(bool execute);
   int                        setExecute(bool execute, bool ignoreBusy);
-  void setMotionStartPermissive(const bool *permissive) { motionStartPermissive_ = permissive; }
+  void setMotionStartPermissive(const bool *permissive, bool *cancelOnDisable = nullptr) {
+    motionStartPermissive_ = permissive;
+    motionStartDisableRequest_ = cancelOnDisable;
+  }
   int getActiveInterlock() const { return data_.interlocks_.interlockStatus; }
   bool                       getExecute();
   int                        getAxisHomed(bool *homed);
@@ -473,6 +476,7 @@ protected:
   double encoderPowerDiffTol_;
   bool encoderPowerBackupAligned_;
   const bool *motionStartPermissive_;
+  bool *motionStartDisableRequest_ = nullptr;
   bool motionStartPending_;
   double autoEnableTimeCounter_;
   double autoDisbleTimeCounter_;

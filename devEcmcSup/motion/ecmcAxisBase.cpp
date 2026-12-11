@@ -2194,6 +2194,11 @@ void ecmcAxisBase::refreshStatusWd() {
     (unsigned char)data_.interlocks_.lastActiveInterlock;
 }
 int ecmcAxisBase::setEnable(bool enable) {
+  // A disable must cancel group preparation before the pending flags disappear.
+  if (!enable && motionStartDisableRequest_ &&
+      (autoEnableRequest_ || motionStartPending_)) {
+    *motionStartDisableRequest_ = true;
+  }
   if (enable && getStartupCommandsHeld()) {
     return ERROR_AXIS_STARTUP_COMMANDS_HELD;
   }

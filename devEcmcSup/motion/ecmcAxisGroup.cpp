@@ -44,7 +44,7 @@ void ecmcAxisGroup::addAxis(ecmcAxisBase *axis){
   // Keep this container non-null so hot RT loops can avoid per-element null checks.
   axes_.push_back(axis);
   if (motionStartPermissive_) {
-    axis->setMotionStartPermissive(motionStartPermissive_);
+    axis->setMotionStartPermissive(motionStartPermissive_, motionStartDisableRequest_);
   }
   const int axisId = axis->getAxisID();
   axesIds_.push_back(axisId);
@@ -61,10 +61,11 @@ void ecmcAxisGroup::addAxis(ecmcAxisBase *axis){
           name_.c_str());
 };
 
-void ecmcAxisGroup::setMotionStartPermissive(const bool *permissive) {
+void ecmcAxisGroup::setMotionStartPermissive(const bool *permissive, bool *cancelOnDisable) {
   motionStartPermissive_ = permissive;
+  motionStartDisableRequest_ = cancelOnDisable;
   for (auto *axis : axes_) {
-    axis->setMotionStartPermissive(permissive);
+    axis->setMotionStartPermissive(permissive, cancelOnDisable);
   }
 }
 
@@ -251,6 +252,8 @@ ecmcAxisGroupStatusSummary ecmcAxisGroup::getStatusSummary(bool includeMonFields
   summary.anyEnabled      = false;
   summary.allBusy         = hasAxes;
   summary.anyBusy         = false;
+  summary.anyLocalBusy = false;
+  summary.anyAutoDisableConfigured = false;
   summary.anyIlocked      = false;
   summary.allAtTarget     = hasAxes;
   summary.allWithinCtrlDb = hasAxes;
@@ -273,6 +276,10 @@ ecmcAxisGroupStatusSummary ecmcAxisGroup::getStatusSummary(bool includeMonFields
     summary.anyEnabled = summary.anyEnabled || enabledOnly;
     summary.allBusy = summary.allBusy && busy;
     summary.anyBusy = summary.anyBusy || busy;
+    summary.anyLocalBusy = summary.anyLocalBusy || axis->getLocalBusy();
+    if (includeMonFields) {
+      summary.anyAutoDisableConfigured = summary.anyAutoDisableConfigured || axis->getAutoDisableAfterTime() >= 0;
+    }
     summary.anyIlocked = summary.anyIlocked || ilocked;
     summary.allTrajExternal = summary.allTrajExternal &&
                               (trajSource != ECMC_DATA_SOURCE_INTERNAL);

@@ -28,6 +28,8 @@ struct ecmcAxisGroupStatusSummary {
   bool anyEnabled;
   bool allBusy;
   bool anyBusy;
+  bool anyLocalBusy;
+  bool anyAutoDisableConfigured;
   bool anyIlocked;
   bool allAtTarget;
   bool allWithinCtrlDb;
@@ -77,7 +79,7 @@ class ecmcAxisGroup : public ecmcError {
     int getAnyErrorId();
     // Set enable of all axes in group
     int setEnable(bool enable);
-    void setMotionStartPermissive(const bool *permissive);
+    void setMotionStartPermissive(const bool *permissive, bool *cancelOnDisable = nullptr);
     // set traj source of all axes in group
     int setTrajSrc(dataSource trajSource);
     // set allow traj source change when enabled
@@ -142,6 +144,7 @@ class ecmcAxisGroup : public ecmcError {
     std::vector<bool> axisInGroup_;
     bool blocked_;
     const bool *motionStartPermissive_;
+    bool *motionStartDisableRequest_ = nullptr;
 };
 
 #endif  /* ECMCAXISGROUP_H_ */
