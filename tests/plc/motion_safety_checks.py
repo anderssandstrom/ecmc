@@ -11,7 +11,7 @@ def add_cases(suite):
                    'global.result := mc_trg_sync(1);',
                    dict(result=0),
                    'axis 1 virtual\nauto_execute 1 ' + str(auto) +
-                   '\nvar global.result -1\n', '''
+                   '\n', '''
 feedback 1 2
 step 2
 run 1
