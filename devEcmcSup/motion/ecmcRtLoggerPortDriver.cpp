@@ -30,6 +30,7 @@
 #include <memory>
 
 #include "asynPortDriver.h"
+#include "epicsEnv.h"
 #include "ecmcDefinitions.h"
 #include "ecmcGlobalsExtern.h"
 #include "ecmcMotion.h"
@@ -1821,6 +1822,7 @@ int ecmcRtLoggerPortDriverStart() {
 
   try {
     portDriver_ = new ecmcRtLoggerPortDriver(ECMC_RT_LOGGER_PORT_NAME);
+    epicsEnvSet("ECMC_SAFETY_PROFILE_SUPPORTED", "1");
   } catch (const std::exception &ex) {
     LOGERR("%s/%s:%d: ERROR: Failed to create RT logger asyn port driver: %s.\n",
            __FILE__,
