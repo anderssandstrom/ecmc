@@ -1158,8 +1158,8 @@ private:
       if (!ecmcPlcProfile::collect(plc,snapshot)) continue;
       setDoubleParam(plc,plcProfileCount_,static_cast<double>(snapshot.scans));
       for(int k=0;k<ecmcPlcProfile::phases;++k) {
-        setDoubleParam(plc,plcProfileAvg_[k],snapshot.scans?snapshot.sum[k]/snapshot.scans/1000.0:0);
-        setDoubleParam(plc,plcProfileMax_[k],snapshot.maximum[k]/1000.0);
+        setDoubleParam(plc,plcProfileAvg_[k],snapshot.scans?snapshot.sum[k]/snapshot.scans:0);
+        setDoubleParam(plc,plcProfileMax_[k],snapshot.maximum[k]);
       }
       callParamCallbacks(plc);
     }
