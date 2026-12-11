@@ -55,6 +55,7 @@
 #include "ecmcThreadTiming.h"
 #include "ecmcAsynRefreshCycle.h"
 #include "ecmcPlcDiagnostic.h"
+#include "ecmcPlcProfile.h"
 
 /****************************************************************************/
 extern int allowCallbackEpicsState;
@@ -499,6 +500,7 @@ void cyclic_task(void *usr) {
   const double timingCycles = std::max(1.0, std::min(4294967295.0,
       ceil(windowMs * static_cast<double>(mcuFrequency) / 1000.0)));
   threadTimingWindow.configure(static_cast<unsigned>(timingCycles), threadDiag);
+  ecmcPlcProfile::configureWindow(windowMs);
   // Initialize the mailbox before entering the cyclic loop.
   (void)ecmcThreadTiming::mailbox();
 

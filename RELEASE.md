@@ -2,6 +2,8 @@ Release Notes
 ===
 # 11.2.4
 
+* PLC profiling now publishes per-window averages, maxima and scan counts instead of lifetime cumulative statistics. Reuse the thread timing window setting; retain existing PV names and units. Reset and re-enable start fresh measurement sessions. No additional clock reads, sample buffers or RT locks.
+
 ## Motion lifecycle
 
 * Add PLC function `mc_trg_sync(axisId)` to copy the actual position into the native ECMC target without executing motion, including when automatic execution on target writes is enabled. Supports idle disabled axes; rejects busy axes and external trajectory sources. Uses the primary encoder directly for internal feedback so it can follow `mc_set_act_pos` in the same PLC scan. Does not change the trajectory setpoint, command, execute bit or motor record.
