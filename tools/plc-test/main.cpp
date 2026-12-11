@@ -186,7 +186,7 @@ class Context {
     BIND(mc_power); BIND(mc_move_abs); BIND(mc_move_rel); BIND(mc_move_vel);
     BIND(mc_halt); BIND(mc_reset); BIND(mc_get_busy); BIND(mc_get_act_pos);
     BIND(mc_get_axis_err); BIND(mc_get_err); BIND(mc_get_homed); BIND(mc_get_hw_ready);
-    BIND(mc_set_axis_error);
+    BIND(mc_set_axis_error); BIND(mc_trg_sync);
 #undef BIND
   }
   ~Context() {
@@ -277,6 +277,11 @@ class Context {
           if (!error) error = monitor.setEnableSoftLimitBwd(true);
           if (!error) error = monitor.setEnableSoftLimitFwd(true);
           if (error) fail("soft limit configuration failed: " + std::to_string(error));
+        } else if (command == "auto_execute") {
+          count(a, 3);
+          int index = integer(a[1], 1, ECMC_MAX_AXES - 1);
+          if (!motion_.count(index)) fail("auto_execute requires an existing axis");
+          motion_.at(index)->setAutoExecuteOnTargetPos(integer(a[2], 0, 1) != 0);
         } else if (command == "feedback") {
           count(a, 3);
           int index = integer(a[1], 1, ECMC_MAX_AXES - 1);

@@ -340,6 +340,7 @@ public:
   void       setTargetVel(double velTarget);
   void       setTargetPos(double posTarget);
   void       setTargetPosAndCmd(double posTarget);
+  int        syncTargetToActual();
   void       setAutoExecuteOnTargetPos(bool enable);
   bool       getAutoExecuteOnTargetPos() const;
   int        moveOnTargetPosWrite(double posTarget);

@@ -6,6 +6,20 @@ from suite import run_cases
 
 
 def add_cases(suite):
+    for auto in (0, 1):
+        suite.case('native_target_sync_auto_' + str(auto),
+                   'global.result := mc_trg_sync(1);',
+                   dict(result=0),
+                   'axis 1 virtual\nauto_execute 1 ' + str(auto) +
+                   '\nvar global.result -1\n', '''
+feedback 1 2
+step 2
+run 1
+expect_axis 1 position 2
+expect_axis 1 target 2
+expect_axis 1 execute 0
+expect_axis 1 busy 0
+''')
     # INFERRED: rejection must not launch an unauthorized move.
     # COMPAT/REVIEW L2: exact error, endpoint and execute-edge/reset policies.
     setup = '''axis 1 virtual

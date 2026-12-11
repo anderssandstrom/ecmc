@@ -140,6 +140,7 @@ const char* mcLibCmdList[] = { "mc_move_abs(",
                                "mc_mr_set_cnen(",
                                "mc_get_enc_ready(",
                                "mc_set_act_pos(",
+                               "mc_trg_sync(",
                                "mc_set_enc_homed(",
                                "mc_get_enc_homed(",
                                "mc_set_traj_vel(",
@@ -1341,6 +1342,16 @@ inline double mc_set_act_pos(double axIndex, double encIndex, double actpos)
   enc->setActPos(actpos);
   
   return 0.0;
+}
+
+// Synchronize the native target only; never execute a motion.
+inline double mc_trg_sync(double axIndex)
+{
+  int index=(int)axIndex;
+  CHECK_PLC_AXIS_RETURN_IF_ERROR(index);
+  CHECK_PLC_AXIS_COM_ALLOWED_RETURN_IF_ERROR(index);
+  mc_errorCode=axes[index]->syncTargetToActual();
+  return (double)mc_errorCode;
 }
 
 inline double mc_get_enc_ready(double axIndex, double encIndex)

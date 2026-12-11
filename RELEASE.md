@@ -4,6 +4,8 @@ Release Notes
 
 ## Motion lifecycle
 
+* Add PLC function `mc_trg_sync(axisId)` to copy the actual position into the native ECMC target without executing motion, including when automatic execution on target writes is enabled. Supports idle disabled axes; rejects busy axes and external trajectory sources. Uses the primary encoder directly for internal feedback so it can follow `mc_set_act_pos` in the same PLC scan. Does not change the trajectory setpoint, command, execute bit or motor record.
+
 * Clear the pending auto-enable/motion-start GlobalBusy flag and timer when execution is cancelled, including STOP after a slave drive fault before trajectory start. Cancel queued motion before invoking the sequencer so a sequencer error cannot bypass cleanup. Preserve trajectory-local Busy during deceleration.
 * Extend the hardware-free master/slave start regression with cancellation after enable feedback, with and without an injected slave-axis error, and verify no delayed motion after error reset.
 

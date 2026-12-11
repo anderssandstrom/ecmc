@@ -960,6 +960,7 @@ int ecmcPLCTask::loadMcLib() {
                          mc_set_slaved_axis_in_error);
   ecmcPLCTaskAddFunction("mc_get_enc_ready",mc_get_enc_ready);
   ecmcPLCTaskAddFunction("mc_set_act_pos",mc_set_act_pos);
+  ecmcPLCTaskAddFunction("mc_trg_sync",mc_trg_sync);
   ecmcPLCTaskAddFunction("mc_mr_set_sync",mc_mr_set_sync);
   ecmcPLCTaskAddFunction("mc_mr_set_stop",mc_mr_set_stop);
   ecmcPLCTaskAddFunction("mc_mr_set_cnen",mc_mr_set_cnen);

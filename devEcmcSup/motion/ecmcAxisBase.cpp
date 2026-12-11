@@ -4195,6 +4195,30 @@ void ecmcAxisBase::setTargetPosAndCmd(double posTarget) {
   refreshAsynTargetValue();
 }
 
+int ecmcAxisBase::syncTargetToActual() {
+  // This is a native target synchronization, not a motion request.
+  if (getTrajDataSourceType() != ECMC_DATA_SOURCE_INTERNAL)
+    return ERROR_MAIN_TRAJ_SOURCE_NOT_INTERNAL;
+  if (getBusy() || getTrajBusy() || autoEnableRequest_ || motionStartPending_)
+    return ERROR_AXIS_BUSY;
+
+  double position = data_.status_.currentPositionActual;
+  if (getEncDataSourceType() == ECMC_DATA_SOURCE_INTERNAL) {
+    auto *encoder = getPrimEnc();
+    if (!encoder) return ERROR_AXIS_ENC_OBJECT_NULL;
+    // Read the encoder directly: mc_set_act_pos may have run this PLC scan.
+    position = encoder->getActPos();
+  }
+  if (!std::isfinite(position)) return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
+
+  // Force an absolute target, even if the previous command was relative.
+  // Do not change the trajectory, controller, execute bit or motor record.
+  seq_.setTargetPos(position, true);
+  data_.control_.positionTarget = position;
+  refreshAsynTargetValue();
+  return 0;
+}
+
 void ecmcAxisBase::setTargetPosToCurrSetPos() {
   setTargetPos(data_.status_.currentPositionSetpoint);
 }
