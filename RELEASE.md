@@ -2,6 +2,8 @@ Release Notes
 ===
 # 11.2.4
 
+* Route built-in CppLogic read-only diagnostics through ecmcRTLog using fixed lock-free snapshots. Preserve existing application/control ports and plugin ABI; legacy raw diagnostic parameters are mirrored by the existing non-RT callback worker.
+
 * PLC profiling now publishes per-window averages, maxima and scan counts instead of lifetime cumulative statistics. Reuse the thread timing window setting; retain existing PV names and units. Reset and re-enable start fresh measurement sessions. No additional clock reads, sample buffers or RT locks.
 
 ## Motion lifecycle

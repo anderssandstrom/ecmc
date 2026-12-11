@@ -20,6 +20,8 @@
 #include "ecmcRtLogger.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cctype>
 #include <cmath>
 #include <condition_variable>
@@ -50,6 +52,37 @@
 #if ECMC_ASYN_VERSION_INT >= VERSION_INT_4_37
 #  define ECMC_NATIVE_ASYN_PARAM_INT64
 #endif
+
+// Fixed IOC-lifetime diagnostic snapshots. The cyclic producer never calls asyn
+// for these values. Atomic payload words make concurrent reads data-race-free.
+namespace {
+static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "CppLogic diagnostics require lock-free 64-bit atomics");
+struct CppDiagSlot {
+  std::atomic<unsigned long long> sequence{0};
+  std::atomic<unsigned long long> words[14]{};
+};
+CppDiagSlot cppDiagSlots[ECMC_MAX_PLUGINS];
+}
+
+// Non-RT readers use a bounded, nonblocking coherent snapshot. No plugin ABI.
+bool ecmcCppLogicReadDiagnostics(int id, unsigned long long &version,
+                                 double (&values)[6], int (&integers)[3], char (&debug)[40]) {
+  if (id<0 || id>=ECMC_MAX_PLUGINS) return false;
+  auto &slot=cppDiagSlots[id];
+  const auto before=slot.sequence.load(std::memory_order_acquire);
+  if (!before || (before&1u) || before==version) return false;
+  unsigned long long words[14];
+  for (unsigned i=0;i<14;++i) words[i]=slot.words[i].load(std::memory_order_relaxed);
+  std::atomic_thread_fence(std::memory_order_acquire);
+  if (before!=slot.sequence.load(std::memory_order_relaxed)) return false;
+  static_assert(sizeof(double)==sizeof(unsigned long long), "Unexpected double size");
+  for (unsigned i=0;i<6;++i) std::memcpy(&values[i],&words[i],sizeof(double));
+  for (unsigned i=0;i<3;++i) integers[i]=static_cast<int>(words[6+i]);
+  std::memcpy(debug,&words[9],sizeof(debug));
+  debug[39]='\0';
+  version=before;
+  return true;
+}
 
 namespace {
 
@@ -484,6 +517,8 @@ class CppLogicAsynPort : public asynPortDriver {
   bool writeScalarFromFloat64(ExportedParamBinding* binding, epicsFloat64 value);
   void scheduleCallbacks(bool withScalarCallbacks);
   void callbackWorker();
+  bool mirrorLegacyDiagnostics();
+  unsigned long long diagnosticVersion_{0};
   void fireArrayCallbacks(const std::vector<int>& paramIds);
   template <typename SrcT, typename DstT>
   asynStatus writeTypedArray(asynUser* pasynUser, SrcT* value, size_t nElements);
@@ -532,6 +567,7 @@ struct ecmcCppLogicLib::Impl {
   ecmcCppLogicHostServices hostServices {};
   std::string createErrorMessage;
   std::string lastErrorMessage;
+  std::atomic<bool> diagnosticReady{false};
   bool loaded {false};
   bool enteredRt {false};
   uint32_t controlWord {1u};
@@ -563,6 +599,25 @@ struct ecmcCppLogicLib::Impl {
 };
 
 namespace {
+
+// Called only by the cyclic/lifecycle producer (configuration and runtime
+// entry/exit are serialized). Publication frequency follows the existing rate.
+void publishCppDiagnostics(ecmcCppLogicLib::Impl* impl) {
+  if (impl->index<0 || impl->index>=ECMC_MAX_PLUGINS) return;
+  auto &slot=cppDiagSlots[impl->index];
+  const double values[]={impl->actualSampleRateMs,impl->actualUpdateRateMs,
+    impl->lastExecTimeMs,impl->lastInputTimeMs,impl->lastOutputTimeMs,impl->lastTotalTimeMs};
+  unsigned long long words[14]{};
+  for (unsigned i=0;i<6;++i) std::memcpy(&words[i],&values[i],sizeof(double));
+  words[6]=impl->statusWord;
+  words[7]=static_cast<unsigned>(impl->executeDividerPv);
+  words[8]=static_cast<unsigned>(impl->executeCount);
+  if (impl->debugEnabled)
+    std::memcpy(&words[9],impl->debugText.data(),std::min<size_t>(39,impl->debugText.size()));
+  slot.sequence.fetch_add(1,std::memory_order_acq_rel);
+  for (unsigned i=0;i<14;++i) slot.words[i].store(words[i],std::memory_order_relaxed);
+  slot.sequence.fetch_add(1,std::memory_order_release);
+}
 
 thread_local ecmcCppLogicLib::Impl* g_activeCppLogic = nullptr;
 thread_local ecmcCppLogicLib::Impl* g_hostServiceCppLogic = nullptr;
@@ -619,15 +674,9 @@ int32_t setCurrentDebugEnable(int32_t enable) {
   updateStatusWord(impl);
 
   if (impl->asynPort) {
-    impl->asynPort->syncExportedParams(&impl->builtinParams, false, false);
-    if (impl->debugTextParamId >= 0) {
-      impl->asynPort->syncOctetParam(impl->debugTextParamId,
-                                     impl->debugEnabled ? impl->debugText : std::string(),
-                                     &impl->debugTextLastValue,
-                                     &impl->debugTextInitialized,
-                                     false,
-                                     false);
-    }
+    impl->asynPort->syncExportedParams(&impl->builtinParams, false, g_activeCppLogic!=nullptr);
+    if (!impl->enteredRt) publishCppDiagnostics(impl);
+
   }
 
   return 0;
@@ -1049,11 +1098,32 @@ void CppLogicAsynPort::fireArrayCallbacks(const std::vector<int>& paramIds) {
   }
 }
 
+// Preserve legacy raw asyn readers and callbacks outside the cyclic thread.
+bool CppLogicAsynPort::mirrorLegacyDiagnostics() {
+  if (!impl_->diagnosticReady.load(std::memory_order_acquire)) return false;
+  double values[6]; int integers[3]; char debug[40];
+  if (!ecmcCppLogicReadDiagnostics(impl_->index,diagnosticVersion_,values,integers,debug)) return false;
+  for (const auto &binding : impl_->builtinParams) {
+    const auto &name=binding.name;
+    if (name==kBuiltinActualRateMsName) setDoubleParam(binding.paramId,values[0]);
+    else if (name==kBuiltinActualUpdateRateMsName) setDoubleParam(binding.paramId,values[1]);
+    else if (name==kBuiltinExecMsName) setDoubleParam(binding.paramId,values[2]);
+    else if (name==kBuiltinInputMsName) setDoubleParam(binding.paramId,values[3]);
+    else if (name==kBuiltinOutputMsName) setDoubleParam(binding.paramId,values[4]);
+    else if (name==kBuiltinTotalMsName) setDoubleParam(binding.paramId,values[5]);
+    else if (name==kBuiltinStatusWordName) setIntegerParam(binding.paramId,integers[0]);
+    else if (name==kBuiltinDividerName) setIntegerParam(binding.paramId,integers[1]);
+    else if (name==kBuiltinExecuteCountName) setIntegerParam(binding.paramId,integers[2]);
+  }
+  if (impl_->debugTextParamId>=0) setStringParam(impl_->debugTextParamId,debug);
+  return true;
+}
+
 void CppLogicAsynPort::callbackWorker() {
   lowerCurrentThreadPriority();
   std::unique_lock<std::mutex> lock(callbackMutex_);
   for (;;) {
-    callbackCv_.wait(lock, [this]() { return callbackPending_ || stopCallbackThread_; });
+    callbackCv_.wait_for(lock, std::chrono::milliseconds(100), [this]() { return callbackPending_ || stopCallbackThread_; });
     if (stopCallbackThread_) {
       return;
     }
@@ -1065,7 +1135,8 @@ void CppLogicAsynPort::callbackWorker() {
     scalarCallbackPending_ = false;
 
     lock.unlock();
-    if (doScalarCallbacks) {
+    const bool diagnosticsChanged=mirrorLegacyDiagnostics();
+    if ((doScalarCallbacks || diagnosticsChanged) && isEpicsStarted()) {
       callParamCallbacks();
     }
     if (!paramIds.empty()) {
@@ -1189,6 +1260,7 @@ bool CppLogicAsynPort::syncExportedParams(std::vector<ExportedParamBinding>* bin
   bool anyScalarChange = false;
   bool anyArrayChange = false;
   for (auto& binding : *bindings) {
+    if (bindings==&impl_->builtinParams && !binding.writable) continue;
     if (syncOneParam(&binding, force)) {
       anyScalarChange = anyScalarChange || !binding.isArray;
       anyArrayChange = anyArrayChange || binding.isArray;
@@ -1352,16 +1424,10 @@ asynStatus CppLogicAsynPort::writeInt32(asynUser* pasynUser, epicsInt32 value) {
       impl_->lastTotalTimeMs = 0.0;
     }
     updateStatusWord(impl_);
+    if (!impl_->enteredRt) publishCppDiagnostics(impl_);
     binding->initialized = false;
     syncExportedParams(&impl_->builtinParams, false, false);
-    if (impl_->debugTextParamId >= 0) {
-      syncOctetParam(impl_->debugTextParamId,
-                     impl_->debugEnabled ? impl_->debugText : std::string(),
-                     &impl_->debugTextLastValue,
-                     &impl_->debugTextInitialized,
-                     false,
-                     false);
-    }
+
     return asynSuccess;
   }
 
@@ -1391,6 +1457,7 @@ asynStatus CppLogicAsynPort::writeFloat64(asynUser* pasynUser, epicsFloat64 valu
     for (auto& builtin : impl_->builtinParams) {
       builtin.initialized = false;
     }
+    if (!impl_->enteredRt) publishCppDiagnostics(impl_);
     syncExportedParams(&impl_->builtinParams, false, false);
     return asynSuccess;
   }
@@ -1404,6 +1471,7 @@ asynStatus CppLogicAsynPort::writeFloat64(asynUser* pasynUser, epicsFloat64 valu
     for (auto& builtin : impl_->builtinParams) {
       builtin.initialized = false;
     }
+    if (!impl_->enteredRt) publishCppDiagnostics(impl_);
     syncExportedParams(&impl_->builtinParams, false, false);
     return asynSuccess;
   }
@@ -2105,15 +2173,12 @@ int ecmcCppLogicLib::load(const char* libFilenameWP, const char* configStr) {
   impl_->debugTextLastValue.clear();
   impl_->debugTextInitialized = false;
   updateStatusWord(impl_);
+  publishCppDiagnostics(impl_);
+  impl_->diagnosticReady.store(true,std::memory_order_release);
 
   impl_->asynPort->syncExportedParams(&impl_->builtinParams, true, false);
   impl_->asynPort->syncExportedParams(&impl_->exportedParams, true, false);
-  impl_->asynPort->syncOctetParam(impl_->debugTextParamId,
-                                  std::string(),
-                                  &impl_->debugTextLastValue,
-                                  &impl_->debugTextInitialized,
-                                  true,
-                                  false);
+
   return 0;
 }
 
@@ -2125,6 +2190,10 @@ void ecmcCppLogicLib::unload() {
   impl_->enteredRt = false;
   impl_->loaded = false;
   updateStatusWord(impl_);
+  impl_->diagnosticReady.store(false,std::memory_order_release);
+  impl_->lastExecTimeMs=impl_->lastInputTimeMs=impl_->lastOutputTimeMs=impl_->lastTotalTimeMs=0;
+  impl_->debugText.clear();
+  publishCppDiagnostics(impl_);
 
   if (impl_->asynPort) {
     delete impl_->asynPort;
@@ -2211,14 +2280,10 @@ int ecmcCppLogicLib::exeEnterRTFunc() {
   impl_->lastTotalTimeMs = 0.0;
   impl_->debugText.clear();
   updateStatusWord(impl_);
+  publishCppDiagnostics(impl_);
   impl_->asynPort->syncExportedParams(&impl_->builtinParams, true, false);
   impl_->asynPort->syncExportedParams(&impl_->exportedParams, true, false);
-  impl_->asynPort->syncOctetParam(impl_->debugTextParamId,
-                                  std::string(),
-                                  &impl_->debugTextLastValue,
-                                  &impl_->debugTextInitialized,
-                                  true,
-                                  false);
+
   if (impl_->api->enterRealtime) {
     g_hostServiceCppLogic = impl_;
     impl_->api->enterRealtime(impl_->instance);
@@ -2242,6 +2307,7 @@ int ecmcCppLogicLib::exeExitRTFunc() {
     impl_->api->exitRealtime(impl_->instance);
     g_hostServiceCppLogic = nullptr;
   }
+  publishCppDiagnostics(impl_);
   impl_->asynPort->syncExportedParams(&impl_->builtinParams, false, false);
   return 0;
 }
@@ -2260,7 +2326,7 @@ int ecmcCppLogicLib::exeRTFunc(int controllerErrorCode) {
       impl_->lastInputTimeMs = 0.0;
       impl_->lastOutputTimeMs = 0.0;
       impl_->lastTotalTimeMs = 0.0;
-      impl_->asynPort->syncExportedParams(&impl_->builtinParams, false, true);
+      publishCppDiagnostics(impl_);
     }
     return 0;
   }
@@ -2284,7 +2350,9 @@ int ecmcCppLogicLib::exeRTFunc(int controllerErrorCode) {
       impl_->lastInputTimeMs = 0.0;
       impl_->lastOutputTimeMs = 0.0;
       impl_->lastTotalTimeMs = 0.0;
-      impl_->asynPort->syncExportedParams(&impl_->builtinParams, false, true);
+      publishCppDiagnostics(impl_);
+    } else if (publishDue) {
+      publishCppDiagnostics(impl_);
     }
     return 0;
   }
@@ -2344,13 +2412,8 @@ int ecmcCppLogicLib::exeRTFunc(int controllerErrorCode) {
 
   if (publishDue) {
     impl_->asynPort->syncExportedParams(&impl_->exportedParams, false, true);
-    impl_->asynPort->syncExportedParams(&impl_->builtinParams, false, true);
-    impl_->asynPort->syncOctetParam(impl_->debugTextParamId,
-                                    impl_->debugEnabled ? impl_->debugText : std::string(),
-                                    &impl_->debugTextLastValue,
-                                    &impl_->debugTextInitialized,
-                                    false,
-                                    true);
+    publishCppDiagnostics(impl_);
+
     impl_->executeCountPublishDue = false;
   }
   return 0;

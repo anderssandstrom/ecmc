@@ -36,6 +36,9 @@
 #include "ecmcMotionDiag.h"
 #include "ecmcRtLogger.h"
 
+bool ecmcCppLogicReadDiagnostics(int id, unsigned long long &version,
+                                 double (&values)[6], int (&integers)[3], char (&debug)[40]);
+
 namespace {
 static_assert(ATOMIC_INT_LOCK_FREE == 2, "MCU diagnostics require lock-free int atomics");
 std::atomic<int> mcuError{ERROR_MAIN_IN_STARTUP_PHASE};
@@ -207,6 +210,17 @@ public:
       filterMode_(ECMC_RT_LOG_FILTER_NONE),
       filterTypeMask_(INT_MAX),
       filterIndex_(-1) {
+    const char *cppDoubleNames[]={"logic.stat.rate_ms","logic.stat.update_rate_ms",
+      "logic.stat.exec_ms","logic.stat.input_ms","logic.stat.output_ms","logic.stat.total_ms"};
+    const char *cppIntNames[]={"logic.stat.word","logic.stat.div","logic.stat.count"};
+    for(int k=0;k<6;++k) createRequiredParam(cppDoubleNames[k],asynParamFloat64,&cppDiagDouble_[k]);
+    for(int k=0;k<3;++k) createRequiredParam(cppIntNames[k],asynParamInt32,&cppDiagInt_[k]);
+    createRequiredParam("logic.stat.dbg_txt",asynParamOctet,&cppDiagText_);
+    for(int id=0;id<ECMC_MAX_PLUGINS;++id) {
+      for(int k=0;k<6;++k) setDoubleParam(id,cppDiagDouble_[k],0);
+      for(int k=0;k<3;++k) setIntegerParam(id,cppDiagInt_[k],0);
+      setStringParam(id,cppDiagText_,"");
+    }
     createRequiredParam("ecmc.thread.latency.min", asynParamInt32, &threadTimingParam_[0]);
     setIntegerParam(0, threadTimingParam_[0], 0);
     createRequiredParam("ecmc.thread.latency.max", asynParamInt32, &threadTimingParam_[1]);
@@ -735,6 +749,7 @@ public:
   }
 
   asynStatus writeInt32(asynUser *pasynUser, epicsInt32 value) override {
+    if (pasynUser) for(int param:cppDiagInt_) if(pasynUser->reason==param) return asynError;
     if (pasynUser && pasynUser->reason == plcWriteEnabledParam_) return asynError;
     if (pasynUser) {
       for (int param : threadTimingParam_) if (pasynUser->reason==param) return asynError;
@@ -951,6 +966,7 @@ public:
       return asynError;
     }
 
+    for(int param:cppDiagDouble_) if(pasynUser->reason==param) return asynError;
     if (pasynUser->reason==plcProfileCount_ || pasynUser->reason==plcScanTimeParam_) return asynError;
     for (int k=0;k<ecmcPlcProfile::phases;++k)
       if (pasynUser->reason==plcProfileAvg_[k] || pasynUser->reason==plcProfileMax_[k]) return asynError;
@@ -1043,6 +1059,7 @@ public:
     publishDomainFailCounters();
     publishThreadTiming();
     publishPlcProfiles();
+    publishCppDiagnostics();
     publishAxisText();
     publishAxisSoftLimits();
     publishEcTiming();
@@ -1065,6 +1082,18 @@ public:
   }
 
 private:
+  int cppDiagDouble_[6]{}, cppDiagInt_[3]{}, cppDiagText_=0;
+  unsigned long long cppDiagVersion_[ECMC_MAX_PLUGINS]{};
+  void publishCppDiagnostics() {
+    for(int id=0;id<ECMC_MAX_PLUGINS;++id) {
+      double values[6]; int integers[3]; char debug[40];
+      if(!ecmcCppLogicReadDiagnostics(id,cppDiagVersion_[id],values,integers,debug)) continue;
+      for(int k=0;k<6;++k) setDoubleParam(id,cppDiagDouble_[k],values[k]);
+      for(int k=0;k<3;++k) setIntegerParam(id,cppDiagInt_[k],integers[k]);
+      setStringParam(id,cppDiagText_,debug);
+      callParamCallbacks(id);
+    }
+  }
   int mcuErrorMsgParam_ = 0, mcuThreadStatusParam_ = 0;
   int plcWriteEnabledParam_ = 0, publishedPlcWriteEnabled_ = 0;
   int publishedMcuError_ = ERROR_MAIN_IN_STARTUP_PHASE;
