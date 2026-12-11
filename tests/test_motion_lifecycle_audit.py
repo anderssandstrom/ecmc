@@ -66,6 +66,7 @@ public:
   ecmcAsynDataItem publication;
   bool blocked = false, startupHeld = false;
   bool enableAutoEnable_ = true, autoEnableRequest_ = false, motionStartPending_ = false;
+  bool *motionStartDisableRequest_ = nullptr;
   bool encoderPowerEnablePending_ = false, encoderPowerMoveCompleted_ = false;
   bool encoderPowerReady() { return true; }
   int prepareEncoderPowerMotion() { assert(false); return 0; }

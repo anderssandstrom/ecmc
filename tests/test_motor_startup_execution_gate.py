@@ -112,6 +112,8 @@ struct ecmcAxisBase : ecmcError {
   int executeStartupReference() { return ERROR_AXIS_STARTUP_COMMANDS_HELD; }
   bool inStartup = false, startupEnablePending_ = false, enabled = false;
   bool encoderPowerEnablePending_ = false;
+  bool autoEnableRequest_ = false, motionStartPending_ = false;
+  bool *motionStartDisableRequest_ = nullptr;
   int motionRequests = 0, samples = 0;
   struct { struct { bool enableAtStartup = true; struct { bool enableCmd = false; } controlWord_; } control_;
     struct {
