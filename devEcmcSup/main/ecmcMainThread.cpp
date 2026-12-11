@@ -56,6 +56,7 @@
 #include "ecmcAsynRefreshCycle.h"
 #include "ecmcPlcDiagnostic.h"
 #include "ecmcPlcProfile.h"
+#include "ecmcPluginProfile.h"
 
 /****************************************************************************/
 extern int allowCallbackEpicsState;
@@ -327,6 +328,7 @@ struct RuntimeObjects {
   ecmcMasterSlaveStateMachine *activeMasterSlaves[ECMC_MAX_MST_SLVS_SMS] = {};
   int activePluginCount           = 0;
   ecmcPluginLib *activePlugins[ECMC_MAX_PLUGINS] = {};
+  int activePluginIds[ECMC_MAX_PLUGINS] = {};
   int activeCppLogicCount      = 0;
   ecmcCppLogicLib *activeCppLogics[ECMC_MAX_PLUGINS] = {};
   int activeMotionSeqCount = 0;
@@ -356,6 +358,7 @@ struct RuntimeObjects {
       auto * const plugin = pluginObjects[pluginIndex];
       if (plugin != NULL) {
         activePlugins[activePluginCount] = plugin;
+        activePluginIds[activePluginCount] = pluginIndex;
         activePluginCount++;
       }
     }
@@ -501,6 +504,7 @@ void cyclic_task(void *usr) {
       ceil(windowMs * static_cast<double>(mcuFrequency) / 1000.0)));
   threadTimingWindow.configure(static_cast<unsigned>(timingCycles), threadDiag);
   ecmcPlcProfile::configureWindow(windowMs);
+  ecmcPluginProfile::configureWindow(windowMs);
   // Initialize the mailbox before entering the cyclic loop.
   (void)ecmcThreadTiming::mailbox();
 
@@ -783,7 +787,16 @@ void cyclic_task(void *usr) {
 
     // Plugins
     for (i = 0; startup.axisInitializationReleased && i < runtime.activePluginCount; i++) {
-      pluginsError = runtime.activePlugins[i]->exeRTFunc(controllerError);
+      const int id=runtime.activePluginIds[i];
+      const unsigned profile=ecmcPluginProfile::command(id);
+      if (profile&1u) {
+        const auto start=ecmcPluginProfile::Clock::now();
+        pluginsError=runtime.activePlugins[i]->exeRTFunc(controllerError);
+        const auto end=ecmcPluginProfile::Clock::now();
+        ecmcPluginProfile::record(id,profile,start,end);
+      } else {
+        pluginsError=runtime.activePlugins[i]->exeRTFunc(controllerError);
+      }
     }
 
     for (i = 0; startup.axisInitializationReleased && i < runtime.activeCppLogicCount; i++) {

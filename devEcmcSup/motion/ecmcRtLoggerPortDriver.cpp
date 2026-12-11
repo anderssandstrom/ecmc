@@ -13,6 +13,7 @@
 #include "ecmcEcDiagCounter.h"
 #include "ecmcPlcDiagnostic.h"
 #include "ecmcPlcProfile.h"
+#include "ecmcPluginProfile.h"
 #include "ecmcThreadTiming.h"
 #include "ecmcAxisDiagnosticText.h"
 #include "ecmcError.h"
@@ -355,6 +356,16 @@ public:
     createRequiredParam("RTLOG_PLC_DIAG_CMD", asynParamInt32, &plcDiagCmd_);
     createRequiredParam("RTLOG_PLC_DIAG_STAT", asynParamInt32, &plcDiagStat_);
     createRequiredParam("RTLOG_PLC_DIAG_DATA", asynParamInt8Array, &plcDiagData_);
+    createRequiredParam("RTLOG_PLUGIN_PROFILE_ENABLE",asynParamInt32,&pluginProfileEnable_);
+    createRequiredParam("RTLOG_PLUGIN_PROFILE_RESET",asynParamInt32,&pluginProfileReset_);
+    createRequiredParam("RTLOG_PLUGIN_PROFILE_COUNT",asynParamFloat64,&pluginProfileCount_);
+    createRequiredParam("RTLOG_PLUGIN_PROFILE_EXE_AVG",asynParamFloat64,&pluginProfileAvg_);
+    createRequiredParam("RTLOG_PLUGIN_PROFILE_EXE_MAX",asynParamFloat64,&pluginProfileMax_);
+    for(int id=0;id<ecmcPluginProfile::count;++id) {
+      setIntegerParam(id,pluginProfileEnable_,0);
+      setIntegerParam(id,pluginProfileReset_,0);
+      clearPluginProfile(id);
+    }
     createRequiredParam("RTLOG_PLC_PROFILE_ENABLE", asynParamInt32, &plcProfileEnable_);
     createRequiredParam("RTLOG_PLC_PROFILE_RESET", asynParamInt32, &plcProfileReset_);
     createRequiredParam("RTLOG_PLC_PROFILE_COUNT", asynParamFloat64, &plcProfileCount_);
@@ -768,6 +779,22 @@ public:
     if (pasynUser) {
       for (int param : threadTimingParam_) if (pasynUser->reason==param) return asynError;
     }
+    if (pasynUser && (pasynUser->reason==pluginProfileEnable_ ||
+                      pasynUser->reason==pluginProfileReset_)) {
+      int id=0;
+      if(getAddress(pasynUser,&id) || !ecmcPluginProfile::valid(id)) return asynError;
+      if(pasynUser->reason==pluginProfileEnable_) {
+        const bool changed=bool(ecmcPluginProfile::command(id)&1u)!=(value!=0);
+        ecmcPluginProfile::enable(id,value!=0);
+        if(changed && value) clearPluginProfile(id);
+        setIntegerParam(id,pluginProfileEnable_,value!=0);
+      } else {
+        if(value) { ecmcPluginProfile::reset(id); clearPluginProfile(id); }
+        setIntegerParam(id,pluginProfileReset_,0);
+      }
+      callParamCallbacks(id);
+      return asynSuccess;
+    }
     if (pasynUser && (pasynUser->reason==plcProfileEnable_ ||
                       pasynUser->reason==plcProfileReset_)) {
       int plc=0;
@@ -981,6 +1008,8 @@ public:
     }
 
     for(int param:cppDiagDouble_) if(pasynUser->reason==param) return asynError;
+    if(pasynUser->reason==pluginProfileCount_ || pasynUser->reason==pluginProfileAvg_ ||
+       pasynUser->reason==pluginProfileMax_) return asynError;
     if (pasynUser->reason==plcProfileCount_ || pasynUser->reason==plcScanTimeParam_) return asynError;
     for (int k=0;k<ecmcPlcProfile::phases;++k)
       if (pasynUser->reason==plcProfileAvg_[k] || pasynUser->reason==plcProfileMax_[k]) return asynError;
@@ -1075,6 +1104,7 @@ public:
     publishDomainFailCounters();
     publishThreadTiming();
     publishPlcProfiles();
+    publishPluginProfiles();
     publishCppDiagnostics();
     publishAxisText();
     publishAxisSoftLimits();
@@ -1208,6 +1238,24 @@ private:
   }
   int plcDiagCmd_=0, plcDiagStat_=0, plcDiagData_=0;
   int plcScanTimeParam_=0;
+  int pluginProfileEnable_=0,pluginProfileReset_=0,pluginProfileCount_=0;
+  int pluginProfileAvg_=0,pluginProfileMax_=0;
+  void clearPluginProfile(int id) {
+    setDoubleParam(id,pluginProfileCount_,0);
+    setDoubleParam(id,pluginProfileAvg_,0);
+    setDoubleParam(id,pluginProfileMax_,0);
+  }
+  void publishPluginProfiles() {
+    for(int id=0;id<ecmcPluginProfile::count;++id) {
+      if(!(ecmcPluginProfile::command(id)&1u)) continue;
+      ecmcPluginProfile::Statistics sample;
+      if(!ecmcPluginProfile::collect(id,sample)) continue;
+      setDoubleParam(id,pluginProfileCount_,static_cast<double>(sample.executions));
+      setDoubleParam(id,pluginProfileAvg_,sample.executions?sample.sum/sample.executions:0);
+      setDoubleParam(id,pluginProfileMax_,sample.maximum);
+      callParamCallbacks(id);
+    }
+  }
   int plcProfileEnable_=0, plcProfileReset_=0, plcProfileCount_=0;
   int plcProfileAvg_[ecmcPlcProfile::phases]{}, plcProfileMax_[ecmcPlcProfile::phases]{};
   void clearPlcProfile(int plc) {

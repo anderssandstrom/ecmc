@@ -2,6 +2,8 @@ Release Notes
 ===
 # 11.2.4
 
+* Optional runtime classic plugin profiling by configured plugin ID. Average, maximum and count per thread timing window through `ecmcRTLog`; no plugin ABI change. Disabled by default, no clock reads when disabled. Special safety plugin is not included.
+
 * Publish numeric axis warning IDs and data-storage capacity on `ecmcRTLog`; retain legacy synchronous subscribers. Data storage status/full, index and waveform retain their coordinated acquisition publication path.
 
 * Publish master/slave status words on `ecmcRTLog` when changed. Keep control/state writes and legacy raw status clients on the original asyn interface; only active legacy subscribers retain the original RT refresh path.
