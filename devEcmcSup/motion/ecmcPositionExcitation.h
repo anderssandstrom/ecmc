@@ -10,7 +10,7 @@
 class ecmcPositionExcitation {
  public:
   ecmcPositionExcitation() : active_(false), count_(0), index_(0),
-      amplitude_(0), phaseStep_(0) {}
+      amplitude_(0), phaseStep_(0), omega_(0) {}
 
   bool configure(double sampleRate, double frequency, double amplitude,
                  double duration, double maxOffset, double maxVelocity,
@@ -37,6 +37,7 @@ class ecmcPositionExcitation {
     count_ = static_cast<std::size_t>(std::round(samples));
     amplitude_ = amplitude;
     phaseStep_ = omega / sampleRate;
+    omega_ = omega;
     return true;
   }
 
@@ -52,19 +53,26 @@ class ecmcPositionExcitation {
   void abort() { active_ = false; }
   bool active() const { return active_; }
 
-  double next() {
-    if (!active_) return 0;
+  struct Sample { double position, velocity, acceleration; };
+
+  Sample nextSample() {
+    if (!active_) return {0, 0, 0};
     if (index_ >= count_) {
       active_ = false;
-      return 0;
+      return {0, 0, 0};
     }
-    return amplitude_ * (1 - std::cos(phaseStep_ * index_++));
+    const double phase = phaseStep_ * index_++;
+    return {amplitude_ * (1 - std::cos(phase)),
+            amplitude_ * omega_ * std::sin(phase),
+            amplitude_ * omega_ * omega_ * std::cos(phase)};
   }
+
+  double next() { return nextSample().position; }
 
  private:
   bool active_;
   std::size_t count_, index_;
-  double amplitude_, phaseStep_;
+  double amplitude_, phaseStep_, omega_;
 };
 
 #endif
