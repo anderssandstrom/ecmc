@@ -10,26 +10,37 @@
 class ecmcPositionExcitation {
  public:
   ecmcPositionExcitation() : active_(false), count_(0), index_(0),
-      amplitude_(0), phaseStep_(0), omega_(0) {}
+      amplitude_(0), phaseStep_(0), omega_(0), sampleRate_(0), rampCount_(0) {}
 
   bool configure(double sampleRate, double frequency, double amplitude,
                  double duration, double maxOffset, double maxVelocity,
-                 double maxAcceleration) {
+                 double maxAcceleration, double rampSeconds = 0.0) {
     if (active_) return false;
     count_ = 0;
     if (!std::isfinite(sampleRate) || !std::isfinite(frequency) ||
         !std::isfinite(amplitude) || !std::isfinite(duration) ||
         !std::isfinite(maxOffset) || !std::isfinite(maxVelocity) ||
-        !std::isfinite(maxAcceleration) || sampleRate <= 0 ||
+        !std::isfinite(maxAcceleration) || !std::isfinite(rampSeconds) ||
+        rampSeconds < 0 || sampleRate <= 0 ||
         frequency <= 0 || frequency > sampleRate / 10 ||
         amplitude <= 0 || duration <= 0 || maxOffset <= 0 ||
         maxVelocity <= 0 || maxAcceleration <= 0) return false;
     const double omega = 6.2831853071795864769 * frequency;
     const double samples = sampleRate * duration;
-    // Raised-cosine periodic pulse: zero position and velocity at endpoints.
-    if (2 * amplitude > maxOffset || amplitude * omega > maxVelocity ||
-        amplitude * omega * omega > maxAcceleration ||
-        !std::isfinite(samples) || samples < 10 || samples > 2000000)
+    if (!std::isfinite(samples) || samples < 10 || samples > 2000000)
+      return false;
+    // Default ramp is one period. Require a nonempty constant-amplitude interval.
+    const double rampSamples = std::ceil(sampleRate *
+        (rampSeconds > 0 ? rampSeconds : 1 / frequency));
+    if (!std::isfinite(rampSamples) || rampSamples < 2 ||
+        2 * rampSamples >= samples) return false;
+    const double rampTime = rampSamples / sampleRate;
+    // Quintic smoothstep: |w'| <= 1.875/T, |w''| <= 6/T^2.
+    const double d = 1.875 / rampTime;
+    const double dd = 6 / (rampTime * rampTime);
+    if (2 * amplitude > maxOffset ||
+        amplitude * (omega + 2*d) > maxVelocity ||
+        amplitude * (omega*omega + 2*d*omega + 2*dd) > maxAcceleration)
       return false;
     const double cycles = frequency * duration;
     if (cycles < 1 || std::abs(cycles - std::round(cycles)) > 1e-9 ||
@@ -38,6 +49,8 @@ class ecmcPositionExcitation {
     amplitude_ = amplitude;
     phaseStep_ = omega / sampleRate;
     omega_ = omega;
+    sampleRate_ = sampleRate;
+    rampCount_ = static_cast<std::size_t>(rampSamples);
     return true;
   }
 
@@ -61,10 +74,20 @@ class ecmcPositionExcitation {
       active_ = false;
       return {0, 0, 0};
     }
-    const double phase = phaseStep_ * index_++;
-    return {amplitude_ * (1 - std::cos(phase)),
-            amplitude_ * omega_ * std::sin(phase),
-            amplitude_ * omega_ * omega_ * std::cos(phase)};
+    const std::size_t i = index_++;
+    const double phase = phaseStep_ * i;
+    const double p = amplitude_ * (1 - std::cos(phase));
+    const double v = amplitude_ * omega_ * std::sin(phase);
+    const double a = amplitude_ * omega_ * omega_ * std::cos(phase);
+    if (i >= rampCount_ && i <= count_ - rampCount_)
+      return {p, v, a};
+    const bool rising = i < rampCount_;
+    const double x = static_cast<double>(rising ? i : count_ - i) / rampCount_;
+    const double invT = sampleRate_ / rampCount_;
+    const double w = x*x*x*(10 + x*(-15 + 6*x));
+    const double dw = (rising ? 1 : -1)*30*x*x*(1-x)*(1-x)*invT;
+    const double ddw = 60*x*(1-x)*(1-2*x)*invT*invT;
+    return {w*p, w*v + dw*p, w*a + 2*dw*v + ddw*p};
   }
 
   double next() { return nextSample().position; }
@@ -72,7 +95,8 @@ class ecmcPositionExcitation {
  private:
   bool active_;
   std::size_t count_, index_;
-  double amplitude_, phaseStep_, omega_;
+  double amplitude_, phaseStep_, omega_, sampleRate_;
+  std::size_t rampCount_;
 };
 
 #endif
