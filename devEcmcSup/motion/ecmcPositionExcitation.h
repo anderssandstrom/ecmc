@@ -12,6 +12,30 @@ class ecmcPositionExcitation {
   ecmcPositionExcitation() : active_(false), count_(0), index_(0),
       amplitude_(0), phaseStep_(0), omega_(0), sampleRate_(0), rampCount_(0) {}
 
+  // Conservative reference stopping envelope, not a certified safety limit.
+  // Bound outward travel during one reaction cycle, acceleration reversal,
+  // constant deceleration, and jerk-limited release of deceleration.
+  static double stoppingMargin(double velocity, double acceleration,
+                               double deceleration, double jerk,
+                               double sampleTime, double followingError) {
+    if (!std::isfinite(velocity) || !std::isfinite(acceleration) ||
+        !std::isfinite(deceleration) || !std::isfinite(jerk) ||
+        !std::isfinite(sampleTime) || !std::isfinite(followingError) ||
+        velocity < 0 || acceleration < 0 || deceleration <= 0 ||
+        jerk < 0 || sampleTime <= 0 || followingError < 0)
+      return -1;
+    // Zero jerk denotes the trapezoidal stop model.
+    const double reaction = sampleTime +
+        (jerk > 0 ? (acceleration + deceleration) / jerk : 0);
+    const double peakVelocity = velocity + acceleration * reaction;
+    const double release = jerk > 0 ? deceleration / jerk : 0;
+    const double distance = followingError +
+        velocity * reaction + 0.5 * acceleration * reaction * reaction +
+        peakVelocity * peakVelocity / (2 * deceleration) +
+        peakVelocity * release;
+    return std::isfinite(distance) ? distance : -1;
+  }
+
   bool configure(double sampleRate, double frequency, double amplitude,
                  double duration, double maxOffset, double maxVelocity,
                  double maxAcceleration, double rampSeconds = 0.0) {
