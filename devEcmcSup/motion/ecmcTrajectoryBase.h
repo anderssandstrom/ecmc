@@ -19,6 +19,7 @@
 #include "ecmcError.h"
 #include "ecmcEncoder.h"
 #include "ecmcAxisData.h"
+#include "ecmcPositionExcitation.h"
 
 enum ecmcTrajTypes {
   ECMC_TRAPETZ = 0,
@@ -178,6 +179,14 @@ public:
   void setExternalMaxVelo(double veloLimit,
                           int active);
 protected:
+  // Internal commissioning interface; not exposed to axis commands yet.
+  bool startPositionExcitation(double frequency, double amplitude,
+                               double duration, double maxOffset,
+                               double maxVelocity, double maxAcceleration,
+                               double rampSeconds);
+  void stopPositionExcitation();
+  ecmcPositionExcitation excitation_;
+  double excitationOrigin_ = 0;
   virtual void initTraj();
   void         initVars();
   double       dist(double from,
