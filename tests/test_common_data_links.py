@@ -100,6 +100,10 @@ struct SourceObjects : ecmcDataLink {
   double getKff() { return 19; }
 };
 struct ecmcAxisBase {
+  bool excEnabled_=false;
+  ecmcAsynDataItem *excStatusParams_[6]={};
+  int excState_=0, excAbortReason_=0;
+  double excProgress_=0, excPos_=0, excVel_=0, excAcc_=0;
   struct {
     ecmcAxisDataStatus status_ = {};
     ecmcAsynDataItem *axAsynParams_[ECMC_ASYN_AX_PAR_COUNT] = {};
