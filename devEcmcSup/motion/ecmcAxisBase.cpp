@@ -5830,6 +5830,36 @@ std::shared_ptr<ecmcDataAccess> ecmcAxisBase::getDataSource(const char *path) {
     if (axisId >= ECMC_MAX_AXES) return nullptr;
   }
   if (*index != '.' || axisId != data_.status_.axisId) return nullptr;
+  // Excitation diagnostics are stable scalar storage sampled after axis execution.
+  // Resolve only during sampler configuration, never in the cyclic read path.
+  if (strncmp(index+1, "exc.", 4) == 0) {
+    if (!excEnabled_) return nullptr;
+    const char *names[] = {"state", "progress", "pos", "vel", "acc", "abortreason"};
+    for (unsigned i=0; i<6; ++i) {
+      if (strcmp(index+5, names[i]) != 0) continue;
+      if (!excStatusParams_[i]) return nullptr;
+      const int selector = -100-static_cast<int>(i);
+      for (const auto &entry : dataSources_)
+        if (entry->selector == selector) return entry;
+      auto view = std::make_shared<ecmcDataAccess>();
+      view->identity = this;
+      view->selector = selector;
+      view->validation = ecmcDataAccess::DIRECT_STATUS;
+      if (i==0 || i==5) {
+        view->data = reinterpret_cast<uint8_t *>(i==0 ? &excState_ : &excAbortReason_);
+        view->type = ECMC_EC_S32;
+      } else {
+        double *values[] = {&excProgress_, &excPos_, &excVel_, &excAcc_};
+        view->data = reinterpret_cast<uint8_t *>(values[i-1]);
+        view->type = ECMC_EC_F64;
+        view->finiteRequired = true;
+      }
+      view->bits = static_cast<int>(ecmcDataAccess::sizeOf(view->type)*8);
+      dataSources_.push_back(view);
+      return view;
+    }
+    return nullptr;
+  }
   // Reuse the scalar descriptors for the packed words published by asyn.
   ecmcAsynDataItem *word = nullptr;
   if (strcmp(index+1, ECMC_ASYN_AX_STATUS_NAME) == 0) {
