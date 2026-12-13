@@ -1819,6 +1819,8 @@ int ecmcAxisBase::setExcEnable(int enable) {
     if (error) return error;
     error = createExcStatusParams();
     if (error) return error;
+    error = createExcCommandParams();
+    if (error) return error;
   }
   excEnabled_ = enable != 0;
   return 0;
