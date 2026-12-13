@@ -1,6 +1,7 @@
 #ifndef ECMC_POSITION_EXCITATION_H
 #define ECMC_POSITION_EXCITATION_H
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 
@@ -49,10 +50,27 @@ class ecmcPositionExcitation {
     if (!std::isfinite(rampSamples) || rampSamples < 2) return false;
     const double rampTime = rampSamples / sampleRate;
     const double omega = 6.2831853071795864769 * frequency;
-    const double d = 1.875 / rampTime;
-    const double dd = 6 / (rampTime * rampTime);
-    velocity = amplitude * (omega + d);
-    acceleration = amplitude * (omega*omega + 2*d*omega + dd);
+    // Bound each ramp interval independently, using monotonic w and
+    // the maximum of x*(1-x). Sine/cosine terms are in quadrature,
+    // so hypot bounds their sum for every phase, not just sampled phases.
+    double vBound = omega, aBound = omega*omega;
+    for (int i = 0; i < 16; ++i) {
+      const double lo = i / 16.0, hi = (i+1) / 16.0;
+      const double x = std::max(lo, std::min(0.5, hi));
+      const double q = x*(1-x);
+      const double w = hi*hi*hi*(10+hi*(-15+6*hi));
+      const double d = 30*q*q/rampTime;
+      const double dd = 60*q*std::max(std::abs(1-2*lo), std::abs(1-2*hi))
+                        /(rampTime*rampTime);
+      // w'' is nonnegative in the first half, so it can only
+      // cancel the sine acceleration there (or reverse its sign).
+      const double sineAcc = hi <= 0.5 ? std::max(w*omega*omega,dd)
+                                      : w*omega*omega+dd;
+      vBound = std::max(vBound,std::hypot(w*omega,d));
+      aBound = std::max(aBound,std::hypot(sineAcc,2*d*omega));
+    }
+    velocity = amplitude * vBound;
+    acceleration = amplitude * aBound;
     return std::isfinite(velocity) && std::isfinite(acceleration);
   }
 
