@@ -25,6 +25,7 @@ struct ecmcAxisBase {
   bool allowed=true, blocked=false, trajectory=true, monitor=true;
   int trajCalls=0, monCalls=0, seqCalls=0;
   std::vector<double> trace;
+  int writeExcPlc(int index,double value) { return record(31,index,value); }
   bool getAllowCmdFromPLC() { return allowed; }
   bool getBlockCom() { return blocked; }
   ecmcAxisBase *getTraj() { ++trajCalls; return trajectory?this:nullptr; }
@@ -71,6 +72,7 @@ struct ecmcPLCDataIF {
   ecmcAxisDataType dataSourceAxis_;
   double data_;
   bool axisHasController_;
+  int axisExcIndex_=-1;
   int writeAxis();
   int legacyWriteAxis();
   int setErrorID(const char*,const char*,int,int error) { return error; }
