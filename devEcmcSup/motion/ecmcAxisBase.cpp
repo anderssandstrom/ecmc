@@ -1743,6 +1743,21 @@ bool ecmcAxisBase::startPositionExcitation(
       data_.interlocks_.trajSummaryInterlockBWD)
     return false;
 
+  // Reserve room for a controlled stop anywhere in the waveform.
+  const double jerk = currentTrajType_ == ECMC_S_CURVE ? traj_->getJerk() : 0;
+  if ((currentTrajType_ != ECMC_TRAPETZ && currentTrajType_ != ECMC_S_CURVE) ||
+      (currentTrajType_ == ECMC_S_CURVE && !(jerk > 0))) return false;
+  const double dec = std::min(traj_->getDec(), traj_->getEmergDec());
+  const double margin = ecmcPositionExcitation::stoppingMargin(
+      maxVelocity, maxAcceleration, dec, jerk,
+      traj_->getSampleTime(), maxFollowingError);
+  const double origin = traj_->getCurrentPosSet();
+  const double low = std::max(excMinPos_, data_.control_.softLimitBwd);
+  const double high = std::min(excMaxPos_, data_.control_.softLimitFwd);
+  if (margin < 0 || !std::isfinite(origin) ||
+      origin - maxOffset - margin < low ||
+      origin + maxOffset + margin > high) return false;
+
   if (!traj_->startPositionExcitation(frequency, amplitude, duration,
                                      maxOffset, maxVelocity, maxAcceleration,
                                      rampSeconds)) return false;
