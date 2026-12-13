@@ -482,6 +482,11 @@ void ecmcAxisBase::preExecute(bool masterOK) {
   //  printf("ecmcAxisBase::preExecute(): globalBusy changed state = %d\n",data_.status_.statusWord_.globalBusy);
   //}
   
+  if (positionExcitationActive() &&
+      (!encoderPowerFeedbackReady() || !std::isfinite(status.currentPositionActual) ||
+       std::abs(status.currentPositionActual-status.currentPositionSetpoint) >
+           excitationMaxFollowingError_)) abortPositionExcitation();
+
   interlocks.etherCatMasterInterlock = !masterOK;
 
   if (!masterOK && statusWord.enable) {
@@ -896,6 +901,8 @@ int ecmcAxisBase::getStartupBlockingGroup() const {
 }
 
 int ecmcAxisBase::setEncDataSourceType(dataSource refSource) {
+  if (positionExcitationActive() && refSource != data_.status_.statusWord_.encsource)
+    return ERROR_AXIS_BUSY;
   if ((encoderPowerBackupIndex_ >= 0 || encoderMode_ != 0) && refSource != ECMC_DATA_SOURCE_INTERNAL)
     return ERROR_ENC_POWER_CONFIG;
   if (refSource == data_.status_.statusWord_.encsource) return 0;
@@ -1355,6 +1362,7 @@ int ecmcAxisBase::getEncPosRaw(int64_t *rawPos) {
 }
 
 int ecmcAxisBase::setCommand(motionCommandTypes command) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   seq_.setCommand(command);
   data_.control_.command = command;
   data_.axAsynParams_[ECMC_ASYN_AX_COMMAND_ID]->refreshParamRT(1);
@@ -1362,6 +1370,7 @@ int ecmcAxisBase::setCommand(motionCommandTypes command) {
 }
 
 int ecmcAxisBase::setCmdData(int cmdData) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   seq_.setCmdData(cmdData);
   data_.control_.cmdData = cmdData;
   data_.axAsynParams_[ECMC_ASYN_AX_CMDDATA_ID]->refreshParamRT(1);
@@ -1522,7 +1531,52 @@ int ecmcAxisBase::setExecute(bool execute) {
   return setExecute(execute, false);
 }
 
+bool ecmcAxisBase::positionExcitationActive() {
+  return traj_ && traj_->positionExcitationActive();
+}
+
+bool ecmcAxisBase::startPositionExcitation(
+    double frequency, double amplitude, double duration, double maxOffset,
+    double maxVelocity, double maxAcceleration, double rampSeconds,
+    double maxFollowingError) {
+  const auto &status = data_.status_;
+  if (!traj_ || !getDrv() || !getCntrl() || !getEnabled() ||
+      !getRealTimeStarted() || getStartupCommandsHeld() ||
+      getBlocked() || getBusy() || getTrajBusy() ||
+      autoEnableRequest_ || motionStartPending_ || motionStartPermissive_ ||
+      enableAutoEnable_ || enableAutoDisable_ || !encoderPowerFeedbackReady() ||
+      data_.control_.drvMode != ECMC_DRV_MODE_CSV ||
+      !status.statusWord_.attarget ||
+      !std::isfinite(maxFollowingError) || maxFollowingError <= 0 ||
+      !std::isfinite(status.currentPositionActual) ||
+      !std::isfinite(status.currentPositionSetpoint) ||
+      std::abs(status.currentPositionActual-status.currentPositionSetpoint) >
+          maxFollowingError ||
+      data_.interlocks_.driveSummaryInterlock ||
+      data_.interlocks_.trajSummaryInterlockFWD ||
+      data_.interlocks_.trajSummaryInterlockBWD)
+    return false;
+
+  if (!traj_->startPositionExcitation(frequency, amplitude, duration,
+                                     maxOffset, maxVelocity, maxAcceleration,
+                                     rampSeconds)) return false;
+  excitationMaxFollowingError_ = maxFollowingError;
+  data_.status_.statusWord_.localBusy = true;
+  return true;
+}
+
+void ecmcAxisBase::abortPositionExcitation() {
+  if (positionExcitationActive()) traj_->stopPositionExcitation();
+}
+
 int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {
+  if (positionExcitationActive()) {
+    if (execute) return ERROR_AXIS_BUSY;
+    abortPositionExcitation();
+    data_.status_.statusWord_.execute = false;
+    data_.control_.controlWord_.executeCmd = false;
+    return 0;
+  }
   if (execute && getStartupCommandsHeld()) {
     return executeStartupReference();
   }
@@ -2916,6 +2970,7 @@ int ecmcAxisBase::moveHome() {
 }
 
 int ecmcAxisBase::setPosition(double homePositionSet) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   seq_.setNewPositionCtrlDrvTrajBumpless(homePositionSet);
   getPrimEnc()->setActPos(homePositionSet);
   setAxisHomed(1);  
