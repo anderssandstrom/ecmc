@@ -1538,12 +1538,57 @@ int ecmcAxisBase::setExecute(bool execute) {
   return setExecute(execute, false);
 }
 
+namespace {
+template<unsigned Index>
+asynStatus writeAxisExcLimit(void *data, size_t bytes, asynParamType type,
+                            void *userObj) {
+  return userObj ? static_cast<ecmcAxisBase *>(userObj)->writeExcLimit(
+      Index, data, bytes, type) : asynError;
+}
+}
+
+int ecmcAxisBase::createExcLimitParams() {
+  const char *names[] = {"ax%d.exc.minpos", "ax%d.exc.maxpos",
+                         "ax%d.exc.maxvel", "ax%d.exc.maxacc",
+                         "ax%d.exc.maxlag"};
+  double *values[] = {&excMinPos_, &excMaxPos_, &excMaxVel_,
+                      &excMaxAcc_, &excMaxLag_};
+  using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
+  const Callback callbacks[] = {writeAxisExcLimit<0>, writeAxisExcLimit<1>,
+      writeAxisExcLimit<2>, writeAxisExcLimit<3>, writeAxisExcLimit<4>};
+  for (unsigned i = 0; i < 5; ++i) {
+    if (excLimitParams_[i]) continue;
+    int error = createAsynParam(names[i], asynParamFloat64, ECMC_EC_F64,
+        reinterpret_cast<uint8_t *>(values[i]), sizeof(double),
+        &excLimitParams_[i]);
+    if (error) return error;
+    excLimitParams_[i]->setExeCmdFunctPtr(callbacks[i], this);
+    excLimitParams_[i]->setAllowWriteToEcmc(true);
+  }
+  return 0;
+}
+
+asynStatus ecmcAxisBase::writeExcLimit(unsigned index, void *data,
+                                      size_t bytes, asynParamType type) {
+  if (!data || index >= 5 || bytes != sizeof(double) ||
+      type != asynParamFloat64 || !excEnabled_ || getBlocked())
+    return asynError;
+  double values[] = {excMinPos_, excMaxPos_, excMaxVel_, excMaxAcc_, excMaxLag_};
+  memcpy(&values[index], data, sizeof(double));
+  return setExcLimits(values[0], values[1], values[2], values[3], values[4])
+      ? asynError : asynSuccess;
+}
+
 int ecmcAxisBase::setExcEnable(int enable) {
   if (getRealTimeStarted() || (enable != 0 && enable != 1))
     return ERROR_AXIS_BLOCKED;
   if (enable && (excMinPos_ >= excMaxPos_ || excMaxVel_ <= 0 ||
                  excMaxAcc_ <= 0 || excMaxLag_ <= 0))
     return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
+  if (enable) {
+    const int error = createExcLimitParams();
+    if (error) return error;
+  }
   excEnabled_ = enable != 0;
   return 0;
 }
@@ -1561,6 +1606,12 @@ int ecmcAxisBase::setExcLimits(double minPos, double maxPos, double maxVel,
   excMaxVel_ = maxVel;
   excMaxAcc_ = maxAcc;
   excMaxLag_ = maxLag;
+  for (auto *param : excLimitParams_) {
+    if (param) {
+      if (getRealTimeStarted()) param->refreshParamRT(1);
+      else param->refreshParam(1);
+    }
+  }
   return 0;
 }
 
