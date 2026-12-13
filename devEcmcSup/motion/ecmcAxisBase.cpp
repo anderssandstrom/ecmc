@@ -697,6 +697,7 @@ void ecmcAxisBase::postExecute(bool masterOK) {
   auto &status = data_.status_;
   auto &statusWord = status.statusWord_;
   statusWord.busy = getBusy();
+  if (excEnabled_) refreshExcStatus();
   // Track completion even when power control is not configured: it can
   // be enabled later. Only dispatch the power state machine when needed.
   if (data_.statusOld_.statusWord_.localBusy && !statusWord.localBusy)
@@ -1625,6 +1626,51 @@ asynStatus ecmcAxisBase::writeExcLimit(unsigned index, void *data,
       ? asynError : asynSuccess;
 }
 
+int ecmcAxisBase::createExcStatusParams() {
+  if (!excStatusParams_[0]) {
+    int error = createAsynParam("ax%d.exc.state", asynParamInt32,
+        ECMC_EC_S32, reinterpret_cast<uint8_t *>(&excState_),
+        sizeof(excState_), &excStatusParams_[0]);
+    if (error) return error;
+    excStatusParams_[0]->setAllowWriteToEcmc(false);
+  }
+  const char *names[] = {"ax%d.exc.progress", "ax%d.exc.pos",
+                         "ax%d.exc.vel", "ax%d.exc.acc"};
+  double *values[] = {&excProgress_, &excPos_, &excVel_, &excAcc_};
+  for (unsigned i = 0; i < 4; ++i) {
+    if (excStatusParams_[i+1]) continue;
+    int error = createAsynParam(names[i], asynParamFloat64, ECMC_EC_F64,
+        reinterpret_cast<uint8_t *>(values[i]), sizeof(double),
+        &excStatusParams_[i+1]);
+    if (error) return error;
+    excStatusParams_[i+1]->setAllowWriteToEcmc(false);
+  }
+  return 0;
+}
+
+void ecmcAxisBase::refreshExcStatus() {
+  if (!traj_) return;
+  const int oldState = excState_;
+  if (traj_->excitation_.active()) {
+    excState_ = traj_->excitation_.phase();
+    excProgress_ = traj_->excitation_.progress();
+    excPos_ = traj_->getCurrentPosSet() - traj_->excitationOrigin_;
+    excVel_ = traj_->getNextVel();
+    excAcc_ = traj_->getCurrentAcc();
+  } else if (oldState >= 1 && oldState <= 3) {
+    excProgress_ = traj_->excitation_.progress();
+    excState_ = traj_->excitation_.completed() ? 4 :
+        (traj_->getBusy() ? 5 : 6);
+    excPos_ = excVel_ = excAcc_ = 0;
+  } else if (oldState == 5 && !traj_->getBusy()) {
+    excState_ = 6;
+  }
+  if ((excState_ >= 1 && excState_ <= 3) || oldState != excState_) {
+    for (auto *param : excStatusParams_)
+      if (param) param->refreshParamRT(0);
+  }
+}
+
 int ecmcAxisBase::setExcEnable(int enable) {
   if (getRealTimeStarted() || (enable != 0 && enable != 1))
     return ERROR_AXIS_BLOCKED;
@@ -1635,6 +1681,8 @@ int ecmcAxisBase::setExcEnable(int enable) {
     int error = createExcLimitParams();
     if (error) return error;
     error = createExcWaveParams();
+    if (error) return error;
+    error = createExcStatusParams();
     if (error) return error;
   }
   excEnabled_ = enable != 0;
@@ -1699,6 +1747,9 @@ bool ecmcAxisBase::startPositionExcitation(
                                      maxOffset, maxVelocity, maxAcceleration,
                                      rampSeconds)) return false;
   excitationMaxFollowingError_ = maxFollowingError;
+  excState_ = 1;
+  excProgress_ = 0;
+  excPos_ = excVel_ = excAcc_ = 0;
   data_.status_.statusWord_.localBusy = true;
   return true;
 }
