@@ -1603,17 +1603,22 @@ asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
                  data_.control_.drvMode == ECMC_DRV_MODE_CSV &&
                  excMinPos_ < excMaxPos_ && excMaxVel_ > 0 &&
                  excMaxAcc_ > 0 && excMaxLag_ > 0 && excAmp_ > 0 &&
-                 excFreq_ > 0 && excDuration_ > 0 &&
-                 startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
-                     excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_, true)) {
-        excState_ = 7; // Waiting for normal auto-enable state machine.
-        excAbortReason_ = 0;
-        excProgress_ = 0;
-        autoEnableRequest_ = true;
-        autoEnableTimeCounter_ = 0;
-        getSeq()->setGlobalBusy(true);
-        excStatusParams_[0]->refreshParamRT(1);
-        excStatusParams_[5]->refreshParamRT(1);
+                 excFreq_ > 0 && excDuration_ > 0) {
+        // A failed preflight must not fall through to a disabled-drive
+        // execution attempt, which would overwrite its rejection reason.
+        accepted = startPositionExcitation(
+            excFreq_, excAmp_, excDuration_, excAmp_,
+            excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_, true);
+        if (accepted) {
+          excState_ = 7; // Waiting for normal auto-enable state machine.
+          excAbortReason_ = 0;
+          excProgress_ = 0;
+          autoEnableRequest_ = true;
+          autoEnableTimeCounter_ = 0;
+          getSeq()->setGlobalBusy(true);
+          excStatusParams_[0]->refreshParamRT(1);
+          excStatusParams_[5]->refreshParamRT(1);
+        }
       } else {
         accepted = !positionExcitationActive() && !getBlocked() &&
           startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
