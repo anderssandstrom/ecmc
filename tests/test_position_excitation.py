@@ -19,6 +19,19 @@ class PositionExcitationTests(unittest.TestCase):
 #include <cmath>
 #include <limits>
 int main() {
+    using Exc = ecmcPositionExcitation;
+    const double trap = Exc::stoppingMargin(2, 0, 4, 0, .001, .01);
+    assert(std::abs(trap - .512) < 1e-12);
+    const double jerk = Exc::stoppingMargin(2, 0, 4, 40, .001, .01);
+    assert(jerk > trap);
+    assert(Exc::stoppingMargin(2, 1, 4, 40, .001, .01) > jerk);
+    assert(Exc::stoppingMargin(2, 0, 4, 20, .001, .01) > jerk);
+    assert(Exc::stoppingMargin(2, 0, 0, 40, .001, .01) < 0);
+    assert(Exc::stoppingMargin(2, 0, 4, -1, .001, .01) < 0);
+    assert(Exc::stoppingMargin(2, 0, 4, 40, 0, .01) < 0);
+    assert(Exc::stoppingMargin(2, 0, 4, 40, .001, -1) < 0);
+    assert(Exc::stoppingMargin(std::numeric_limits<double>::infinity(),
+                               0, 4, 40, .001, .01) < 0);
     ecmcPositionExcitation g;
     assert(!g.start());
     assert(!g.configure(1000, 101, .01, 1, 1, 100, 10000));
@@ -44,7 +57,11 @@ int main() {
         if (i==1000) assert(s.position==0 && s.velocity==0 && s.acceleration==0);
     }
     assert(!g.active());
+    assert(g.completed());
+    assert(g.progress() == 100);
     assert(g.start());
+    assert(!g.completed());
+    assert(g.progress() == 0);
     g.abort();
     assert(!g.active());
     assert(g.nextSample().position==0);
