@@ -75,6 +75,7 @@ struct ecmcPLCDataIF {
   Axis *axis_;
   ecmcAxisDataType dataSourceAxis_;
   double data_=0;
+  int axisExcIndex_=-1;
   const double *axisDoubleRead_=nullptr;
   const int *axisIntRead_=nullptr;
   const int64_t *axisInt64Read_=nullptr;
