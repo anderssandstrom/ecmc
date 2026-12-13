@@ -22,7 +22,7 @@ int main() {
     ecmcPositionExcitation g;
     assert(!g.start());
     assert(!g.configure(1000, 101, .01, 1, 1, 100, 10000));
-    assert(!g.configure(1000, 10, .01, 1, .019, 100, 10000));
+    assert(!g.configure(1000, 10, .01, 1, .009, 100, 10000));
     assert(!g.configure(1000, 10, .01, 1, 1, .01, 10000));
     assert(!g.configure(1000, 10, .01, 1, 1, 100, 1));
     assert(!g.configure(1000, 10, .01, 1, 1, 100, 10000, .5));
@@ -36,10 +36,11 @@ int main() {
     assert(first.position == 0 && first.velocity == 0 && first.acceleration == 0);
     for (int i=1; i<=1000; ++i) {
         auto s = g.nextSample();
-        assert(s.position >= -1e-12 && s.position <= .021);
+        assert(s.position >= -.010000000001 && s.position <= .010000000001);
         assert(std::abs(s.velocity) <= 1.1);
         assert(std::abs(s.acceleration) <= 80);
-        if (i==250) assert(std::abs(s.position-.02)<1e-12);
+        if (i==225) assert(std::abs(s.position-.01)<1e-12);
+        if (i==275) assert(std::abs(s.position+.01)<1e-12);
         if (i==1000) assert(s.position==0 && s.velocity==0 && s.acceleration==0);
     }
     assert(!g.active());
