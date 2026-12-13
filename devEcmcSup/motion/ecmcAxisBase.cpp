@@ -1532,6 +1532,30 @@ int ecmcAxisBase::setExecute(bool execute) {
   return setExecute(execute, false);
 }
 
+int ecmcAxisBase::setExcEnable(int enable) {
+  if (getRealTimeStarted() || (enable != 0 && enable != 1))
+    return ERROR_AXIS_BLOCKED;
+  if (enable && (excMaxPos_ <= 0 || excMaxVel_ <= 0 ||
+                 excMaxAcc_ <= 0 || excMaxLag_ <= 0))
+    return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
+  excEnabled_ = enable != 0;
+  return 0;
+}
+
+int ecmcAxisBase::setExcLimits(double maxPos, double maxVel,
+                              double maxAcc, double maxLag) {
+  if (getRealTimeStarted()) return ERROR_AXIS_BLOCKED;
+  if (!std::isfinite(maxPos) || !std::isfinite(maxVel) ||
+      !std::isfinite(maxAcc) || !std::isfinite(maxLag) ||
+      maxPos <= 0 || maxVel <= 0 || maxAcc <= 0 || maxLag <= 0)
+    return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
+  excMaxPos_ = maxPos;
+  excMaxVel_ = maxVel;
+  excMaxAcc_ = maxAcc;
+  excMaxLag_ = maxLag;
+  return 0;
+}
+
 bool ecmcAxisBase::positionExcitationActive() {
   return traj_ && traj_->positionExcitationActive();
 }
@@ -1541,7 +1565,9 @@ bool ecmcAxisBase::startPositionExcitation(
     double maxVelocity, double maxAcceleration, double rampSeconds,
     double maxFollowingError) {
   const auto &status = data_.status_;
-  if (!traj_ || !getDrv() || !getCntrl() || !getEnabled() ||
+  if (!excEnabled_ || maxOffset > excMaxPos_ || maxVelocity > excMaxVel_ ||
+      maxAcceleration > excMaxAcc_ || maxFollowingError > excMaxLag_ ||
+      !traj_ || !getDrv() || !getCntrl() || !getEnabled() ||
       !getRealTimeStarted() || getStartupCommandsHeld() ||
       getBlocked() || getBusy() || getTrajBusy() ||
       autoEnableRequest_ || motionStartPending_ || motionStartPermissive_ ||
