@@ -452,11 +452,12 @@ int ecmcTrajectoryBase::initStopRamp(double currentPos,
 // established by a future caller before invoking this method.
 bool ecmcTrajectoryBase::startPositionExcitation(
     double frequency, double amplitude, double duration, double maxOffset,
-    double maxVelocity, double maxAcceleration, double rampSeconds) {
+    double maxVelocity, double maxAcceleration, double rampSeconds,
+    bool validateOnly, bool allowDisabled) {
   const auto &status = data_->status_;
   const auto &control = data_->control_;
-  if (busy_ || excitation_.active() || !enable_ ||
-      !status.statusWord_.enabled || !status.statusWord_.enable ||
+  if (busy_ || excitation_.active() ||
+      (!allowDisabled && (!enable_ || !status.statusWord_.enabled || !status.statusWord_.enable)) ||
       !status.statusWord_.homed || status.errorCode ||
       status.statusWord_.trajsource != ECMC_DATA_SOURCE_INTERNAL ||
       status.statusWord_.encsource != ECMC_DATA_SOURCE_INTERNAL ||
@@ -471,10 +472,13 @@ bool ecmcTrajectoryBase::startPositionExcitation(
       !std::isfinite(targetDeceleration_) || targetDeceleration_ <= 0 ||
       !std::isfinite(targetDecelerationEmerg_) || targetDecelerationEmerg_ <= 0)
     return false;
-  if (!excitation_.configure(invSampleTime_, frequency, amplitude, duration,
+  ecmcPositionExcitation candidate;
+  if (!candidate.configure(invSampleTime_, frequency, amplitude, duration,
                              maxOffset, maxVelocity, maxAcceleration,
                              rampSeconds))
     return false;
+  if (validateOnly) return true;
+  excitation_ = candidate;
   excitationOrigin_ = currentPositionSetpoint_;
   // Prepare a positive velocity limit before entering excitation. The
   // derived S-curve generator retains this limit when target velocity
