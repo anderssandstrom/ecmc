@@ -99,6 +99,10 @@ struct ecmcError {
 };
 struct ecmcAxisBase : ecmcError {
   // Excitation is not enabled in these legacy motion fixtures.
+  bool excEnabled_ = false;
+  int excState_ = 0, excAbortReason_ = 0;
+  struct ExcStatusStub { void refreshParamRT(int) { assert(false); } };
+  ExcStatusStub *excStatusParams_[6] = {};
   bool positionExcitationActive() { return false; }
   void abortPositionExcitation() { assert(false); }
   int setErrorID(int errorID);
