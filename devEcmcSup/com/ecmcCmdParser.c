@@ -1806,6 +1806,25 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
     return linkEcEntryToAxisPositionComparePath(cIdBuffer, iValue3, iValue4);
   }
 
+  // Startup-only position-loop commissioning configuration.
+  {
+    int consumed = 0;
+    nvals = sscanf(myarg_1, "SetAxisExcEnable(%d,%d)%n",
+                   &iValue, &iValue2, &consumed);
+    if (nvals == 2 && consumed && !myarg_1[consumed]) {
+      RETURN_ERROR_IF_RUNTIME_CFG_CMD("SetAxisExcEnable");
+      return setAxisExcEnable(iValue, iValue2);
+    }
+    consumed = 0;
+    nvals = sscanf(myarg_1, "SetAxisExcLimits(%d,%lf,%lf,%lf,%lf)%n",
+                   &iValue, &dValue, &dValue2, &dValue3, &dValue4,
+                   &consumed);
+    if (nvals == 5 && consumed && !myarg_1[consumed]) {
+      RETURN_ERROR_IF_RUNTIME_CFG_CMD("SetAxisExcLimits");
+      return setAxisExcLimits(iValue, dValue, dValue2, dValue3, dValue4);
+    }
+  }
+
   /// "Cfg.AxisPositionCompareConfigure(axisIndex,minLeadNs,maxLeadNs,activateIdle,activateSchedule,pulseWidthNs,resetValue)"
   nvals = sscanf(myarg_1,
                  "AxisPositionCompareConfigure(%d,%" SCNu64 ",%" SCNu64 ",%d,%d,%" SCNu64 ",%" SCNu64 ")",
