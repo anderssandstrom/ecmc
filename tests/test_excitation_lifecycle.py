@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Exercise the production trapezoidal excitation trajectory (no IOC)."""
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+
+repo = Path(__file__).resolve().parents[1]
+sup = repo / 'devEcmcSup'
+program = r'''
+#include "ecmcTrajectoryTrapetz.h"
+#include <cassert>
+#include <cmath>
+#include <iostream>
+class TestTrajectory : public ecmcTrajectoryTrapetz {
+ public:
+  using ecmcTrajectoryTrapetz::ecmcTrajectoryTrapetz;
+  using ecmcTrajectoryBase::startPositionExcitation;
+  using ecmcTrajectoryBase::stopPositionExcitation;
+  using ecmcTrajectoryBase::positionExcitationActive;
+};
+int main() {
+  for (int abortCycle : {-1, 25, 125, 175, 925}) {
+    ecmcAxisData d;
+    TestTrajectory t(d, .001);
+    d.status_.statusWord_.enable = d.status_.statusWord_.enabled = true;
+    d.status_.statusWord_.homed = true;
+    d.status_.statusWord_.trajsource = ECMC_DATA_SOURCE_INTERNAL;
+    d.status_.statusWord_.encsource = ECMC_DATA_SOURCE_INTERNAL;
+    d.control_.controlWord_.enableSoftLimitFwd = true;
+    d.control_.controlWord_.enableSoftLimitBwd = true;
+    d.control_.softLimitFwd = 2;
+    d.control_.softLimitBwd = -2;
+    t.setEnable(true);
+    t.setAcc(100);
+    t.setDec(100);
+    t.setEmergDec(200);
+    t.setCurrentPosSet(.5);
+    assert(t.startPositionExcitation(10, .01, 1, .01, 1.1, 80, .1));
+    assert(t.positionExcitationActive());
+    for (int i=0; i<1001; ++i) {
+      const double p = t.getNextPosSet();
+      assert(std::isfinite(p));
+      assert(std::abs(p-.5) <= .01000000001);
+      if (i==abortCycle) {
+        const double velocity = t.getNextVel();
+        t.stopPositionExcitation();
+        assert(t.positionExcitationActive());
+        double prev = p;
+        for (int j=0; t.getBusy() && j<1000; ++j) {
+          const double next = t.getNextPosSet();
+          assert(std::isfinite(next));
+          assert(std::abs(next-prev) <= .002);
+          assert(std::abs(next-.5) < .03);
+          if (velocity > 1e-6) assert(next >= prev-1e-10);
+          if (velocity < -1e-6) assert(next <= prev+1e-10);
+          prev = next;
+        }
+        break;
+      }
+    }
+    assert(!t.getBusy());
+    assert(!t.positionExcitationActive());
+    if (abortCycle < 0) assert(std::abs(t.getCurrentPosSet()-.5)<1e-12);
+    assert(t.startPositionExcitation(10, .01, 1, .01, 1.1, 80, .1));
+    t.getNextPosSet();
+    t.setEnable(false);
+    assert(!t.getBusy());
+    assert(!t.positionExcitationActive());
+  }
+  std::cout << "Production trapezoidal excitation lifecycle checks passed\n";
+}
+'''
+with tempfile.TemporaryDirectory() as directory:
+    src = Path(directory) / 'excitation.cpp'
+    exe = Path(directory) / 'excitation'
+    src.write_text(program)
+    includes = [repo / 'tests/drive/offline', repo / 'tools/plc-test/offline']
+    includes += [sup / name for name in ('motion', 'main', 'com', 'misc', 'ethercat')]
+    sources = [repo / 'tests/drive/support.cpp', sup / 'motion/ecmcTrajectoryBase.cpp',
+               sup / 'motion/ecmcTrajectoryTrapetz.cpp', sup / 'motion/ecmcAxisData.cpp',
+               sup / 'main/ecmcError.cpp']
+    command = [os.environ.get('CXX', 'c++'), '-std=c++17', '-O0', '-g0', '-UNDEBUG',
+               '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
+    command += ['-I' + str(p) for p in includes]
+    subprocess.run(command + [str(src)] + [str(p) for p in sources] + ['-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
