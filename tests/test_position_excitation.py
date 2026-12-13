@@ -32,6 +32,20 @@ int main() {
     assert(Exc::stoppingMargin(2, 0, 4, 40, .001, -1) < 0);
     assert(Exc::stoppingMargin(std::numeric_limits<double>::infinity(),
                                0, 4, 40, .001, .01) < 0);
+    // Regression: a small sine within +/-1 EGU must not reserve
+    // the entire permitted offset or use unrelated allowed derivatives.
+    double vBound, aBound;
+    assert(Exc::waveformBounds(1000, 1, .05, 0, vBound, aBound));
+    assert(vBound > .407 && vBound < .409);
+    assert(aBound > 3.45 && aBound < 3.46);
+    const double margin = Exc::stoppingMargin(vBound, aBound, 4, 0, .001, .1);
+    assert(margin > .1 && .05 + margin < 1);
+    assert(.05 + margin > .1); // narrow limits must still reject
+    assert(!Exc::waveformBounds(1000, 0, .05, 0, vBound, aBound));
+    Exc screenshot;
+    assert(screenshot.configure(1000, 1, .05, 10, 1, .41, 4));
+    assert(screenshot.configure(1000, 1, .05, 10, 2, .5, 4));
+    assert(!screenshot.configure(1000, 1, .05, 10, 1, .3, 4));
     ecmcPositionExcitation g;
     assert(!g.start());
     assert(!g.configure(1000, 101, .01, 1, 1, 100, 10000));
