@@ -1806,7 +1806,7 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
     return linkEcEntryToAxisPositionComparePath(cIdBuffer, iValue3, iValue4);
   }
 
-  // Startup-only position-loop commissioning configuration.
+  // Position-loop commissioning configuration.
   {
     int consumed = 0;
     nvals = sscanf(myarg_1, "SetAxisExcEnable(%d,%d)%n",
@@ -1816,12 +1816,12 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
       return setAxisExcEnable(iValue, iValue2);
     }
     consumed = 0;
-    nvals = sscanf(myarg_1, "SetAxisExcLimits(%d,%lf,%lf,%lf,%lf)%n",
-                   &iValue, &dValue, &dValue2, &dValue3, &dValue4,
+    nvals = sscanf(myarg_1, "SetAxisExcLimits(%d,%lf,%lf,%lf,%lf,%lf)%n",
+                   &iValue, &dValue, &dValue2, &dValue3, &dValue4, &dValue5,
                    &consumed);
-    if (nvals == 5 && consumed && !myarg_1[consumed]) {
+    if (nvals == 6 && consumed && !myarg_1[consumed]) {
       RETURN_ERROR_IF_RUNTIME_CFG_CMD("SetAxisExcLimits");
-      return setAxisExcLimits(iValue, dValue, dValue2, dValue3, dValue4);
+      return setAxisExcLimits(iValue, dValue, dValue2, dValue3, dValue4, dValue5);
     }
   }
 
@@ -6873,6 +6873,19 @@ parse_getaxisdrv:
   if (nvals == 4) {
     SEND_OK_OR_ERROR_AND_RETURN(moveVelocity(iValue, dValue1, dValue2,
                                              dValue3));
+  }
+
+  // Update the complete excitation window and limits between runs.
+  {
+    int consumed = 0;
+    double maxLag = 0;
+    nvals = sscanf(myarg_1, "SetAxisExcLimits(%d,%lf,%lf,%lf,%lf,%lf)%n",
+                   &iValue, &dValue1, &dValue2, &dValue3, &dValue4,
+                   &maxLag, &consumed);
+    if (nvals == 6 && consumed && !myarg_1[consumed]) {
+      SEND_OK_OR_ERROR_AND_RETURN(setAxisExcLimits(iValue, dValue1, dValue2,
+                                                  dValue3, dValue4, maxLag));
+    }
   }
 
   /*int StopMotion(int axisIndex, int killAmplifier);*/
