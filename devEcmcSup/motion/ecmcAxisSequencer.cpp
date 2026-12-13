@@ -3666,6 +3666,9 @@ int ecmcAxisSequencer::setTrajDataSourceType(dataSource refSource) {
 
 int ecmcAxisSequencer::setTrajDataSourceTypeInternal(dataSource refSource,
                                                 int        force) {
+  if (traj_ && traj_->positionExcitationActive() &&
+      refSource != data_->status_.statusWord_.trajsource)
+    return ERROR_AXIS_BUSY;
   // External setpoints bypass the native execute/wake-up queue. Require valid
   // feedback before handing control to that source, including forced changes.
   if (refSource != ECMC_DATA_SOURCE_INTERNAL) {
