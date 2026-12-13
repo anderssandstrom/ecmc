@@ -397,8 +397,12 @@ protected:
   int createExcWaveParams();
   int createExcStatusParams();
   void refreshExcStatus();
-  ecmcAsynDataItem *excStatusParams_[5] = {};
+  void checkExcProtection();
+  ecmcAsynDataItem *excStatusParams_[6] = {};
   int excState_ = 0;
+  // 0 none, 1 operator stop, 2 position limit, 3 feedback invalid,
+  // 4 following error, 5 stopping clearance, 6 interlock/disable.
+  int excAbortReason_ = 0;
   double excProgress_ = 0, excPos_ = 0, excVel_ = 0, excAcc_ = 0;
   ecmcAsynDataItem *excWaveParams_[4] = {};
   double excAmp_ = 0, excFreq_ = 1, excDuration_ = 10, excRampTime_ = 0;
