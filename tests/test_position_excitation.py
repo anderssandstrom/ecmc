@@ -1,4 +1,5 @@
 """Compile and exercise the independent RT excitation generator."""
+import os
 import pathlib
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ import unittest
 
 class PositionExcitationTests(unittest.TestCase):
     def test_generator(self):
-        compiler = shutil.which("c++")
+        compiler = shutil.which(os.environ.get("CXX", "c++"))
         if not compiler:
             self.skipTest("C++ compiler unavailable")
         include = pathlib.Path(__file__).resolve().parents[1] / "devEcmcSup/motion"
