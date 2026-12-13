@@ -1841,10 +1841,11 @@ void ecmcAxisBase::refreshExcStatus() {
   } else if (oldState == 5 && !traj_->getBusy()) {
     excState_ = 6;
   }
-  if ((excState_ >= 1 && excState_ <= 3) || excState_ == 5 || oldState != excState_) {
-    for (auto *param : excStatusParams_)
-      if (param) param->refreshParamRT(oldState != excState_ ? 1 : 0);
-  }
+  // Continue normal sampled publication even after reaching a terminal
+  // state. A one-cycle forced update can be skipped while RT asyn
+  // communication is unavailable; stopping publication would latch stale PVs.
+  for (auto *param : excStatusParams_)
+    if (param) param->refreshParamRT(oldState != excState_ ? 1 : 0);
 }
 
 int ecmcAxisBase::setExcEnable(int enable) {
