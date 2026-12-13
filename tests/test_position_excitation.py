@@ -36,8 +36,22 @@ int main() {
     // the entire permitted offset or use unrelated allowed derivatives.
     double vBound, aBound;
     assert(Exc::waveformBounds(1000, 1, .05, 0, vBound, aBound));
-    assert(vBound > .407 && vBound < .409);
-    assert(aBound > 3.45 && aBound < 3.46);
+    assert(vBound >= .05*2*std::acos(-1.) && vBound < .409);
+    assert(aBound >= .05*4*std::acos(-1.)*std::acos(-1.) && aBound < 3.46);
+    for (double f : {1., 2., 5., 10., 50., 100.}) {
+      for (double ramp : {0., .013, .1, .37, 1.}) {
+        double v, a;
+        assert(Exc::waveformBounds(1000, f, .01, ramp, v, a));
+        Exc probe;
+        assert(probe.configure(1000, f, .01, 4, .01, v, a, ramp));
+        assert(probe.start());
+        while (probe.active()) {
+          const auto s = probe.nextSample();
+          assert(std::abs(s.velocity) <= v*(1+1e-12));
+          assert(std::abs(s.acceleration) <= a*(1+1e-12));
+        }
+      }
+    }
     const double margin = Exc::stoppingMargin(vBound, aBound, 4, 0, .001, .1);
     assert(margin > .1 && .05 + margin < 1);
     assert(.05 + margin > .1); // narrow limits must still reject
