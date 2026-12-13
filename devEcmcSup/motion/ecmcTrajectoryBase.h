@@ -187,7 +187,8 @@ protected:
                                double maxVelocity, double maxAcceleration,
                                double rampSeconds);
   void stopPositionExcitation();
-  bool positionExcitationActive() const { return excitation_.active(); }
+  bool positionExcitationActive() const { return excitation_.active() || (excitationStopping_ && busy_); }
+  bool excitationStopping_ = false;
   ecmcPositionExcitation excitation_;
   double excitationOrigin_ = 0;
   virtual void initTraj();
