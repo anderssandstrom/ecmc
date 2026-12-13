@@ -4633,10 +4633,10 @@ int setAxisExcEnable(int axisIndex, int enable) {
   return axes[axisIndex]->setExcEnable(enable);
 }
 
-int setAxisExcLimits(int axisIndex, double maxPos, double maxVel,
+int setAxisExcLimits(int axisIndex, double minPos, double maxPos, double maxVel,
                      double maxAcc, double maxLag) {
   CHECK_AXIS_RETURN_IF_ERROR(axisIndex);
-  return axes[axisIndex]->setExcLimits(maxPos, maxVel, maxAcc, maxLag);
+  return axes[axisIndex]->setExcLimits(minPos, maxPos, maxVel, maxAcc, maxLag);
 }
 
 int axisPositionCompareArm(int axisIndex,
