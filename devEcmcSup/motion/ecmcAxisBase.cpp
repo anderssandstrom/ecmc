@@ -1699,6 +1699,8 @@ void ecmcAxisBase::refreshExcStatus() {
     excState_ = traj_->excitation_.completed() ? 4 :
         (traj_->getBusy() ? 5 : 6);
     if (excState_ != 4 && !excAbortReason_) excAbortReason_ = 6;
+    data_.status_.statusWord_.execute = false;
+    data_.control_.controlWord_.executeCmd = false;
     excPos_ = excVel_ = excAcc_ = 0;
   } else if (oldState == 5 && !traj_->getBusy()) {
     excState_ = 6;
@@ -1799,6 +1801,17 @@ bool ecmcAxisBase::startPositionExcitation(
   if (!traj_->startPositionExcitation(frequency, amplitude, duration,
                                      maxOffset, maxVelocity, maxAcceleration,
                                      rampSeconds)) return false;
+  // Use an ordinary position command classification for status/monitoring.
+  // Do not call the sequencer execute dispatcher: the excitation owns traj_.
+  seq_.setCommand(ECMC_CMD_MOVEABS);
+  seq_.setCmdData(0);
+  data_.control_.command = ECMC_CMD_MOVEABS;
+  data_.control_.cmdData = 0;
+  data_.status_.currentTargetPosition = origin;
+  data_.status_.currentTargetPositionModulo = origin;
+  data_.status_.statusWord_.execute = true;
+  data_.axAsynParams_[ECMC_ASYN_AX_COMMAND_ID]->refreshParamRT(1);
+  data_.axAsynParams_[ECMC_ASYN_AX_CMDDATA_ID]->refreshParamRT(1);
   excitationMaxFollowingError_ = maxFollowingError;
   excState_ = 1;
   excAbortReason_ = 0;
