@@ -1585,11 +1585,36 @@ asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
   if (value == 1) {
     if (index == 1) {
       // STOP is permitted even when normal motion commands are blocked.
-      if (positionExcitationActive()) abortPositionExcitation();
+      if (excState_ == 7) setExecute(false, true);
+      else if (positionExcitationActive()) abortPositionExcitation();
     } else {
-      accepted = !positionExcitationActive() && !getBlocked() &&
+      if (excState_ == 7) {
+        accepted = false;
+      } else if (!getEnabled() && enableAutoEnable_ && !getBusy() &&
+                 !getTrajBusy() && !getBlocked() && !getError() &&
+                 !getStartupCommandsHeld() && !motionStartPermissive_ &&
+                 !motionStartPending_ && !autoEnableRequest_ &&
+                 data_.control_.drvMode == ECMC_DRV_MODE_CSV &&
+                 excMinPos_ < excMaxPos_ && excMaxVel_ > 0 &&
+                 excMaxAcc_ > 0 && excMaxLag_ > 0 && excAmp_ > 0 &&
+                 excFreq_ > 0 && excDuration_ > 0) {
+        excState_ = 7; // Waiting for normal auto-enable state machine.
+        excAbortReason_ = 0;
+        excProgress_ = 0;
+        autoEnableRequest_ = true;
+        autoEnableTimeCounter_ = 0;
+        getSeq()->setGlobalBusy(true);
+        excStatusParams_[0]->refreshParamRT(1);
+        excStatusParams_[5]->refreshParamRT(1);
+      } else {
+        accepted = !positionExcitationActive() && !getBlocked() &&
           startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
                                   excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_);
+      }
+      if (!accepted && excState_ != 7 && !positionExcitationActive()) {
+        excAbortReason_ = 6;
+        excStatusParams_[5]->refreshParamRT(1);
+      }
     }
   }
   // Each write of one is a new request; never latch or replay a command.
@@ -1869,7 +1894,7 @@ bool ecmcAxisBase::startPositionExcitation(
       !getRealTimeStarted() || getStartupCommandsHeld() ||
       getBlocked() || getBusy() || getTrajBusy() ||
       autoEnableRequest_ || motionStartPending_ || motionStartPermissive_ ||
-      enableAutoEnable_ || enableAutoDisable_ || !encoderPowerFeedbackReady() ||
+      !encoderPowerFeedbackReady() ||
       data_.control_.drvMode != ECMC_DRV_MODE_CSV ||
       !status.statusWord_.attarget ||
       !std::isfinite(maxFollowingError) || maxFollowingError <= 0 ||
@@ -1928,6 +1953,13 @@ void ecmcAxisBase::abortPositionExcitation() {
 }
 
 int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {
+  if (excEnabled_ && excState_ == 7) {
+    if (execute) return ERROR_AXIS_BUSY;
+    excState_ = 6;
+    excAbortReason_ = 1;
+    excStatusParams_[0]->refreshParamRT(1);
+    excStatusParams_[5]->refreshParamRT(1);
+  }
   if (positionExcitationActive()) {
     if (execute) return ERROR_AXIS_BUSY;
     abortPositionExcitation();
@@ -5236,6 +5268,18 @@ void ecmcAxisBase::autoEnableSM() {
                            data_.status_.axisId);
     }
     
+    if (excEnabled_ && excState_ == 7) {
+      getSeq()->setGlobalBusy(false);
+      excState_ = 0;
+      if (!startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
+                                   excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_)) {
+        excState_ = 6;
+        excAbortReason_ = 6;
+        excStatusParams_[0]->refreshParamRT(1);
+        excStatusParams_[5]->refreshParamRT(1);
+      }
+      return;
+    }
     setExecute(0,1); // need ignore busy
     setExecute(1,1); // need ignore busy 
     getSeq()->setGlobalBusy(false); // Need to clear the global busy bit. Now seq->busy is used
@@ -5248,7 +5292,7 @@ void ecmcAxisBase::autoDisableSM() {
     return;
   }
 
-  if(data_.status_.statusWord_.busy) {
+  if(data_.status_.statusWord_.busy || (excEnabled_ && (excState_ == 7 || positionExcitationActive()))) {
     autoDisbleTimeCounter_ = 0;
     autoDisableAtTargetLatched_ = false;
     return;
