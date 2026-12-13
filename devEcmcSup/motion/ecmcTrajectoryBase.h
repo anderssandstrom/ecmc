@@ -56,6 +56,7 @@ class ecmcMotionStateYamlWriter;
 
 class ecmcTrajectoryBase : public ecmcError {
   friend class ecmcMotionStateYamlWriter;
+  friend class ecmcAxisBase;
 public:
   explicit ecmcTrajectoryBase(ecmcAxisData &axisData,
                               double        sampleTime);
@@ -185,6 +186,7 @@ protected:
                                double maxVelocity, double maxAcceleration,
                                double rampSeconds);
   void stopPositionExcitation();
+  bool positionExcitationActive() const { return excitation_.active(); }
   ecmcPositionExcitation excitation_;
   double excitationOrigin_ = 0;
   virtual void initTraj();
