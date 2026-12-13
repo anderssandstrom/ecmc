@@ -45,7 +45,7 @@ stubs = r'''
 #include <initializer_list>
 enum { ECMC_ENCODER_TYPE_INCREMENTAL, ECMC_ENCODER_TYPE_ABSOLUTE };
 enum { ECMC_AXIS_STATE_STARTUP, ECMC_AXIS_STATE_DISABLED };
-enum { ERROR_AXIS_HW_NOT_READY = 1, ERROR_AXIS_HARDWARE_STATUS_NOT_OK = 2 };
+enum { ERROR_AXIS_HW_NOT_READY = 1, ERROR_AXIS_HARDWARE_STATUS_NOT_OK = 2, ERROR_AXIS_BUSY = 3 };
 bool startupHeld = false;
 bool commandsHeld = false;
 bool ecmcStartupMotionHeld() { return startupHeld; }
@@ -86,6 +86,9 @@ struct Sequence {
 };
 class ecmcAxisBase {
 public:
+  // Excitation is not enabled in these legacy motion fixtures.
+  bool positionExcitationActive() { return false; }
+  void abortPositionExcitation() { assert(false); }
   struct Word { bool enable = false, busy = false, instartup = true; };
   struct Status {
     Word statusWord_;
