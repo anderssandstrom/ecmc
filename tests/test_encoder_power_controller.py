@@ -11,7 +11,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 source = (root/'devEcmcSup/motion/ecmcAxisReal.cpp').read_text()
-start = source.index('  if (axisEnabled && masterOK) {')
+start = source.index('  if (axisEnabled && masterOK && excitationOutputAllowed) {')
 brace = source.index('{', start)
 depth, end = 1, brace+1
 while depth:
@@ -49,7 +49,7 @@ struct Axis {
   bool ready=true, encoderPowerEnablePending_=false;
   bool backup=false;
   bool encoderPowerFeedbackReady() { return backup || (ready && !encoderPowerEnablePending_); }
-  void step() { const bool axisEnabled=true, masterOK=true;
+  void step() { const bool axisEnabled=true, masterOK=true, excitationOutputAllowed=true;
 '''+branch+r'''
   }
 };
