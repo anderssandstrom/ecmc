@@ -1659,12 +1659,23 @@ int ecmcAxisBase::createExcLimitParams() {
 asynStatus ecmcAxisBase::writeExcLimit(unsigned index, void *data,
                                       size_t bytes, asynParamType type) {
   if (!data || index >= 5 || bytes != sizeof(double) ||
-      type != asynParamFloat64 || !excEnabled_ || getBlocked())
+      type != asynParamFloat64 || !excEnabled_ || getBlocked() ||
+      getBusy() || getTrajBusy() || positionExcitationActive())
     return asynError;
-  double values[] = {excMinPos_, excMaxPos_, excMaxVel_, excMaxAcc_, excMaxLag_};
-  memcpy(&values[index], data, sizeof(double));
-  return setExcLimits(values[0], values[1], values[2], values[3], values[4])
-      ? asynError : asynSuccess;
+  double value = 0;
+  memcpy(&value, data, sizeof(value));
+  // Allow individual settings to be staged from their invalid startup
+  // defaults. The complete envelope is validated on every start.
+  if (!std::isfinite(value) || (index >= 2 && value <= 0))
+    return asynError;
+  double *values[] = {&excMinPos_, &excMaxPos_, &excMaxVel_,
+                      &excMaxAcc_, &excMaxLag_};
+  *values[index] = value;
+  if (excLimitParams_[index]) {
+    if (getRealTimeStarted()) excLimitParams_[index]->refreshParamRT(1);
+    else excLimitParams_[index]->refreshParam(1);
+  }
+  return asynSuccess;
 }
 
 int ecmcAxisBase::createExcStatusParams() {
@@ -1764,9 +1775,6 @@ void ecmcAxisBase::refreshExcStatus() {
 int ecmcAxisBase::setExcEnable(int enable) {
   if (getRealTimeStarted() || (enable != 0 && enable != 1))
     return ERROR_AXIS_BLOCKED;
-  if (enable && (excMinPos_ >= excMaxPos_ || excMaxVel_ <= 0 ||
-                 excMaxAcc_ <= 0 || excMaxLag_ <= 0))
-    return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
   if (enable) {
     int error = createExcLimitParams();
     if (error) return error;
@@ -1810,7 +1818,9 @@ bool ecmcAxisBase::startPositionExcitation(
     double maxVelocity, double maxAcceleration, double rampSeconds,
     double maxFollowingError) {
   const auto &status = data_.status_;
-  if (!excEnabled_ || !std::isfinite(maxOffset) ||
+  if (!excEnabled_ || !(excMinPos_ < excMaxPos_) ||
+      !(excMaxVel_ > 0) || !(excMaxAcc_ > 0) || !(excMaxLag_ > 0) ||
+      !std::isfinite(maxOffset) ||
       status.currentPositionSetpoint - maxOffset < excMinPos_ ||
       status.currentPositionSetpoint + maxOffset > excMaxPos_ ||
       status.currentPositionActual < excMinPos_ || status.currentPositionActual > excMaxPos_ ||
