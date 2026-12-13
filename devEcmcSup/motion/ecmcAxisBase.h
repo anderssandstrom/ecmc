@@ -406,6 +406,9 @@ protected:
   void refreshExcStatus();
   void checkExcProtection();
   ecmcAsynDataItem *excStatusParams_[6] = {};
+  // Last preflight clearance calculation; NaN until evaluated.
+  ecmcAsynDataItem *excClearanceParams_[8] = {};
+  double excClearance_[8] = {};
   int excState_ = 0;
   // 0 none, 1 operator stop, 2 position limit, 3 feedback invalid,
   // 4 following error, 5 stopping clearance, 6 interlock/disable.
