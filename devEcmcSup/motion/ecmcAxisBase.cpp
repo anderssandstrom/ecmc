@@ -483,6 +483,12 @@ void ecmcAxisBase::preExecute(bool masterOK) {
   //}
   
   if (positionExcitationActive() &&
+      (status.currentPositionActual < excMinPos_ || status.currentPositionActual > excMaxPos_ ||
+       status.currentPositionSetpoint < excMinPos_ || status.currentPositionSetpoint > excMaxPos_)) {
+    abortPositionExcitation();
+    setEnable(false);
+  }
+  if (positionExcitationActive() &&
       (!encoderPowerFeedbackReady() || !std::isfinite(status.currentPositionActual) ||
        std::abs(status.currentPositionActual-status.currentPositionSetpoint) >
            excitationMaxFollowingError_)) abortPositionExcitation();
@@ -1535,20 +1541,22 @@ int ecmcAxisBase::setExecute(bool execute) {
 int ecmcAxisBase::setExcEnable(int enable) {
   if (getRealTimeStarted() || (enable != 0 && enable != 1))
     return ERROR_AXIS_BLOCKED;
-  if (enable && (excMaxPos_ <= 0 || excMaxVel_ <= 0 ||
+  if (enable && (excMinPos_ >= excMaxPos_ || excMaxVel_ <= 0 ||
                  excMaxAcc_ <= 0 || excMaxLag_ <= 0))
     return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
   excEnabled_ = enable != 0;
   return 0;
 }
 
-int ecmcAxisBase::setExcLimits(double maxPos, double maxVel,
+int ecmcAxisBase::setExcLimits(double minPos, double maxPos, double maxVel,
                               double maxAcc, double maxLag) {
-  if (getRealTimeStarted()) return ERROR_AXIS_BLOCKED;
-  if (!std::isfinite(maxPos) || !std::isfinite(maxVel) ||
+  // Runtime updates permitted between tests, not while moving.
+  if (getRealTimeStarted() && (getBusy() || getTrajBusy())) return ERROR_AXIS_BUSY;
+  if (!std::isfinite(minPos) || !std::isfinite(maxPos) || !std::isfinite(maxVel) ||
       !std::isfinite(maxAcc) || !std::isfinite(maxLag) ||
-      maxPos <= 0 || maxVel <= 0 || maxAcc <= 0 || maxLag <= 0)
+      minPos >= maxPos || maxVel <= 0 || maxAcc <= 0 || maxLag <= 0)
     return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
+  excMinPos_ = minPos;
   excMaxPos_ = maxPos;
   excMaxVel_ = maxVel;
   excMaxAcc_ = maxAcc;
@@ -1565,7 +1573,11 @@ bool ecmcAxisBase::startPositionExcitation(
     double maxVelocity, double maxAcceleration, double rampSeconds,
     double maxFollowingError) {
   const auto &status = data_.status_;
-  if (!excEnabled_ || maxOffset > excMaxPos_ || maxVelocity > excMaxVel_ ||
+  if (!excEnabled_ || !std::isfinite(maxOffset) ||
+      status.currentPositionSetpoint < excMinPos_ ||
+      status.currentPositionSetpoint + maxOffset > excMaxPos_ ||
+      status.currentPositionActual < excMinPos_ || status.currentPositionActual > excMaxPos_ ||
+      maxVelocity > excMaxVel_ ||
       maxAcceleration > excMaxAcc_ || maxFollowingError > excMaxLag_ ||
       !traj_ || !getDrv() || !getCntrl() || !getEnabled() ||
       !getRealTimeStarted() || getStartupCommandsHeld() ||
