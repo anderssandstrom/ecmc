@@ -388,9 +388,12 @@ public:
 
   // Startup-only opt-in and bounds for commissioning.
   int setExcEnable(int enable);
+  asynStatus writeExcLimit(unsigned index, void *data, size_t bytes, asynParamType type);
   int setExcLimits(double minPos, double maxPos, double maxVel, double maxAcc, double maxLag);
 
 protected:
+  int createExcLimitParams();
+  ecmcAsynDataItem *excLimitParams_[5] = {};
   bool excEnabled_ = false;
   double excMinPos_ = 0, excMaxPos_ = 0, excMaxVel_ = 0, excMaxAcc_ = 0, excMaxLag_ = 0;
   // Experimental commissioning entry point, not exposed through IOC commands.
