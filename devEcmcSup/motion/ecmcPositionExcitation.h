@@ -5,7 +5,7 @@
 #include <cstddef>
 
 // Standalone, bounded position-reference sine generator.
-// Not connected to axis execution yet. All methods must be called by
+// All methods must be called by
 // the same owner; configure only while inactive.
 class ecmcPositionExcitation {
  public:
@@ -38,9 +38,9 @@ class ecmcPositionExcitation {
     // Quintic smoothstep: |w'| <= 1.875/T, |w''| <= 6/T^2.
     const double d = 1.875 / rampTime;
     const double dd = 6 / (rampTime * rampTime);
-    if (2 * amplitude > maxOffset ||
-        amplitude * (omega + 2*d) > maxVelocity ||
-        amplitude * (omega*omega + 2*d*omega + 2*dd) > maxAcceleration)
+    if (amplitude > maxOffset ||
+        amplitude * (omega + d) > maxVelocity ||
+        amplitude * (omega*omega + 2*d*omega + dd) > maxAcceleration)
       return false;
     const double cycles = frequency * duration;
     if (cycles < 1 || std::abs(cycles - std::round(cycles)) > 1e-9 ||
@@ -76,9 +76,9 @@ class ecmcPositionExcitation {
     }
     const std::size_t i = index_++;
     const double phase = phaseStep_ * i;
-    const double p = amplitude_ * (1 - std::cos(phase));
-    const double v = amplitude_ * omega_ * std::sin(phase);
-    const double a = amplitude_ * omega_ * omega_ * std::cos(phase);
+    const double p = amplitude_ * std::sin(phase);
+    const double v = amplitude_ * omega_ * std::cos(phase);
+    const double a = -amplitude_ * omega_ * omega_ * std::sin(phase);
     if (i >= rampCount_ && i <= count_ - rampCount_)
       return {p, v, a};
     const bool rising = i < rampCount_;
