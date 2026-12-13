@@ -4628,6 +4628,17 @@ int axisPrintTouchProbe(int axisIndex, int encoderIndex) {
   return 0;
 }
 
+int setAxisExcEnable(int axisIndex, int enable) {
+  CHECK_AXIS_RETURN_IF_ERROR(axisIndex);
+  return axes[axisIndex]->setExcEnable(enable);
+}
+
+int setAxisExcLimits(int axisIndex, double maxPos, double maxVel,
+                     double maxAcc, double maxLag) {
+  CHECK_AXIS_RETURN_IF_ERROR(axisIndex);
+  return axes[axisIndex]->setExcLimits(maxPos, maxVel, maxAcc, maxLag);
+}
+
 int axisPositionCompareArm(int axisIndex,
                            double target,
                            int direction,
