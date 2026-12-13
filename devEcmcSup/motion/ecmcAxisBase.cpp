@@ -1332,6 +1332,7 @@ int ecmcAxisBase::getAxisHomed(bool *homed) {
 }
 
 int ecmcAxisBase::setAxisHomed(bool homed) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   encArray_[data_.control_.primaryEncIndex]->setHomed(homed);
   return 0;
 }
@@ -2496,11 +2497,13 @@ int ecmcAxisBase::createAsynParam(const char        *nameFormat,
 }
 
 int ecmcAxisBase::movePVTAbs() {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   if (ignoreMotionCommand(ECMC_CMD_MOVEPVTABS)) return 0;
   return movePVTAbs(false);
 }
 
 int ecmcAxisBase::movePVTAbs(bool ignoreBusy) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   if (ignoreMotionCommand(ECMC_CMD_MOVEPVTABS)) return 0;
   bumpMotionCommandRequestCounter();
 
@@ -2560,6 +2563,7 @@ int ecmcAxisBase::movePVTAbs(bool ignoreBusy) {
 
 // just a wrapper to the below
 int ecmcAxisBase::moveAbsolutePosition(double positionSet) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   if (ignoreMotionCommand(ECMC_CMD_MOVEABS)) return 0;
   return  moveAbsolutePosition(positionSet,data_.control_.velocityTarget, data_.status_.currentAccelerationSetpoint,data_.status_.currentDecelerationSetpoint);
 }
@@ -2569,6 +2573,7 @@ int ecmcAxisBase::moveAbsolutePosition(
   double velocitySet,
   double accelerationSet,
   double decelerationSet) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   if (ignoreMotionCommand(ECMC_CMD_MOVEABS)) return 0;
   bumpMotionCommandRequestCounter();
 
@@ -2654,6 +2659,7 @@ int ecmcAxisBase::moveRelativePosition(
   double velocitySet,
   double accelerationSet,
   double decelerationSet) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   if (ignoreMotionCommand(ECMC_CMD_MOVEREL)) return 0;
   bumpMotionCommandRequestCounter();
   
@@ -2739,6 +2745,7 @@ int ecmcAxisBase::moveVelocity(
   double velocitySet,
   double accelerationSet,
   double decelerationSet) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   if (ignoreMotionCommand(ECMC_CMD_MOVEVEL)) return 0;
   bumpMotionCommandRequestCounter();
   
@@ -2817,6 +2824,7 @@ int ecmcAxisBase::moveHome(int    nCmdData,
                            double accelerationSet,
                            double decelerationSet
                            ) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   if (ignoreMotionCommand(ECMC_CMD_HOMING)) return 0;
   bumpMotionCommandRequestCounter();
 
@@ -2910,6 +2918,7 @@ int ecmcAxisBase::moveHome(int    nCmdData,
 
 // Homing with configs from encoder object
 int ecmcAxisBase::moveHome() {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   if (ignoreMotionCommand(ECMC_CMD_HOMING)) return 0;
   bumpMotionCommandRequestCounter();
 
@@ -4206,6 +4215,7 @@ bool ecmcAxisBase::getAutoExecuteOnTargetPos() const {
 }
 
 int ecmcAxisBase::moveOnTargetPosWrite(double posTarget) {
+  if (positionExcitationActive()) return ERROR_AXIS_BUSY;
   if (ignoreMotionCommand(data_.control_.command)) return 0;
   // Only external native target writes enter here. Internal setpoint updates
   // must not retrigger moves (in particular relative moves) every RT scan.
@@ -4241,6 +4251,7 @@ int ecmcAxisBase::moveOnTargetPosWrite(double posTarget) {
 }
 
 void ecmcAxisBase::setTargetPos(double posTarget) {
+  if (positionExcitationActive()) return;
   const int warningCodeOld = data_.status_.warningCode;
   getSeq()->setTargetPos(posTarget);
   if (data_.status_.warningCode != warningCodeOld) {
@@ -4251,6 +4262,7 @@ void ecmcAxisBase::setTargetPos(double posTarget) {
 }
 
 void ecmcAxisBase::setTargetPosAndCmd(double posTarget) {
+  if (positionExcitationActive()) return;
   const int warningCodeOld = data_.status_.warningCode;
   getSeq()->setTargetPos(posTarget);
   if (data_.status_.warningCode != warningCodeOld) {
@@ -4329,6 +4341,7 @@ void ecmcAxisBase::clearStaleSoftLimitInterlockForValidTarget() {
 }
 
 void ecmcAxisBase::setTargetVel(double velTarget) {
+  if (positionExcitationActive()) return;
   getSeq()->setTargetVel(velTarget);
 
   // also set for ecmc interface
@@ -4348,6 +4361,7 @@ double ecmcAxisBase::getTweakDist() {
 }
 
 void ecmcAxisBase::setAcc(double acc) {
+  if (positionExcitationActive()) return;
   getSeq()->setAcc(acc);
 
   // also set for ecmc interface
@@ -4355,6 +4369,7 @@ void ecmcAxisBase::setAcc(double acc) {
 }
 
 void ecmcAxisBase::setDec(double dec) {
+  if (positionExcitationActive()) return;
   getSeq()->setDec(dec);
 
   // also set for ecmc interface
