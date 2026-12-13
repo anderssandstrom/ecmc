@@ -36,6 +36,26 @@ class ecmcPositionExcitation {
     return std::isfinite(distance) ? distance : -1;
   }
 
+  // Shared conservative bounds for the ramped reference.
+  static bool waveformBounds(double sampleRate, double frequency,
+                             double amplitude, double rampSeconds,
+                             double &velocity, double &acceleration) {
+    if (!std::isfinite(sampleRate) || sampleRate <= 0 ||
+        !std::isfinite(frequency) || frequency <= 0 ||
+        !std::isfinite(amplitude) || amplitude <= 0 ||
+        !std::isfinite(rampSeconds) || rampSeconds < 0) return false;
+    const double rampSamples = std::ceil(sampleRate *
+        (rampSeconds > 0 ? rampSeconds : 1 / frequency));
+    if (!std::isfinite(rampSamples) || rampSamples < 2) return false;
+    const double rampTime = rampSamples / sampleRate;
+    const double omega = 6.2831853071795864769 * frequency;
+    const double d = 1.875 / rampTime;
+    const double dd = 6 / (rampTime * rampTime);
+    velocity = amplitude * (omega + d);
+    acceleration = amplitude * (omega*omega + 2*d*omega + dd);
+    return std::isfinite(velocity) && std::isfinite(acceleration);
+  }
+
   bool configure(double sampleRate, double frequency, double amplitude,
                  double duration, double maxOffset, double maxVelocity,
                  double maxAcceleration, double rampSeconds = 0.0) {
@@ -58,14 +78,11 @@ class ecmcPositionExcitation {
         (rampSeconds > 0 ? rampSeconds : 1 / frequency));
     if (!std::isfinite(rampSamples) || rampSamples < 2 ||
         2 * rampSamples >= samples) return false;
-    const double rampTime = rampSamples / sampleRate;
-    // Quintic smoothstep: |w'| <= 1.875/T, |w''| <= 6/T^2.
-    const double d = 1.875 / rampTime;
-    const double dd = 6 / (rampTime * rampTime);
-    if (amplitude > maxOffset ||
-        amplitude * (omega + d) > maxVelocity ||
-        amplitude * (omega*omega + 2*d*omega + dd) > maxAcceleration)
-      return false;
+    double velocity, acceleration;
+    if (!waveformBounds(sampleRate, frequency, amplitude, rampSeconds,
+                        velocity, acceleration) ||
+        amplitude > maxOffset || velocity > maxVelocity ||
+        acceleration > maxAcceleration) return false;
     const double cycles = frequency * duration;
     if (cycles < 1 || std::abs(cycles - std::round(cycles)) > 1e-9 ||
         std::abs(samples - std::round(samples)) > 1e-9) return false;
