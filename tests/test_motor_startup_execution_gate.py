@@ -98,6 +98,9 @@ struct ecmcError {
   static const char *convertErrorIdToString(int errorId);
 };
 struct ecmcAxisBase : ecmcError {
+  // Excitation is not enabled in these legacy motion fixtures.
+  bool positionExcitationActive() { return false; }
+  void abortPositionExcitation() { assert(false); }
   int setErrorID(int errorID);
   std::atomic<bool> motorRecordStartupReady_ {true};
   std::atomic<bool> startupCommandsReleased_ {false};
@@ -115,11 +118,11 @@ struct ecmcAxisBase : ecmcError {
   bool autoEnableRequest_ = false, motionStartPending_ = false;
   bool *motionStartDisableRequest_ = nullptr;
   int motionRequests = 0, samples = 0;
-  struct { struct { bool enableAtStartup = true; struct { bool enableCmd = false; } controlWord_; } control_;
+  struct { struct { bool enableAtStartup = true; struct { bool enableCmd = false, executeCmd = false; } controlWord_; } control_;
     struct {
       bool startupFinsished = false;
       int encoderCount = 1, axisId = 0;
-      struct { bool inrealtime = true; } statusWord_;
+      struct { bool inrealtime = true, execute = false; } statusWord_;
     } status_;
   } data_;
   struct Hardware {
