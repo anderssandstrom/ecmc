@@ -388,6 +388,7 @@ public:
 
   // Startup-only opt-in and bounds for commissioning.
   int setExcEnable(int enable);
+  asynStatus writeExcCommand(unsigned index, void *data, size_t bytes, asynParamType type);
   asynStatus writeExcWave(unsigned index, void *data, size_t bytes, asynParamType type);
   asynStatus writeExcLimit(unsigned index, void *data, size_t bytes, asynParamType type);
   int setExcLimits(double minPos, double maxPos, double maxVel, double maxAcc, double maxLag);
@@ -396,6 +397,9 @@ protected:
   int createExcLimitParams();
   int createExcWaveParams();
   int createExcStatusParams();
+  int createExcCommandParams();
+  ecmcAsynDataItem *excCommandParams_[2] = {};
+  int32_t excCommandValues_[2] = {};
   void refreshExcStatus();
   void checkExcProtection();
   ecmcAsynDataItem *excStatusParams_[6] = {};
