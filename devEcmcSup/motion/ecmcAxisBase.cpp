@@ -1930,8 +1930,15 @@ bool ecmcAxisBase::startPositionExcitation(
   if ((currentTrajType_ != ECMC_TRAPETZ && currentTrajType_ != ECMC_S_CURVE) ||
       (currentTrajType_ == ECMC_S_CURVE && !(jerk > 0))) return reject(20);
   const double dec = std::min(traj_->getDec(), traj_->getEmergDec());
+  double waveformVelocity, waveformAcceleration;
+  if (!ecmcPositionExcitation::waveformBounds(
+          1.0 / traj_->getSampleTime(), frequency, amplitude, rampSeconds,
+          waveformVelocity, waveformAcceleration) ||
+      !std::isfinite(maxVelocity) || !std::isfinite(maxAcceleration) ||
+      waveformVelocity > maxVelocity || waveformAcceleration > maxAcceleration)
+    return reject(24);
   const double margin = ecmcPositionExcitation::stoppingMargin(
-      maxVelocity, maxAcceleration, dec, jerk,
+      waveformVelocity, waveformAcceleration, dec, jerk,
       traj_->getSampleTime(), maxFollowingError);
   const double origin = traj_->getCurrentPosSet();
   const double low = std::max(excMinPos_, data_.control_.softLimitBwd);
