@@ -131,6 +131,7 @@ private:
   int isBool_;
   double sampleRateMs_;
   bool axisHasController_;
+  int axisExcIndex_ = -1;
   const double *axisDoubleRead_;
   const int *axisIntRead_;
   const int64_t *axisInt64Read_;
