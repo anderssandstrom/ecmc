@@ -54,6 +54,36 @@ double ecmcTrajectoryS::internalTraj(double *actVelocity,
   const auto &statusWord = data_->status_.statusWord_;
   const auto &interlocks = data_->interlocks_;
 
+  // Excitation aborts must advance Ruckig only once per cycle, directly
+  // from the last analytic reference sample, without moveVel().
+  if (excitationStopping_) {
+    input_->current_position[0] = localCurrentPositionSetpoint_;
+    input_->control_interface = ControlInterface::Velocity;
+    input_->target_velocity[0] = 0;
+    input_->target_acceleration[0] = 0;
+    input_->max_velocity[0] = std::abs(trajMaxVelo_);
+    input_->max_acceleration[0] = std::abs(
+        interlocks.currStopMode == ECMC_STOP_MODE_EMERGENCY ?
+        targetDecelerationEmerg_ : targetDeceleration_);
+    input_->max_jerk[0] = std::abs(targetJerk_);
+    const Result result = otg_->update(*input_, *output_);
+    if (result != Result::Working && result != Result::Finished) {
+      setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_TRAJ_RUCKIG_ERROR);
+      *actVelocity = *actAcceleration = 0;
+      *trajBusy = localBusy_ = false;
+      excitationStopping_ = false;
+      return localCurrentPositionSetpoint_;
+    }
+    *actVelocity = output_->new_velocity[0];
+    *actAcceleration = output_->new_acceleration[0];
+    localCurrentPositionSetpoint_ = output_->new_position[0];
+    targetPosition_ = targetPositionLocal_ = localCurrentPositionSetpoint_;
+    *trajBusy = localBusy_ = result == Result::Working;
+    excitationStopping_ = localBusy_;
+    output_->pass_to_input(*input_);
+    return localCurrentPositionSetpoint_;
+  }
+
   switch (motionMode_) {
   case ECMC_MOVE_MODE_POS:
     posSetTemp = movePos(actVelocity, actAcceleration, &localBusy_);
