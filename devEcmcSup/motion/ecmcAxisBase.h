@@ -401,8 +401,8 @@ protected:
   int createExcWaveParams();
   int createExcStatusParams();
   int createExcCommandParams();
-  ecmcAsynDataItem *excCommandParams_[2] = {};
-  int32_t excCommandValues_[2] = {};
+  ecmcAsynDataItem *excCommandParams_[3] = {};
+  int32_t excCommandValues_[3] = {};
   void refreshExcStatus();
   void checkExcProtection();
   ecmcAsynDataItem *excStatusParams_[6] = {};
@@ -420,7 +420,7 @@ protected:
   bool startPositionExcitation(double frequency, double amplitude,
                                double duration, double maxOffset,
                                double maxVelocity, double maxAcceleration,
-                               double rampSeconds, double maxFollowingError);
+                               double rampSeconds, double maxFollowingError, bool validateOnly = false);
   void abortPositionExcitation();
   bool positionExcitationActive();
   double excitationMaxFollowingError_ = 0;
