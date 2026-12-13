@@ -1897,12 +1897,13 @@ bool ecmcAxisBase::startPositionExcitation(
   };
   if (!excEnabled_ || !(excMinPos_ < excMaxPos_) ||
       !(excMaxVel_ > 0) || !(excMaxAcc_ > 0) || !(excMaxLag_ > 0) ||
-      !std::isfinite(maxOffset) || !std::isfinite(maxFollowingError) ||
+      !std::isfinite(maxOffset) || !std::isfinite(amplitude) ||
+      amplitude <= 0 || amplitude > maxOffset || !std::isfinite(maxFollowingError) ||
       maxFollowingError <= 0) return reject(10);
   if (!std::isfinite(status.currentPositionActual) ||
       !std::isfinite(status.currentPositionSetpoint) ||
-      status.currentPositionSetpoint - maxOffset < excMinPos_ ||
-      status.currentPositionSetpoint + maxOffset > excMaxPos_ ||
+      status.currentPositionSetpoint - amplitude < excMinPos_ ||
+      status.currentPositionSetpoint + amplitude > excMaxPos_ ||
       status.currentPositionActual < excMinPos_ ||
       status.currentPositionActual > excMaxPos_) return reject(11);
   if (maxVelocity > excMaxVel_ || maxAcceleration > excMaxAcc_ ||
@@ -1936,8 +1937,8 @@ bool ecmcAxisBase::startPositionExcitation(
   const double low = std::max(excMinPos_, data_.control_.softLimitBwd);
   const double high = std::min(excMaxPos_, data_.control_.softLimitFwd);
   if (margin < 0 || !std::isfinite(origin) ||
-      origin - maxOffset - margin < low ||
-      origin + maxOffset + margin > high) return reject(21);
+      origin - amplitude - margin < low ||
+      origin + amplitude + margin > high) return reject(21);
 
   if (!traj_->startPositionExcitation(frequency, amplitude, duration,
                                      maxOffset, maxVelocity, maxAcceleration,
