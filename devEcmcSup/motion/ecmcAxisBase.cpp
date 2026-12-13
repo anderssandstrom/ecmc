@@ -1843,7 +1843,7 @@ void ecmcAxisBase::refreshExcStatus() {
   }
   if ((excState_ >= 1 && excState_ <= 3) || excState_ == 5 || oldState != excState_) {
     for (auto *param : excStatusParams_)
-      if (param) param->refreshParamRT(0);
+      if (param) param->refreshParamRT(oldState != excState_ ? 1 : 0);
   }
 }
 
