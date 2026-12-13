@@ -61,6 +61,9 @@ struct AuditDevice {
 #define ecmcRtLoggerPortDriverGetCountEnableCommands(...) false
 class ecmcAxisBase : public ecmcError {
 public:
+  // Excitation is not enabled in these legacy motion fixtures.
+  bool positionExcitationActive() { return false; }
+  void abortPositionExcitation() { assert(false); }
   ecmcAxisData &data_;
   ecmcTrajectoryBase &trajectory;
   ecmcAxisSequencer seq_;
