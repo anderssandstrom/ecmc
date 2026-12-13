@@ -122,8 +122,9 @@ void ecmcTrajectoryBase::setEnable(bool enable) {
   }
 
   if (!enable_) {
-    if (excitation_.active()) {
+    if (positionExcitationActive()) {
       excitation_.abort();
+      excitationStopping_ = false;
       setCurrentPosSet(currentPositionSetpoint_);
     }
     busy_ = false;
@@ -475,6 +476,12 @@ bool ecmcTrajectoryBase::startPositionExcitation(
                              rampSeconds))
     return false;
   excitationOrigin_ = currentPositionSetpoint_;
+  // Prepare a positive velocity limit before entering excitation. The
+  // derived S-curve generator retains this limit when target velocity
+  // is subsequently set to zero for an abort.
+  setTargetVel(maxVelocity);
+  setMotionMode(ECMC_MOVE_MODE_POS);
+  setTargetPos(excitationOrigin_);
   if (!excitation_.start()) return false;
   excitationStopping_ = false;
   index_ = 0;
@@ -565,6 +572,7 @@ double ecmcTrajectoryBase::getNextPosSet() {
 
   // Execute derived class traj generator
   nextSetpoint = internalTraj(&nextVelocity, &nextAcceleration, &busy_);
+  if (!busy_) excitationStopping_ = false;
 
   return updateSetpoint(nextSetpoint, nextVelocity, nextAcceleration, busy_);
 }
