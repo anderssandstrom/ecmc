@@ -25,6 +25,9 @@ struct Device {
 };
 class ecmcAxisBase {
 public:
+  bool excEnabled_=false;
+  int excState_=0;
+  bool positionExcitationActive() { return false; }
   struct {
     struct {
       struct { bool enable=false, enabled=true, attarget=true, busy=false; } statusWord_;
