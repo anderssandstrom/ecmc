@@ -32,8 +32,14 @@ ecmcPLCDataIF::ecmcPLCDataIF(int                 plcIndex,
   asynPortDriver_ = asynPortDriver;
   source_         = ECMC_RECORDER_SOURCE_AXIS;
   dataSourceAxis_ = parseAxisDataSource(axisVarName);
+  // Resolve excitation names only during PLC construction.
+  const char *suffix = strchr(axisVarName, '.');
+  if (axis_ && suffix && strncmp(suffix, ".exc.", 5) == 0) {
+    axisExcIndex_ = axis_->bindExcPlc(suffix + 5, &axisDoubleRead_, &axisIntRead_);
+    if (axisExcIndex_ >= 9) readOnly_ = 1;
+  }
 
-  if (dataSourceAxis_ == ECMC_AXIS_DATA_NONE) {
+  if (dataSourceAxis_ == ECMC_AXIS_DATA_NONE && axisExcIndex_ < 0) {
     setErrorID(__FILE__,
                __FUNCTION__,
                __LINE__,
@@ -377,6 +383,7 @@ int ecmcPLCDataIF::writeDs() {
 }
 
 void ecmcPLCDataIF::bindAxisDoubleRead() {
+  if (axisExcIndex_ >= 0) return; // Already bound at construction.
   axisDoubleRead_ = nullptr;
   axisIntRead_ = nullptr;
   axisInt64Read_ = nullptr;
@@ -486,6 +493,9 @@ int ecmcPLCDataIF::writeAxis() {
   if (mon == NULL) {
     return ERROR_PLC_MON_NULL;
   }
+  if (axisExcIndex_ >= 0)
+    return axis->writeExcPlc(axisExcIndex_, data_);
+
   // Resolve the sequencer only for commands that use it.
 
   // Only write commands if changed
