@@ -1558,10 +1558,10 @@ asynStatus writeAxisExcCommand(void *data, size_t bytes, asynParamType type,
 }
 
 int ecmcAxisBase::createExcCommandParams() {
-  const char *names[] = {"ax%d.exc.execute", "ax%d.exc.stop"};
+  const char *names[] = {"ax%d.exc.execute", "ax%d.exc.stop", "ax%d.exc.validate"};
   using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
-  const Callback callbacks[] = {writeAxisExcCommand<0>, writeAxisExcCommand<1>};
-  for (unsigned i = 0; i < 2; ++i) {
+  const Callback callbacks[] = {writeAxisExcCommand<0>, writeAxisExcCommand<1>, writeAxisExcCommand<2>};
+  for (unsigned i = 0; i < 3; ++i) {
     if (excCommandParams_[i]) continue;
     int error = createAsynParam(names[i], asynParamInt32, ECMC_EC_S32,
         reinterpret_cast<uint8_t *>(&excCommandValues_[i]), sizeof(int32_t),
@@ -1575,7 +1575,7 @@ int ecmcAxisBase::createExcCommandParams() {
 
 asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
                                         size_t bytes, asynParamType type) {
-  if (!data || index >= 2 || bytes != sizeof(int32_t) ||
+  if (!data || index >= 3 || bytes != sizeof(int32_t) ||
       type != asynParamInt32 || !excEnabled_ || !getRealTimeStarted())
     return asynError;
   int32_t value = 0;
@@ -1583,7 +1583,13 @@ asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
   if (value != 0 && value != 1) return asynError;
   bool accepted = true;
   if (value == 1) {
-    if (index == 1) {
+    if (index == 2) {
+      if (excState_ == 7 || positionExcitationActive()) return asynError;
+      excAbortReason_ = 0;
+      startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
+          excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_, true);
+      excStatusParams_[5]->refreshParamRT(1);
+    } else if (index == 1) {
       // STOP is permitted even when normal motion commands are blocked.
       if (excState_ == 7) setExecute(false, true);
       else if (positionExcitationActive()) abortPositionExcitation();
@@ -1597,7 +1603,9 @@ asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
                  data_.control_.drvMode == ECMC_DRV_MODE_CSV &&
                  excMinPos_ < excMaxPos_ && excMaxVel_ > 0 &&
                  excMaxAcc_ > 0 && excMaxLag_ > 0 && excAmp_ > 0 &&
-                 excFreq_ > 0 && excDuration_ > 0) {
+                 excFreq_ > 0 && excDuration_ > 0 &&
+                 startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
+                     excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_, true)) {
         excState_ = 7; // Waiting for normal auto-enable state machine.
         excAbortReason_ = 0;
         excProgress_ = 0;
@@ -1880,7 +1888,7 @@ bool ecmcAxisBase::positionExcitationActive() {
 bool ecmcAxisBase::startPositionExcitation(
     double frequency, double amplitude, double duration, double maxOffset,
     double maxVelocity, double maxAcceleration, double rampSeconds,
-    double maxFollowingError) {
+    double maxFollowingError, bool validateOnly) {
   const auto &status = data_.status_;
   const auto reject = [this](int reason) {
     excAbortReason_ = reason;
@@ -1899,18 +1907,19 @@ bool ecmcAxisBase::startPositionExcitation(
       status.currentPositionActual > excMaxPos_) return reject(11);
   if (maxVelocity > excMaxVel_ || maxAcceleration > excMaxAcc_ ||
       maxFollowingError > excMaxLag_) return reject(12);
-  if (!traj_ || !getDrv() || !getCntrl() || !getEnabled()) return reject(13);
+  const bool preparing = validateOnly && !getEnabled() && enableAutoEnable_;
+  if (!traj_ || !getDrv() || !getCntrl() || (!getEnabled() && !preparing)) return reject(13);
   if (!getRealTimeStarted() || getStartupCommandsHeld() ||
       getBlocked() || getBusy() || getTrajBusy() ||
       autoEnableRequest_ || motionStartPending_ || motionStartPermissive_) return reject(14);
-  if (!encoderPowerFeedbackReady()) return reject(15);
+  if (!preparing && !encoderPowerFeedbackReady()) return reject(15);
   if (data_.control_.drvMode != ECMC_DRV_MODE_CSV) return reject(16);
-  if (!status.statusWord_.attarget) return reject(17);
+  if (!preparing && !status.statusWord_.attarget) return reject(17);
   if (std::abs(status.currentPositionActual-status.currentPositionSetpoint) >
       maxFollowingError) return reject(18);
-  if (data_.interlocks_.driveSummaryInterlock ||
+  if (!preparing && (data_.interlocks_.driveSummaryInterlock ||
       data_.interlocks_.trajSummaryInterlockFWD ||
-      data_.interlocks_.trajSummaryInterlockBWD) return reject(19);
+      data_.interlocks_.trajSummaryInterlockBWD)) return reject(19);
   if (!status.statusWord_.homed) return reject(22);
   if (!data_.control_.controlWord_.enableSoftLimitFwd ||
       !data_.control_.controlWord_.enableSoftLimitBwd) return reject(23);
@@ -1932,7 +1941,8 @@ bool ecmcAxisBase::startPositionExcitation(
 
   if (!traj_->startPositionExcitation(frequency, amplitude, duration,
                                      maxOffset, maxVelocity, maxAcceleration,
-                                     rampSeconds)) return reject(24);
+                                     rampSeconds, validateOnly, preparing)) return reject(24);
+  if (validateOnly) return true;
   // Use an ordinary position command classification for status/monitoring.
   // Do not call the sequencer execute dispatcher: the excitation owns traj_.
   seq_.setCommand(ECMC_CMD_MOVEABS);
