@@ -122,7 +122,10 @@ void ecmcTrajectoryBase::setEnable(bool enable) {
   }
 
   if (!enable_) {
-    excitation_.abort();
+    if (excitation_.active()) {
+      excitation_.abort();
+      setCurrentPosSet(currentPositionSetpoint_);
+    }
     busy_ = false;
     execute_ = false;
   }
@@ -440,6 +443,7 @@ int ecmcTrajectoryBase::initStopRamp(double currentPos,
   busy_                    = true;
   currentPositionSetpoint_ = currentPos;
   currentVelocitySetpoint_ = currentVel;
+  currentAccelerationSetpoint_ = currentAcc;
   return 0;
 }
 
