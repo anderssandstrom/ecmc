@@ -531,7 +531,28 @@ void ecmcAxisReal::execute(bool masterOK) {
   drv_->readEntries(masterOK);
 
   // Update setpoints and actual 
+  // Check the fresh encoder sample and newly generated reference before
+  // sending controller output. Retain protection on the final stop sample.
+  const bool wasExciting = excEnabled_ && positionExcitationActive();
   seq_.execute();
+  bool excitationOutputAllowed = true;
+  if (wasExciting) {
+    const double actual = data_.status_.currentPositionActual;
+    const double reference = data_.status_.currentPositionSetpoint;
+    const double low = std::max(excMinPos_, data_.control_.softLimitBwd);
+    const double high = std::min(excMaxPos_, data_.control_.softLimitFwd);
+    const bool feedbackValid = encoderPowerFeedbackReady() &&
+        std::isfinite(actual) && std::isfinite(reference);
+    if (!feedbackValid || actual < low || actual > high ||
+        reference < low || reference > high) {
+      excAbortReason_ = feedbackValid ? 2 : 3;
+      abortPositionExcitation();
+      setEnable(false);
+      cntrl_->reset();
+      drv_->setVelSet(0);
+      excitationOutputAllowed = false;
+    }
+  }
  
   if (data_.interlocks_.driveSummaryInterlock && !traj_->getBusy()) {
     cntrl_->reset();
@@ -560,7 +581,7 @@ void ecmcAxisReal::execute(bool masterOK) {
       data_.status_.currentPositionActual,
       data_.control_.moduloRange);
 
-  if (axisEnabled && masterOK) {
+  if (axisEnabled && masterOK && excitationOutputAllowed) {
     double cntrOutput = 0;
     mon_->setEnable(true);
 
