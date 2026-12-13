@@ -1612,7 +1612,7 @@ asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
                                   excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_);
       }
       if (!accepted && excState_ != 7 && !positionExcitationActive()) {
-        excAbortReason_ = 6;
+        if (excAbortReason_ < 10) excAbortReason_ = 6;
         excStatusParams_[5]->refreshParamRT(1);
       }
     }
@@ -1882,35 +1882,43 @@ bool ecmcAxisBase::startPositionExcitation(
     double maxVelocity, double maxAcceleration, double rampSeconds,
     double maxFollowingError) {
   const auto &status = data_.status_;
+  const auto reject = [this](int reason) {
+    excAbortReason_ = reason;
+    if (excStatusParams_[5]) excStatusParams_[5]->refreshParamRT(1);
+    return false;
+  };
   if (!excEnabled_ || !(excMinPos_ < excMaxPos_) ||
       !(excMaxVel_ > 0) || !(excMaxAcc_ > 0) || !(excMaxLag_ > 0) ||
-      !std::isfinite(maxOffset) ||
+      !std::isfinite(maxOffset) || !std::isfinite(maxFollowingError) ||
+      maxFollowingError <= 0) return reject(10);
+  if (!std::isfinite(status.currentPositionActual) ||
+      !std::isfinite(status.currentPositionSetpoint) ||
       status.currentPositionSetpoint - maxOffset < excMinPos_ ||
       status.currentPositionSetpoint + maxOffset > excMaxPos_ ||
-      status.currentPositionActual < excMinPos_ || status.currentPositionActual > excMaxPos_ ||
-      maxVelocity > excMaxVel_ ||
-      maxAcceleration > excMaxAcc_ || maxFollowingError > excMaxLag_ ||
-      !traj_ || !getDrv() || !getCntrl() || !getEnabled() ||
-      !getRealTimeStarted() || getStartupCommandsHeld() ||
+      status.currentPositionActual < excMinPos_ ||
+      status.currentPositionActual > excMaxPos_) return reject(11);
+  if (maxVelocity > excMaxVel_ || maxAcceleration > excMaxAcc_ ||
+      maxFollowingError > excMaxLag_) return reject(12);
+  if (!traj_ || !getDrv() || !getCntrl() || !getEnabled()) return reject(13);
+  if (!getRealTimeStarted() || getStartupCommandsHeld() ||
       getBlocked() || getBusy() || getTrajBusy() ||
-      autoEnableRequest_ || motionStartPending_ || motionStartPermissive_ ||
-      !encoderPowerFeedbackReady() ||
-      data_.control_.drvMode != ECMC_DRV_MODE_CSV ||
-      !status.statusWord_.attarget ||
-      !std::isfinite(maxFollowingError) || maxFollowingError <= 0 ||
-      !std::isfinite(status.currentPositionActual) ||
-      !std::isfinite(status.currentPositionSetpoint) ||
-      std::abs(status.currentPositionActual-status.currentPositionSetpoint) >
-          maxFollowingError ||
-      data_.interlocks_.driveSummaryInterlock ||
+      autoEnableRequest_ || motionStartPending_ || motionStartPermissive_) return reject(14);
+  if (!encoderPowerFeedbackReady()) return reject(15);
+  if (data_.control_.drvMode != ECMC_DRV_MODE_CSV) return reject(16);
+  if (!status.statusWord_.attarget) return reject(17);
+  if (std::abs(status.currentPositionActual-status.currentPositionSetpoint) >
+      maxFollowingError) return reject(18);
+  if (data_.interlocks_.driveSummaryInterlock ||
       data_.interlocks_.trajSummaryInterlockFWD ||
-      data_.interlocks_.trajSummaryInterlockBWD)
-    return false;
+      data_.interlocks_.trajSummaryInterlockBWD) return reject(19);
+  if (!status.statusWord_.homed) return reject(22);
+  if (!data_.control_.controlWord_.enableSoftLimitFwd ||
+      !data_.control_.controlWord_.enableSoftLimitBwd) return reject(23);
 
   // Reserve room for a controlled stop anywhere in the waveform.
   const double jerk = currentTrajType_ == ECMC_S_CURVE ? traj_->getJerk() : 0;
   if ((currentTrajType_ != ECMC_TRAPETZ && currentTrajType_ != ECMC_S_CURVE) ||
-      (currentTrajType_ == ECMC_S_CURVE && !(jerk > 0))) return false;
+      (currentTrajType_ == ECMC_S_CURVE && !(jerk > 0))) return reject(20);
   const double dec = std::min(traj_->getDec(), traj_->getEmergDec());
   const double margin = ecmcPositionExcitation::stoppingMargin(
       maxVelocity, maxAcceleration, dec, jerk,
@@ -1920,11 +1928,11 @@ bool ecmcAxisBase::startPositionExcitation(
   const double high = std::min(excMaxPos_, data_.control_.softLimitFwd);
   if (margin < 0 || !std::isfinite(origin) ||
       origin - maxOffset - margin < low ||
-      origin + maxOffset + margin > high) return false;
+      origin + maxOffset + margin > high) return reject(21);
 
   if (!traj_->startPositionExcitation(frequency, amplitude, duration,
                                      maxOffset, maxVelocity, maxAcceleration,
-                                     rampSeconds)) return false;
+                                     rampSeconds)) return reject(24);
   // Use an ordinary position command classification for status/monitoring.
   // Do not call the sequencer execute dispatcher: the excitation owns traj_.
   seq_.setCommand(ECMC_CMD_MOVEABS);
@@ -5274,7 +5282,7 @@ void ecmcAxisBase::autoEnableSM() {
       if (!startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
                                    excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_)) {
         excState_ = 6;
-        excAbortReason_ = 6;
+        if (excAbortReason_ < 10) excAbortReason_ = 6;
         excStatusParams_[0]->refreshParamRT(1);
         excStatusParams_[5]->refreshParamRT(1);
       }
