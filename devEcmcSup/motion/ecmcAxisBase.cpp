@@ -482,16 +482,7 @@ void ecmcAxisBase::preExecute(bool masterOK) {
   //  printf("ecmcAxisBase::preExecute(): globalBusy changed state = %d\n",data_.status_.statusWord_.globalBusy);
   //}
   
-  if (positionExcitationActive() &&
-      (status.currentPositionActual < excMinPos_ || status.currentPositionActual > excMaxPos_ ||
-       status.currentPositionSetpoint < excMinPos_ || status.currentPositionSetpoint > excMaxPos_)) {
-    abortPositionExcitation();
-    setEnable(false);
-  }
-  if (positionExcitationActive() &&
-      (!encoderPowerFeedbackReady() || !std::isfinite(status.currentPositionActual) ||
-       std::abs(status.currentPositionActual-status.currentPositionSetpoint) >
-           excitationMaxFollowingError_)) abortPositionExcitation();
+  if (positionExcitationActive()) checkExcProtection();
 
   interlocks.etherCatMasterInterlock = !masterOK;
 
@@ -1634,6 +1625,12 @@ int ecmcAxisBase::createExcStatusParams() {
     if (error) return error;
     excStatusParams_[0]->setAllowWriteToEcmc(false);
   }
+  if (!excStatusParams_[5]) {
+    int error = createAsynParam("ax%d.exc.abortreason", asynParamInt32,
+        ECMC_EC_S32, reinterpret_cast<uint8_t *>(&excAbortReason_),
+        sizeof(excAbortReason_), &excStatusParams_[5]);
+    if (error) return error;
+  }
   const char *names[] = {"ax%d.exc.progress", "ax%d.exc.pos",
                          "ax%d.exc.vel", "ax%d.exc.acc"};
   double *values[] = {&excProgress_, &excPos_, &excVel_, &excAcc_};
@@ -1646,6 +1643,46 @@ int ecmcAxisBase::createExcStatusParams() {
     excStatusParams_[i+1]->setAllowWriteToEcmc(false);
   }
   return 0;
+}
+
+void ecmcAxisBase::checkExcProtection() {
+  if (!positionExcitationActive()) return;
+  const auto &status = data_.status_;
+  const double p = traj_->getCurrentPosSet();
+  const double actual = status.currentPositionActual;
+  const double low = std::max(excMinPos_, data_.control_.softLimitBwd);
+  const double high = std::min(excMaxPos_, data_.control_.softLimitFwd);
+  if (!encoderPowerFeedbackReady() || !std::isfinite(actual) ||
+      !std::isfinite(p)) {
+    excAbortReason_ = 3;
+    abortPositionExcitation();
+    setEnable(false);
+    return;
+  }
+  if (actual < low || actual > high || p < low || p > high) {
+    excAbortReason_ = 2;
+    abortPositionExcitation();
+    setEnable(false);
+    return;
+  }
+  if (!traj_->excitation_.active()) return; // hard limits still checked on stop
+  if (std::abs(actual-p) > excitationMaxFollowingError_) {
+    excAbortReason_ = 4;
+    abortPositionExcitation();
+    return;
+  }
+  const double v = traj_->getNextVel();
+  const double a = traj_->getCurrentAcc();
+  const double jerk = currentTrajType_ == ECMC_S_CURVE ? traj_->getJerk() : 0;
+  const double dec = std::min(traj_->getDec(), traj_->getEmergDec());
+  const double margin = ecmcPositionExcitation::stoppingMargin(
+      std::abs(v), std::abs(a), dec, jerk, traj_->getSampleTime(),
+      excitationMaxFollowingError_);
+  if (margin < 0 || (currentTrajType_ == ECMC_S_CURVE && !(jerk > 0)) ||
+      p - margin < low || p + margin > high) {
+    excAbortReason_ = 5;
+    abortPositionExcitation();
+  }
 }
 
 void ecmcAxisBase::refreshExcStatus() {
@@ -1661,11 +1698,12 @@ void ecmcAxisBase::refreshExcStatus() {
     excProgress_ = traj_->excitation_.progress();
     excState_ = traj_->excitation_.completed() ? 4 :
         (traj_->getBusy() ? 5 : 6);
+    if (excState_ != 4 && !excAbortReason_) excAbortReason_ = 6;
     excPos_ = excVel_ = excAcc_ = 0;
   } else if (oldState == 5 && !traj_->getBusy()) {
     excState_ = 6;
   }
-  if ((excState_ >= 1 && excState_ <= 3) || oldState != excState_) {
+  if ((excState_ >= 1 && excState_ <= 3) || excState_ == 5 || oldState != excState_) {
     for (auto *param : excStatusParams_)
       if (param) param->refreshParamRT(0);
   }
@@ -1763,6 +1801,7 @@ bool ecmcAxisBase::startPositionExcitation(
                                      rampSeconds)) return false;
   excitationMaxFollowingError_ = maxFollowingError;
   excState_ = 1;
+  excAbortReason_ = 0;
   excProgress_ = 0;
   excPos_ = excVel_ = excAcc_ = 0;
   data_.status_.statusWord_.localBusy = true;
@@ -1770,7 +1809,10 @@ bool ecmcAxisBase::startPositionExcitation(
 }
 
 void ecmcAxisBase::abortPositionExcitation() {
-  if (positionExcitationActive()) traj_->stopPositionExcitation();
+  if (positionExcitationActive()) {
+    if (!excAbortReason_) excAbortReason_ = 1;
+    traj_->stopPositionExcitation();
+  }
 }
 
 int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {
