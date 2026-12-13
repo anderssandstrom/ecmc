@@ -1,0 +1,62 @@
+"""Compile and exercise the independent RT excitation generator."""
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+class PositionExcitationTests(unittest.TestCase):
+    def test_generator(self):
+        compiler = shutil.which("c++")
+        if not compiler:
+            self.skipTest("C++ compiler unavailable")
+        include = pathlib.Path(__file__).resolve().parents[1] / "devEcmcSup/motion"
+        source = r'''
+#include "ecmcPositionExcitation.h"
+#include <cassert>
+#include <cmath>
+#include <limits>
+int main() {
+    ecmcPositionExcitation g;
+    assert(!g.start());
+    assert(!g.configure(1000, 101, .01, 1, 1, 100, 10000));
+    assert(!g.configure(1000, 10, .01, 1, .019, 100, 10000));
+    assert(!g.configure(1000, 10, .01, 1, 1, .01, 10000));
+    assert(!g.configure(1000, 10, .01, 1, 1, 100, 1));
+    assert(!g.configure(1000, 10, .01, 1, 1, 100, 10000, .5));
+    assert(!g.configure(1000, 10, std::numeric_limits<double>::quiet_NaN(),
+                        1, 1, 100, 10000));
+    assert(g.configure(1000, 10, .01, 1, .021, 1.1, 80));
+    assert(g.start());
+    assert(!g.start());
+    assert(!g.configure(1000, 10, .01, 1, 1, 100, 10000));
+    auto first = g.nextSample();
+    assert(first.position == 0 && first.velocity == 0 && first.acceleration == 0);
+    for (int i=1; i<=1000; ++i) {
+        auto s = g.nextSample();
+        assert(s.position >= -1e-12 && s.position <= .021);
+        assert(std::abs(s.velocity) <= 1.1);
+        assert(std::abs(s.acceleration) <= 80);
+        if (i==250) assert(std::abs(s.position-.02)<1e-12);
+        if (i==1000) assert(s.position==0 && s.velocity==0 && s.acceleration==0);
+    }
+    assert(!g.active());
+    assert(g.start());
+    g.abort();
+    assert(!g.active());
+    assert(g.nextSample().position==0);
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp) / "test.cpp"
+            exe = pathlib.Path(tmp) / "test"
+            src.write_text(source)
+            subprocess.run([compiler, "-std=c++11", "-Wall", "-Wextra",
+                            "-Werror", "-I", str(include), str(src),
+                            "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()
