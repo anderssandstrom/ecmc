@@ -57,6 +57,7 @@ class ecmcPositionExcitation {
   bool start() {
     if (active_ || !count_) return false;
     index_ = 0;
+    completed_ = false;
     active_ = true;
     return true;
   }
@@ -65,6 +66,14 @@ class ecmcPositionExcitation {
   // the appropriate controlled stop, not simply remove a live offset.
   void abort() { active_ = false; }
   bool active() const { return active_; }
+  double progress() const { return count_ ? 100.0 * index_ / count_ : 0; }
+  bool completed() const { return completed_; }
+  int phase() const {
+    if (!active_) return 0;
+    if (index_ <= rampCount_) return 1;
+    if (index_ <= count_ - rampCount_) return 2;
+    return 3;
+  }
 
   struct Sample { double position, velocity, acceleration; };
 
@@ -72,6 +81,7 @@ class ecmcPositionExcitation {
     if (!active_) return {0, 0, 0};
     if (index_ >= count_) {
       active_ = false;
+      completed_ = true;
       return {0, 0, 0};
     }
     const std::size_t i = index_++;
@@ -94,6 +104,7 @@ class ecmcPositionExcitation {
 
  private:
   bool active_;
+  bool completed_ = false;
   std::size_t count_, index_;
   double amplitude_, phaseStep_, omega_, sampleRate_;
   std::size_t rampCount_;
