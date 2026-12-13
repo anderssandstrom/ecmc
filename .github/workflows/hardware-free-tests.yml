@@ -55,3 +55,6 @@ jobs:
           "$CXX" --version
       - name: Run hardware-free tests
         run: python3 tests/run_tests.py --verbose --strict
+
+      - name: Run standalone position excitation tests
+        run: python3 tests/test_position_excitation.py
