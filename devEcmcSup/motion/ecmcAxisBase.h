@@ -395,6 +395,11 @@ public:
 protected:
   int createExcLimitParams();
   int createExcWaveParams();
+  int createExcStatusParams();
+  void refreshExcStatus();
+  ecmcAsynDataItem *excStatusParams_[5] = {};
+  int excState_ = 0;
+  double excProgress_ = 0, excPos_ = 0, excVel_ = 0, excAcc_ = 0;
   ecmcAsynDataItem *excWaveParams_[4] = {};
   double excAmp_ = 0, excFreq_ = 1, excDuration_ = 10, excRampTime_ = 0;
   ecmcAsynDataItem *excLimitParams_[5] = {};
