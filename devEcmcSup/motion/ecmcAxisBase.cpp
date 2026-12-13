@@ -1574,7 +1574,7 @@ bool ecmcAxisBase::startPositionExcitation(
     double maxFollowingError) {
   const auto &status = data_.status_;
   if (!excEnabled_ || !std::isfinite(maxOffset) ||
-      status.currentPositionSetpoint < excMinPos_ ||
+      status.currentPositionSetpoint - maxOffset < excMinPos_ ||
       status.currentPositionSetpoint + maxOffset > excMaxPos_ ||
       status.currentPositionActual < excMinPos_ || status.currentPositionActual > excMaxPos_ ||
       maxVelocity > excMaxVel_ ||
