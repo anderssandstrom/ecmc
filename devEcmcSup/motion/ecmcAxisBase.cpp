@@ -1548,6 +1548,56 @@ asynStatus writeAxisExcWave(void *data, size_t bytes, asynParamType type,
 }
 }
 
+namespace {
+template<unsigned Index>
+asynStatus writeAxisExcCommand(void *data, size_t bytes, asynParamType type,
+                               void *userObj) {
+  return userObj ? static_cast<ecmcAxisBase *>(userObj)->writeExcCommand(
+      Index, data, bytes, type) : asynError;
+}
+}
+
+int ecmcAxisBase::createExcCommandParams() {
+  const char *names[] = {"ax%d.exc.execute", "ax%d.exc.stop"};
+  using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
+  const Callback callbacks[] = {writeAxisExcCommand<0>, writeAxisExcCommand<1>};
+  for (unsigned i = 0; i < 2; ++i) {
+    if (excCommandParams_[i]) continue;
+    int error = createAsynParam(names[i], asynParamInt32, ECMC_EC_S32,
+        reinterpret_cast<uint8_t *>(&excCommandValues_[i]), sizeof(int32_t),
+        &excCommandParams_[i]);
+    if (error) return error;
+    excCommandParams_[i]->setExeCmdFunctPtr(callbacks[i], this);
+    excCommandParams_[i]->setAllowWriteToEcmc(true);
+  }
+  return 0;
+}
+
+asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
+                                        size_t bytes, asynParamType type) {
+  if (!data || index >= 2 || bytes != sizeof(int32_t) ||
+      type != asynParamInt32 || !excEnabled_ || !getRealTimeStarted())
+    return asynError;
+  int32_t value = 0;
+  memcpy(&value, data, sizeof(value));
+  if (value != 0 && value != 1) return asynError;
+  bool accepted = true;
+  if (value == 1) {
+    if (index == 1) {
+      // STOP is permitted even when normal motion commands are blocked.
+      if (positionExcitationActive()) abortPositionExcitation();
+    } else {
+      accepted = !positionExcitationActive() && !getBlocked() &&
+          startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
+                                  excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_);
+    }
+  }
+  // Each write of one is a new request; never latch or replay a command.
+  excCommandValues_[index] = 0;
+  if (excCommandParams_[index]) excCommandParams_[index]->refreshParamRT(1);
+  return accepted ? asynSuccess : asynError;
+}
+
 int ecmcAxisBase::createExcWaveParams() {
   const char *names[] = {"ax%d.exc.amp", "ax%d.exc.freq",
                          "ax%d.exc.duration", "ax%d.exc.ramptime"};
