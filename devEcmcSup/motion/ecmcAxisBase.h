@@ -391,6 +391,9 @@ public:
   asynStatus writeExcCommand(unsigned index, void *data, size_t bytes, asynParamType type);
   asynStatus writeExcWave(unsigned index, void *data, size_t bytes, asynParamType type);
   asynStatus writeExcLimit(unsigned index, void *data, size_t bytes, asynParamType type);
+  // Bind commissioning variables once, during PLC configuration.
+  int bindExcPlc(const char *name, const double **real, const int **integer);
+  int writeExcPlc(int index, double value);
   int setExcLimits(double minPos, double maxPos, double maxVel, double maxAcc, double maxLag);
 
 protected:
