@@ -386,7 +386,13 @@ public:
   bool       getHwReady();
   const char *getHwNotReadyReason();
 
+  // Startup-only opt-in and bounds for commissioning.
+  int setExcEnable(int enable);
+  int setExcLimits(double maxPos, double maxVel, double maxAcc, double maxLag);
+
 protected:
+  bool excEnabled_ = false;
+  double excMaxPos_ = 0, excMaxVel_ = 0, excMaxAcc_ = 0, excMaxLag_ = 0;
   // Experimental commissioning entry point, not exposed through IOC commands.
   bool startPositionExcitation(double frequency, double amplitude,
                                double duration, double maxOffset,
