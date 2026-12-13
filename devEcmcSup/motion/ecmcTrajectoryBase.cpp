@@ -476,6 +476,7 @@ bool ecmcTrajectoryBase::startPositionExcitation(
     return false;
   excitationOrigin_ = currentPositionSetpoint_;
   if (!excitation_.start()) return false;
+  excitationStopping_ = false;
   index_ = 0;
   execute_ = true;
   busy_ = true;
@@ -487,6 +488,7 @@ bool ecmcTrajectoryBase::startPositionExcitation(
 void ecmcTrajectoryBase::stopPositionExcitation() {
   if (!excitation_.active()) return;
   excitation_.abort();
+  excitationStopping_ = true;
   execute_ = false;
   setMotionMode(ECMC_MOVE_MODE_VEL);
   setTargetVel(0);
