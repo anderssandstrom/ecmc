@@ -1778,6 +1778,18 @@ int ecmcAxisBase::createExcStatusParams() {
     if (error) return error;
     excStatusParams_[i+1]->setAllowWriteToEcmc(false);
   }
+  const char *clearanceNames[] = {"ax%d.exc.boundvel", "ax%d.exc.boundacc",
+      "ax%d.exc.stopdec", "ax%d.exc.stopjerk", "ax%d.exc.stopmargin",
+      "ax%d.exc.effectivelo", "ax%d.exc.effectivehi", "ax%d.exc.origin"};
+  for (unsigned i=0; i<8; ++i) {
+    if (excClearanceParams_[i]) continue;
+    excClearance_[i] = std::nan("");
+    int error = createAsynParam(clearanceNames[i], asynParamFloat64, ECMC_EC_F64,
+        reinterpret_cast<uint8_t *>(&excClearance_[i]), sizeof(double),
+        &excClearanceParams_[i]);
+    if (error) return error;
+    excClearanceParams_[i]->setAllowWriteToEcmc(false);
+  }
   return 0;
 }
 
@@ -1846,6 +1858,9 @@ void ecmcAxisBase::refreshExcStatus() {
   // communication is unavailable; stopping publication would latch stale PVs.
   for (auto *param : excStatusParams_)
     if (param) param->refreshParamRT(oldState != excState_ ? 1 : 0);
+  // Sample cached diagnostics only; no clearance calculation here.
+  for (auto *param : excClearanceParams_)
+    if (param) param->refreshParamRT(0);
 }
 
 int ecmcAxisBase::setExcEnable(int enable) {
@@ -1896,6 +1911,7 @@ bool ecmcAxisBase::startPositionExcitation(
     double maxVelocity, double maxAcceleration, double rampSeconds,
     double maxFollowingError, bool validateOnly) {
   const auto &status = data_.status_;
+  for (auto &value : excClearance_) value = std::nan("");
   const auto reject = [this](int reason) {
     excAbortReason_ = reason;
     if (excStatusParams_[5]) excStatusParams_[5]->refreshParamRT(1);
@@ -1949,6 +1965,14 @@ bool ecmcAxisBase::startPositionExcitation(
   const double origin = traj_->getCurrentPosSet();
   const double low = std::max(excMinPos_, data_.control_.softLimitBwd);
   const double high = std::min(excMaxPos_, data_.control_.softLimitFwd);
+  excClearance_[0] = waveformVelocity;
+  excClearance_[1] = waveformAcceleration;
+  excClearance_[2] = dec;
+  excClearance_[3] = jerk;
+  excClearance_[4] = margin;
+  excClearance_[5] = low;
+  excClearance_[6] = high;
+  excClearance_[7] = origin;
   if (margin < 0 || !std::isfinite(origin) ||
       origin - amplitude - margin < low ||
       origin + amplitude + margin > high) return reject(21);
