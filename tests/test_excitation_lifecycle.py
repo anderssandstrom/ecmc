@@ -10,6 +10,7 @@ sup = repo / 'devEcmcSup'
 program = r'''
 #include "ecmcTrajectoryTrapetz.h"
 #include <cassert>
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 class TestTrajectory : public ecmcTrajectoryTrapetz {
@@ -62,6 +63,22 @@ int main() {
     assert(!t.getBusy());
     assert(!t.positionExcitationActive());
     if (abortCycle < 0) assert(std::abs(t.ecmcTrajectoryBase::getCurrentPosSet()-.5)<1e-12);
+    // Reuse the same trajectory after normal completion or a controlled stop.
+    for (int repeat=0; repeat<5; ++repeat) {
+      const double origin=t.ecmcTrajectoryBase::getCurrentPosSet();
+      assert(t.startPositionExcitation(1, .003, 10, .003, .2, .5, 0));
+      double peak=0;
+      for (int i=0; i<10001; ++i) {
+        const double p=t.getNextPosSet();
+        assert(std::isfinite(p));
+        peak=std::max(peak,std::abs(p-origin));
+        assert(std::abs(p-origin)<=.00300000001);
+      }
+      assert(peak>.0029);
+      assert(!t.getBusy());
+      assert(!t.positionExcitationActive());
+      assert(std::abs(t.ecmcTrajectoryBase::getCurrentPosSet()-origin)<1e-12);
+    }
     assert(t.startPositionExcitation(10, .01, 1, .01, 1.1, 80, .1));
     t.getNextPosSet();
     t.setEnable(false);
