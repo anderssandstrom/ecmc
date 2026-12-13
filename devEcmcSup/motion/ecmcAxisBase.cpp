@@ -1547,6 +1547,52 @@ asynStatus writeAxisExcLimit(void *data, size_t bytes, asynParamType type,
 }
 }
 
+namespace {
+template<unsigned Index>
+asynStatus writeAxisExcWave(void *data, size_t bytes, asynParamType type,
+                           void *userObj) {
+  return userObj ? static_cast<ecmcAxisBase *>(userObj)->writeExcWave(
+      Index, data, bytes, type) : asynError;
+}
+}
+
+int ecmcAxisBase::createExcWaveParams() {
+  const char *names[] = {"ax%d.exc.amp", "ax%d.exc.freq",
+                         "ax%d.exc.duration", "ax%d.exc.ramptime"};
+  double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_};
+  using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
+  const Callback callbacks[] = {writeAxisExcWave<0>, writeAxisExcWave<1>,
+                                 writeAxisExcWave<2>, writeAxisExcWave<3>};
+  for (unsigned i = 0; i < 4; ++i) {
+    if (excWaveParams_[i]) continue;
+    int error = createAsynParam(names[i], asynParamFloat64, ECMC_EC_F64,
+        reinterpret_cast<uint8_t *>(values[i]), sizeof(double),
+        &excWaveParams_[i]);
+    if (error) return error;
+    excWaveParams_[i]->setExeCmdFunctPtr(callbacks[i], this);
+    excWaveParams_[i]->setAllowWriteToEcmc(true);
+  }
+  return 0;
+}
+
+asynStatus ecmcAxisBase::writeExcWave(unsigned index, void *data,
+                                     size_t bytes, asynParamType type) {
+  if (!data || index >= 4 || bytes != sizeof(double) ||
+      type != asynParamFloat64 || !excEnabled_ || getBlocked() ||
+      getBusy() || getTrajBusy() || positionExcitationActive())
+    return asynError;
+  double value = 0;
+  memcpy(&value, data, sizeof(value));
+  if (!std::isfinite(value) || value < 0 ||
+      ((index == 1 || index == 2) && value == 0))
+    return asynError;
+  double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_};
+  *values[index] = value;
+  if (getRealTimeStarted()) excWaveParams_[index]->refreshParamRT(1);
+  else excWaveParams_[index]->refreshParam(1);
+  return asynSuccess;
+}
+
 int ecmcAxisBase::createExcLimitParams() {
   const char *names[] = {"ax%d.exc.minpos", "ax%d.exc.maxpos",
                          "ax%d.exc.maxvel", "ax%d.exc.maxacc",
@@ -1586,7 +1632,9 @@ int ecmcAxisBase::setExcEnable(int enable) {
                  excMaxAcc_ <= 0 || excMaxLag_ <= 0))
     return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
   if (enable) {
-    const int error = createExcLimitParams();
+    int error = createExcLimitParams();
+    if (error) return error;
+    error = createExcWaveParams();
     if (error) return error;
   }
   excEnabled_ = enable != 0;
