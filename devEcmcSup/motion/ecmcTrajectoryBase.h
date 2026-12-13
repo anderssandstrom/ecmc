@@ -57,6 +57,7 @@ class ecmcMotionStateYamlWriter;
 class ecmcTrajectoryBase : public ecmcError {
   friend class ecmcMotionStateYamlWriter;
   friend class ecmcAxisBase;
+  friend class ecmcAxisSequencer;
 public:
   explicit ecmcTrajectoryBase(ecmcAxisData &axisData,
                               double        sampleTime);
