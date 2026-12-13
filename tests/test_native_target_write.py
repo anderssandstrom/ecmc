@@ -59,6 +59,9 @@ enum { asynSuccess=0, asynError=1 };
 struct Param { int refreshes=0; void refreshParamRT(int) { ++refreshes; } };
 class ecmcAxisBase {
  public:
+  // Excitation is not enabled in these legacy motion fixtures.
+  bool positionExcitationActive() { return false; }
+  void abortPositionExcitation() { assert(false); }
   struct Control {
     double positionTarget=0, velocityTarget=.4, accelerationTarget=2, decelerationTarget=3;
     motionCommandTypes command=ECMC_CMD_MOVEABS;
