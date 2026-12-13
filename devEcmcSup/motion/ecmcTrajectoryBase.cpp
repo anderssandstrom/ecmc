@@ -465,7 +465,7 @@ bool ecmcTrajectoryBase::startPositionExcitation(
       !std::isfinite(currentPositionSetpoint_) ||
       !std::isfinite(control.softLimitFwd) ||
       !std::isfinite(control.softLimitBwd) ||
-      currentPositionSetpoint_ < control.softLimitBwd ||
+      currentPositionSetpoint_ - maxOffset < control.softLimitBwd ||
       currentPositionSetpoint_ + maxOffset > control.softLimitFwd ||
       !std::isfinite(targetDeceleration_) || targetDeceleration_ <= 0 ||
       !std::isfinite(targetDecelerationEmerg_) || targetDecelerationEmerg_ <= 0)
