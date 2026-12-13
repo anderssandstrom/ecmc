@@ -66,6 +66,22 @@ double ecmcTrajectoryTrapetz::internalTraj(double *actVelocity,
   const auto &statusWord = data_->status_.statusWord_;
   const auto &interlocks = data_->interlocks_;
 
+  // An excitation abort has no velocity target to pursue. Use the stop
+  // calculation directly, even when the preceding sample was stationary.
+  if (excitationStopping_) {
+    posSetTemp = moveStop(interlocks.currStopMode,
+                          localCurrentPositionSetpoint_, prevStepSize_,
+                          &stopped, actVelocity);
+    localBusy_ = !stopped;
+    if (stopped) thisStepSize_ = 0;
+    prevStepSize_ = thisStepSize_;
+    localCurrentPositionSetpoint_ = posSetTemp;
+    *actAcceleration = (*actVelocity - currentVelocitySetpoint_) *
+                       invSampleTime_;
+    *trajBusy = localBusy_;
+    return posSetTemp;
+  }
+
   switch (motionMode_) {
   case ECMC_MOVE_MODE_POS:
 
