@@ -122,6 +122,7 @@ void ecmcTrajectoryBase::setEnable(bool enable) {
   }
 
   if (!enable_) {
+    excitation_.abort();
     busy_ = false;
     execute_ = false;
   }
@@ -442,9 +443,87 @@ int ecmcTrajectoryBase::initStopRamp(double currentPos,
   return 0;
 }
 
+// Internal trajectory primitive. Axis-level commissioning ownership must be
+// established by a future caller before invoking this method.
+bool ecmcTrajectoryBase::startPositionExcitation(
+    double frequency, double amplitude, double duration, double maxOffset,
+    double maxVelocity, double maxAcceleration, double rampSeconds) {
+  const auto &status = data_->status_;
+  const auto &control = data_->control_;
+  if (busy_ || excitation_.active() || !enable_ ||
+      !status.statusWord_.enabled || !status.statusWord_.enable ||
+      !status.statusWord_.homed || status.errorCode ||
+      status.statusWord_.trajsource != ECMC_DATA_SOURCE_INTERNAL ||
+      status.statusWord_.encsource != ECMC_DATA_SOURCE_INTERNAL ||
+      control.moduloRange != 0 || externalVeloLimitActive_ ||
+      !control.controlWord_.enableSoftLimitFwd ||
+      !control.controlWord_.enableSoftLimitBwd ||
+      !std::isfinite(currentPositionSetpoint_) ||
+      !std::isfinite(control.softLimitFwd) ||
+      !std::isfinite(control.softLimitBwd) ||
+      currentPositionSetpoint_ < control.softLimitBwd ||
+      currentPositionSetpoint_ + maxOffset > control.softLimitFwd ||
+      !std::isfinite(targetDeceleration_) || targetDeceleration_ <= 0 ||
+      !std::isfinite(targetDecelerationEmerg_) || targetDecelerationEmerg_ <= 0)
+    return false;
+  if (!excitation_.configure(invSampleTime_, frequency, amplitude, duration,
+                             maxOffset, maxVelocity, maxAcceleration,
+                             rampSeconds))
+    return false;
+  excitationOrigin_ = currentPositionSetpoint_;
+  if (!excitation_.start()) return false;
+  index_ = 0;
+  execute_ = true;
+  busy_ = true;
+  data_->interlocks_.noExecuteInterlock = false;
+  data_->refreshInterlocks();
+  return true;
+}
+
+void ecmcTrajectoryBase::stopPositionExcitation() {
+  if (!excitation_.active()) return;
+  excitation_.abort();
+  execute_ = false;
+  setMotionMode(ECMC_MOVE_MODE_VEL);
+  setTargetVel(0);
+  data_->interlocks_.noExecuteInterlock = true;
+  data_->refreshInterlocks();
+  // Seed the existing derived stop generator from the last applied sample.
+  initStopRamp(currentPositionSetpoint_, currentVelocitySetpoint_,
+               currentAccelerationSetpoint_);
+}
+
 double ecmcTrajectoryBase::getNextPosSet() {
   // "Main" of trajectory generator. Needs to be called exactly once per cycle.
   // Updates trajectory setpoint
+
+  if (excitation_.active()) {
+    const auto &status = data_->status_;
+    const auto &il = data_->interlocks_;
+    if (!enable_ || !status.statusWord_.enabled) {
+      excitation_.abort();
+      setCurrentPosSet(currentPositionSetpoint_);
+      busy_ = false;
+      execute_ = false;
+    } else if (!execute_ || status.errorCode ||
+               status.statusWord_.trajsource != ECMC_DATA_SOURCE_INTERNAL ||
+               status.statusWord_.encsource != ECMC_DATA_SOURCE_INTERNAL ||
+               externalVeloLimitActive_ || il.trajSummaryInterlockFWD ||
+               il.trajSummaryInterlockBWD || il.driveSummaryInterlock) {
+      stopPositionExcitation();
+    } else {
+      const auto sample = excitation_.nextSample();
+      ++index_;
+      if (!excitation_.active()) {
+        setCurrentPosSet(excitationOrigin_);
+        setTargetPos(excitationOrigin_);
+        execute_ = false;
+      }
+      return updateSetpoint(excitationOrigin_ + sample.position,
+                            sample.velocity, sample.acceleration,
+                            excitation_.active());
+    }
+  }
 
   // Some error occured. Axis lost enable.. abort
   if (busy_ && !data_->status_.statusWord_.enabled) {
