@@ -387,6 +387,14 @@ public:
   const char *getHwNotReadyReason();
 
 protected:
+  // Experimental commissioning entry point, not exposed through IOC commands.
+  bool startPositionExcitation(double frequency, double amplitude,
+                               double duration, double maxOffset,
+                               double maxVelocity, double maxAcceleration,
+                               double rampSeconds, double maxFollowingError);
+  void abortPositionExcitation();
+  bool positionExcitationActive();
+  double excitationMaxFollowingError_ = 0;
   static_assert(sizeof(double) == sizeof(unsigned long long),
                 "motor-record offset cache requires a 64-bit double");
   static_assert(ATOMIC_LLONG_LOCK_FREE == 2 && ATOMIC_INT_LOCK_FREE == 2,
