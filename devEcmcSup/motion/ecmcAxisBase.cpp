@@ -1598,6 +1598,43 @@ asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
   return accepted ? asynSuccess : asynError;
 }
 
+int ecmcAxisBase::bindExcPlc(const char *name, const double **real,
+                             const int **integer) {
+  if (!excEnabled_ || !name || !real || !integer) return -1;
+  const char *names[] = {"minpos", "maxpos", "maxvel", "maxacc", "maxlag",
+                         "amp", "freq", "duration", "ramptime",
+                         "progress", "pos", "vel", "acc"};
+  const double *values[] = {&excMinPos_, &excMaxPos_, &excMaxVel_,
+      &excMaxAcc_, &excMaxLag_, &excAmp_, &excFreq_, &excDuration_,
+      &excRampTime_, &excProgress_, &excPos_, &excVel_, &excAcc_};
+  *real = nullptr;
+  *integer = nullptr;
+  for (int i = 0; i < 13; ++i) {
+    if (strcmp(name, names[i]) == 0) {
+      *real = values[i];
+      return i;
+    }
+  }
+  if (strcmp(name, "state") == 0) {
+    *integer = &excState_;
+    return 13;
+  }
+  if (strcmp(name, "abortreason") == 0) {
+    *integer = &excAbortReason_;
+    return 14;
+  }
+  return -1;
+}
+
+int ecmcAxisBase::writeExcPlc(int index, double value) {
+  // Only settings are writable until motion execution is validated.
+  if (index < 0 || index >= 9) return ERROR_AXIS_BLOCKED;
+  const asynStatus result = index < 5 ?
+      writeExcLimit(index, &value, sizeof(value), asynParamFloat64) :
+      writeExcWave(index - 5, &value, sizeof(value), asynParamFloat64);
+  return result == asynSuccess ? 0 : ERROR_AXIS_BLOCKED;
+}
+
 int ecmcAxisBase::createExcWaveParams() {
   const char *names[] = {"ax%d.exc.amp", "ax%d.exc.freq",
                          "ax%d.exc.duration", "ax%d.exc.ramptime"};
