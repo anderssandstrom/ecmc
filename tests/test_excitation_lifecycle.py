@@ -61,7 +61,7 @@ int main() {
     }
     assert(!t.getBusy());
     assert(!t.positionExcitationActive());
-    if (abortCycle < 0) assert(std::abs(t.getCurrentPosSet()-.5)<1e-12);
+    if (abortCycle < 0) assert(std::abs(t.ecmcTrajectoryBase::getCurrentPosSet()-.5)<1e-12);
     assert(t.startPositionExcitation(10, .01, 1, .01, 1.1, 80, .1));
     t.getNextPosSet();
     t.setEnable(false);
