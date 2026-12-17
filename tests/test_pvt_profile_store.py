@@ -20,6 +20,7 @@ struct ecmcAxisPVTSequence {
   bool relative = false;
   std::size_t capacity = 0;
   void reserveResultCapacity(std::size_t count) { capacity = count; }
+  std::size_t getResultCapacity() const { return capacity; }
   ecmcAxisPVTSequence(double, std::size_t) {}
   void addPoint(ecmcPvtPoint *p) { ++n; delete p; }
   std::size_t getSegCount() { return n ? n-1 : 0; }
@@ -47,6 +48,8 @@ int main() {
   assert(store.get(0)->axes[0].trajectory.get() != store.get(1)->axes[0].trajectory.get());
   assert(store.get(1)->axes[0].trajectory->relative);
   assert(store.get(1)->axes[0].trajectory->capacity == 1000);
+  assert(store.get(1)->triggerCapacity == 1000);
+  assert(store.get(1)->triggerTimes.capacity() >= 1000);
   assert(!store.get(32));
   auto replacement = std::unique_ptr<S::Profile>(new S::Profile);
   assert(S::appendAxis(*replacement, 1, .001, {{0,0,0},{3,4,0}}, false));

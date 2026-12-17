@@ -22,6 +22,12 @@ public:
   struct Profile {
     std::vector<AxisProfile> axes;
     double duration = 0;
+    std::vector<double> triggerTimes; // seconds, common to all axes
+    size_t triggerCapacity = 0;
+    unsigned int acquisitionRun = 0;
+    size_t expectedTriggers = 0;
+    bool acquisitionDone = false;
+    bool acquisitionValid = false;
   };
 
   const Profile *get(unsigned int id) const {
@@ -54,7 +60,23 @@ public:
     trajectory->setRelMode(relative);
     profile.axes.push_back({axis, std::move(trajectory)});
     profile.duration = duration;
+    const size_t capacity = trajectoryCapacity(profile);
+    profile.triggerTimes.reserve(capacity);
+    profile.triggerCapacity = capacity;
     return true;
+  }
+
+  static size_t trajectoryCapacity(const Profile &profile) {
+    size_t capacity = MaxSamples;
+    for (const auto &axis : profile.axes) {
+      const auto n = axis.trajectory->getResultCapacity();
+      if (n < capacity) capacity = n;
+    }
+    return capacity;
+  }
+
+  Profile *getMutable(unsigned int id) {
+    return id < Capacity ? profiles_[id].get() : nullptr;
   }
 
   // Startup/non-RT only; never replace a profile referenced by RT.

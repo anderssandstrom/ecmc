@@ -63,6 +63,10 @@ class ecmcPVTController: public ecmcDataLink {
     // Startup only; ownership transfers to the controller on publication.
     bool registerProfile(unsigned int id, std::unique_ptr<ecmcPVTProfileStore::Profile> profile);
     bool hasProfile(unsigned int id) const;
+    // Non-RT readers must exclude profile replacement and RT writes.
+    const ecmcPVTProfileStore::Profile *getProfileResult(unsigned int id) const {
+      return profiles_ ? profiles_->get(id) : nullptr;
+    }
     bool exchangeProfile(unsigned int id, std::unique_ptr<ecmcPVTProfileStore::Profile> &profile);
     int selectProfile(unsigned int id, ecmcAxisBase *const *axisTable, size_t axisCount);
     int startIndependentBoundProfile();
@@ -136,6 +140,8 @@ class ecmcPVTController: public ecmcDataLink {
     };
     std::unique_ptr<IndependentBindings> independent_;
     std::unique_ptr<ecmcPVTProfileStore> profiles_;
+    ecmcPVTProfileStore::Profile *activeProfile_ = nullptr;
+    void finishProfileAcquisition(bool valid);
     unsigned int abortGeneration_ = 0;
     unsigned int runGeneration_ = 0;
     bool sequenceTriggerActive_ = false;

@@ -56,6 +56,8 @@ struct ecmcAxisPVTSequence {
   bool busy = false;
   int triggers = 0;
   size_t getResultCapacity() const { return 4096; }
+  size_t getResultBufferSize() const { return triggers; }
+  bool resultOverflow() const { return false; }
   void setBusy(bool value) { busy = value; }
   bool getBusy() { return busy; }
   void setExecute(bool value) { busy = value; }
@@ -122,7 +124,7 @@ class ecmcPVTProfileStore {
 public:
   static constexpr unsigned int Capacity = 32;
   struct AxisProfile { int axis; std::unique_ptr<ecmcAxisPVTSequence> trajectory; };
-  struct Profile { std::vector<AxisProfile> axes; };
+  struct Profile { std::vector<AxisProfile> axes; std::vector<double> triggerTimes; size_t triggerCapacity = 0, expectedTriggers = 0; unsigned int acquisitionRun = 0; bool acquisitionDone = false, acquisitionValid = false; };
   std::unique_ptr<Profile> entry;
   bool publish(unsigned int id, std::unique_ptr<Profile> p) {
     if (id || entry) return false;
@@ -130,6 +132,7 @@ public:
     return true;
   }
   bool exchange(unsigned int id, std::unique_ptr<Profile> &p) { if (id || !p) return false; entry.swap(p); return true; }
+  Profile *getMutable(unsigned int id) { return id ? nullptr : entry.get(); }
   const Profile *get(unsigned int id) const { return id ? nullptr : entry.get(); }
 };
 '''
@@ -150,6 +153,7 @@ program += '\n' + '\n'.join(method(sig) for sig in (
     'int ecmcPVTController::startIndependentBoundProfile()',
     'bool ecmcPVTController::independentBindingsActive()',
     'int ecmcPVTController::bindIndependentProfile(',
+    'void ecmcPVTController::finishProfileAcquisition(',
     'void ecmcPVTController::restoreIndependentBindings()',
     'int ecmcPVTController::startBoundProfile()',
     'int ecmcPVTController::startTriggeredBoundProfile(',
