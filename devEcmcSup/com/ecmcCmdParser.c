@@ -980,10 +980,9 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
     return setSamplePeriodMs(dValue);
   }
 
-  cIdBuffer[0] = '\0';
-  if (sscanf(myarg_1, "CreatePVTReadbackPort(%[^)])", cIdBuffer) == 1) {
-    RETURN_ERROR_IF_RUNTIME_CFG_CMD("CreatePVTReadbackPort");
-    return createPVTReadbackPort(cIdBuffer);
+  if (strcmp(myarg_1, "EnablePVTReadback()") == 0) {
+    RETURN_ERROR_IF_RUNTIME_CFG_CMD("EnablePVTReadback");
+    return enablePVTReadback();
   }
 
   /// Independent PVT drafts: non-RT edits and idle profile replacement.

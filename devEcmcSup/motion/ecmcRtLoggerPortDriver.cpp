@@ -28,6 +28,7 @@
 #include <stdexcept>
 #include <mutex>
 #include <memory>
+#include <vector>
 
 #include "asynPortDriver.h"
 #include "envDefs.h"
@@ -164,9 +165,9 @@ public:
   explicit ecmcRtLoggerPortDriver(const char *portName)
     : asynPortDriver(portName,
                      std::max(std::max(ECMC_MAX_AXES, EC_MAX_SLAVES), ecmcPlcDiagnostic::count),
-                     asynInt32Mask | asynInt64Mask | asynFloat64Mask | asynOctetMask | asynUInt32DigitalMask | asynInt8ArrayMask |
+                     asynInt32Mask | asynInt64Mask | asynFloat64Mask | asynOctetMask | asynUInt32DigitalMask | asynInt8ArrayMask | asynFloat64ArrayMask | asynInt32ArrayMask |
                        asynDrvUserMask,
-                     asynInt32Mask | asynInt64Mask | asynFloat64Mask | asynOctetMask | asynUInt32DigitalMask | asynInt8ArrayMask,
+                     asynInt32Mask | asynInt64Mask | asynFloat64Mask | asynOctetMask | asynUInt32DigitalMask | asynInt8ArrayMask | asynFloat64ArrayMask | asynInt32ArrayMask,
                      0,
                      1,
                      0,
@@ -772,7 +773,85 @@ public:
                                      eomReason);
   }
 
+  int enablePVTReadback() {
+    if (pvtReadbackEnabled_) return 0;
+    createRequiredParam("PVT_DAQ_PROFILE", asynParamInt32, &pvtProfile_);
+    createRequiredParam("PVT_DAQ_READ", asynParamInt32, &pvtRead_);
+    createRequiredParam("PVT_DAQ_COUNT", asynParamInt32, &pvtCount_);
+    createRequiredParam("PVT_DAQ_AXIS_COUNT", asynParamInt32, &pvtAxisCount_);
+    createRequiredParam("PVT_DAQ_RUN", asynParamInt32, &pvtRun_);
+    createRequiredParam("PVT_DAQ_VALID", asynParamInt32, &pvtValid_);
+    createRequiredParam("PVT_DAQ_TIME", asynParamFloat64Array, &pvtTime_);
+    createRequiredParam("PVT_DAQ_AXES", asynParamInt32Array, &pvtAxes_);
+    createRequiredParam("PVT_DAQ_POSITION", asynParamFloat64Array, &pvtPosition_);
+    createRequiredParam("PVT_DAQ_ERROR", asynParamFloat64Array, &pvtError_);
+    setIntegerParam(pvtProfile_, 0);
+    setIntegerParam(pvtRead_, 0);
+    setIntegerParam(pvtCount_, 0);
+    setIntegerParam(pvtAxisCount_, 0);
+    setIntegerParam(pvtRun_, 0);
+    setIntegerParam(pvtValid_, 0);
+    pvtReadbackEnabled_ = true;
+    return 0;
+  }
+
+  asynStatus readFloat64Array(asynUser *user, epicsFloat64 *value,
+                             size_t capacity, size_t *nIn) override {
+    if (!user || !pvtReadbackEnabled_) return asynError;
+    int address = -1;
+    if (getAddress(user, &address) || address != 0) return asynError;
+    const std::vector<double> *data = nullptr;
+    if (user->reason == pvtTime_) data = &pvtTimes_;
+    else if (user->reason == pvtPosition_) data = &pvtPositions_;
+    else if (user->reason == pvtError_) data = &pvtErrors_;
+    else return asynError;
+    *nIn = std::min(capacity, data->size());
+    std::copy_n(data->begin(), *nIn, value);
+    return asynSuccess;
+  }
+
+  asynStatus readInt32Array(asynUser *user, epicsInt32 *value,
+                           size_t capacity, size_t *nIn) override {
+    int address = -1;
+    if (!user || !pvtReadbackEnabled_ || user->reason != pvtAxes_ ||
+        getAddress(user, &address) || address != 0) return asynError;
+    *nIn = std::min(capacity, pvtAxisIds_.size());
+    std::copy_n(pvtAxisIds_.begin(), *nIn, value);
+    return asynSuccess;
+  }
+
   asynStatus writeInt32(asynUser *pasynUser, epicsInt32 value) override {
+    if (pasynUser && pvtReadbackEnabled_) {
+      const int reason = pasynUser->reason;
+      if (reason == pvtProfile_ || reason == pvtRead_ || reason == pvtCount_ ||
+          reason == pvtAxisCount_ || reason == pvtRun_ || reason == pvtValid_) {
+        int address = -1;
+        if (getAddress(pasynUser, &address) || address != 0) return asynError;
+        if (reason == pvtProfile_) {
+          if (value < 0 || value >= static_cast<int>(ecmcPVTProfileStore::Capacity)) return asynError;
+          setIntegerParam(pvtProfile_, value);
+          callParamCallbacks(0);
+          return asynSuccess;
+        }
+        if (reason != pvtRead_) return asynError;
+        if (!value) return asynSuccess;
+        int id = 0;
+        getIntegerParam(pvtProfile_, &id);
+        try {
+          if (!snapshotPVT(id)) return asynError;
+        } catch (...) { return asynError; }
+        doCallbacksFloat64Array(pvtTimes_.data(), pvtTimes_.size(), pvtTime_, 0);
+        doCallbacksInt32Array(pvtAxisIds_.data(), pvtAxisIds_.size(), pvtAxes_, 0);
+        doCallbacksFloat64Array(pvtPositions_.data(), pvtPositions_.size(), pvtPosition_, 0);
+        doCallbacksFloat64Array(pvtErrors_.data(), pvtErrors_.size(), pvtError_, 0);
+        setIntegerParam(pvtCount_, static_cast<int>(pvtTimes_.size()));
+        setIntegerParam(pvtAxisCount_, static_cast<int>(pvtAxisIds_.size()));
+        setIntegerParam(pvtValid_, pvtSnapshotValid_);
+        setIntegerParam(pvtRun_, pvtSnapshotRun_);
+        callParamCallbacks(0);
+        return asynSuccess;
+      }
+    }
     if (pasynUser && (pasynUser->reason == masterSlaveStatusParam_ ||
                      pasynUser->reason == axisWarningParam_ ||
                      pasynUser->reason == storageSizeParam_)) return asynError;
@@ -1130,6 +1209,59 @@ public:
   }
 
 private:
+  bool snapshotPVT(int id) {
+    if (!pvtCtrl_) return false;
+    auto *controller = pvtCtrl_;
+    if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+    const bool acquired = !controller->getBusy() && !controller->asynReserved() &&
+                          controller->beginAsynOperation();
+    const auto *result = acquired ? controller->getProfileResult(id) : nullptr;
+    if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+    if (!acquired) return false;
+    // Reservation excludes sequence starts and profile replacement while
+    // copying. Release it before EPICS callbacks, including on exceptions.
+    struct Release {
+      ecmcPVTController *controller;
+      ~Release() {
+        if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+        controller->endAsynOperation();
+        if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+      }
+    } release{controller};
+    if (!result || !result->acquisitionDone || !result->acquisitionRun) return false;
+    size_t n = result->triggerTimes.size();
+    for (const auto &axis : result->axes)
+      n = std::min(n, axis.trajectory->getResultBufferSize());
+    std::vector<double> times(result->triggerTimes.begin(), result->triggerTimes.begin() + n);
+    std::vector<double> positions, errors;
+    std::vector<epicsInt32> axisIds;
+    positions.reserve(n * result->axes.size());
+    errors.reserve(n * result->axes.size());
+    for (const auto &axis : result->axes) {
+      axisIds.push_back(axis.axis);
+      if (!n) continue;
+      const auto *pos = axis.trajectory->getResultPosActDataPrt();
+      const auto *err = axis.trajectory->getResultPosErrDataPrt();
+      positions.insert(positions.end(), pos, pos + n);
+      errors.insert(errors.end(), err, err + n);
+    }
+    pvtTimes_.swap(times);
+    pvtPositions_.swap(positions);
+    pvtErrors_.swap(errors);
+    pvtAxisIds_.swap(axisIds);
+    pvtSnapshotRun_ = result->acquisitionRun;
+    pvtSnapshotValid_ = result->acquisitionValid && n == result->expectedTriggers;
+    return true;
+  }
+
+  bool pvtReadbackEnabled_ = false;
+  int pvtProfile_ = -1, pvtRead_ = -1, pvtCount_ = -1, pvtAxisCount_ = -1;
+  int pvtRun_ = -1, pvtValid_ = -1, pvtTime_ = -1, pvtAxes_ = -1;
+  int pvtPosition_ = -1, pvtError_ = -1;
+  std::vector<double> pvtTimes_, pvtPositions_, pvtErrors_;
+  std::vector<epicsInt32> pvtAxisIds_;
+  int pvtSnapshotRun_ = 0;
+  bool pvtSnapshotValid_ = false;
   int axisWarningParam_=0, storageSizeParam_=0;
   int storageSizePublished_[ECMC_MAX_DATA_STORAGE_OBJECTS]{};
   void publishStorageSize() {
@@ -1983,6 +2115,17 @@ void ecmcRtLoggerPortDriverService() {
   }
 
   portDriver_->service();
+}
+
+int ecmcRtLoggerPortDriverEnablePVTReadback() {
+  if (!portDriver_ && ecmcRtLoggerPortDriverStart()) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
+  if (!portDriver_) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
+  portDriver_->lock();
+  int status = 0;
+  try { status = portDriver_->enablePVTReadback(); }
+  catch (...) { status = ERROR_MAIN_ASYN_CREATE_PARAM_FAIL; }
+  portDriver_->unlock();
+  return status;
 }
 
 const char *ecmcRtLoggerPortDriverGetPortName() {
