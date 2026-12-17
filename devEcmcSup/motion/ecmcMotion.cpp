@@ -293,7 +293,7 @@ int addPVTProfilePoint(int id, int axis, double timeMs, double position, double 
 }
 
 static int preparePVTController() {
-  if (appModeStat != ECMC_MODE_CFG) return ERROR_AXIS_BUSY;
+  if (appModeStat != ECMC_MODE_CONFIG) return ERROR_AXIS_BUSY;
   if (!pvtCtrl_) {
     if (!asynPort || !std::isfinite(mcuFrequency) || mcuFrequency <= 0) return ERROR_PVT_CTRL_NULL;
     auto controller = std::unique_ptr<ecmcPVTController>(new ecmcPVTController(asynPort, 1.0 / mcuFrequency));
@@ -309,7 +309,7 @@ int compilePVTProfile(int id) {
     return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   // Independent profiles do not require asyn motor ProfileMove initialization.
   if (!pvtCtrl_) {
-    if (appModeStat != ECMC_MODE_CFG) return ERROR_AXIS_BUSY;
+    if (appModeStat != ECMC_MODE_CONFIG) return ERROR_AXIS_BUSY;
     if (!asynPort || !std::isfinite(mcuFrequency) || mcuFrequency <= 0)
       return ERROR_PVT_CTRL_NULL;
     auto controller = std::unique_ptr<ecmcPVTController>(new ecmcPVTController(asynPort, 1.0 / mcuFrequency));
@@ -323,7 +323,7 @@ int compilePVTProfile(int id) {
                                         a.points, a.relative, a.samples))
       return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   }
-  if (appModeStat == ECMC_MODE_CFG) pvtCtrl_->prepareIndependentBindings();
+  if (appModeStat == ECMC_MODE_CONFIG) pvtCtrl_->prepareIndependentBindings();
   if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
   const bool exchanged = pvtCtrl_->exchangeProfile(id, profile);
   if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
