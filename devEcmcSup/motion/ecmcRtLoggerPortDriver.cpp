@@ -775,9 +775,9 @@ public:
 
   int enablePVTReadback() {
     if (pvtReadbackEnabled_) return 0;
-    createRequiredParam("PVT_UPLOAD", asynParamFloat64Array, &pvtUpload_);
-    createRequiredParam("PVT_UPLOAD_STATUS", asynParamInt32, &pvtUploadStatus_);
-    setIntegerParam(pvtUploadStatus_, 0);
+    createRequiredParam("PVT_LOAD", asynParamFloat64Array, &pvtLoad_);
+    createRequiredParam("PVT_LOAD_STATUS", asynParamInt32, &pvtLoadStatus_);
+    setIntegerParam(pvtLoadStatus_, 0);
     createRequiredParam("PVT_DAQ_PROFILE", asynParamInt32, &pvtProfile_);
     createRequiredParam("PVT_DAQ_READ", asynParamInt32, &pvtRead_);
     createRequiredParam("PVT_DAQ_COUNT", asynParamInt32, &pvtCount_);
@@ -800,11 +800,11 @@ public:
 
   asynStatus writeFloat64Array(asynUser *user, epicsFloat64 *value, size_t count) override {
     int address = -1;
-    if (!user || !pvtReadbackEnabled_ || user->reason != pvtUpload_ ||
+    if (!user || !pvtReadbackEnabled_ || user->reason != pvtLoad_ ||
         getAddress(user, &address) || address != 0) return asynError;
     int status = ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
-    try { status = uploadPVTProfile(value, count); } catch (...) {}
-    setIntegerParam(pvtUploadStatus_, status);
+    try { status = loadPVTProfile(value, count); } catch (...) {}
+    setIntegerParam(pvtLoadStatus_, status);
     callParamCallbacks(0);
     return status ? asynError : asynSuccess;
   }
@@ -837,7 +837,7 @@ public:
   asynStatus writeInt32(asynUser *pasynUser, epicsInt32 value) override {
     if (pasynUser && pvtReadbackEnabled_) {
       const int reason = pasynUser->reason;
-      if (reason == pvtUploadStatus_) return asynError;
+      if (reason == pvtLoadStatus_) return asynError;
       if (reason == pvtProfile_ || reason == pvtRead_ || reason == pvtCount_ ||
           reason == pvtAxisCount_ || reason == pvtRun_ || reason == pvtValid_) {
         int address = -1;
@@ -1270,7 +1270,7 @@ private:
   }
 
   bool pvtReadbackEnabled_ = false;
-  int pvtUpload_ = -1, pvtUploadStatus_ = -1;
+  int pvtLoad_ = -1, pvtLoadStatus_ = -1;
   int pvtProfile_ = -1, pvtRead_ = -1, pvtCount_ = -1, pvtAxisCount_ = -1;
   int pvtRun_ = -1, pvtValid_ = -1, pvtTime_ = -1, pvtAxes_ = -1;
   int pvtPosition_ = -1, pvtError_ = -1;

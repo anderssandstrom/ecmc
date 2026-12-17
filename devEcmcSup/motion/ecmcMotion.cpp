@@ -333,7 +333,7 @@ int compilePVTProfile(int id) {
 }
 
 // A single waveform contains complete axis headers and point triples.
-int uploadPVTProfile(const double *data, size_t count) {
+int loadPVTProfile(const double *data, size_t count) {
   if (!data || count < 2 || !pvtCtrl_) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   auto integer = [](double v, int max) {
     return std::isfinite(v) && v >= 0 && v <= max && std::floor(v) == v;
