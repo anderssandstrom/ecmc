@@ -12,7 +12,7 @@
 class ecmcPVTProfileStore {
 public:
   static constexpr unsigned int Capacity = 32;
-  static constexpr unsigned int MaxPoints = 200000;
+  static constexpr unsigned int MaxPoints = 4096;
   struct Point { double time, position, velocity; };
   struct AxisProfile {
     int axis;
