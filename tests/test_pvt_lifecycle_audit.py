@@ -211,6 +211,28 @@ int main() {
     std::cout << (pass ? "PASS " : "FAIL ") << "partial startup abort waits for deceleration" << std::endl;
     failures += !pass;
   }
+  // A disabled axis is enabled before any profile positioning is issued.
+  {
+    ecmcAxisBase first, second;
+    first.enabled = first.enable = false;
+    second.enabled = second.enable = false;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.addAxis(&second);
+    controller.setExecute(true);
+    controller.execute();
+    bool pass = first.enabled && second.enabled &&
+                first.moves == 0 && second.moves == 0 &&
+                controller.getSMState() == ECMC_PVT_TRIGG_MOVE_AXES_TO_START;
+    controller.execute();
+    pass &= first.moves == 1 && second.moves == 1;
+    controller.abortPVT();
+    controller.execute();
+    pass &= !first.moving && !second.moving && !controller.getBusy() &&
+            !first.pvt.busy && !second.pvt.busy;
+    std::cout << (pass ? "PASS " : "FAIL ") << "auto-enable and abort during positioning" << std::endl;
+    failures += !pass;
+  }
   // Successful profile execution and completion must not call stopMotion.
   {
     ecmcAxisBase first, second;

@@ -85,6 +85,8 @@ ecmcPVTController::~ecmcPVTController() {
 void ecmcPVTController::addAxis(ecmcAxisBase* axis) {
   axes_.push_back(axis);
   pvtObjs_.push_back(axis ? axis->getPVTObject() : NULL);
+  // Allocate start-position storage during configuration, not during RT startup.
+  startPositions_.push_back(0.0);
   axesBusyStateValid_ = false;
   if(axis) {
     ECMC_RT_LOG_AXIS_PVT_DEBUG(axis->getAxisID(),
@@ -394,7 +396,6 @@ bool  ecmcPVTController::getBusy() {
 
 int ecmcPVTController::triggMoveAxesToStart() {
   const size_t axisCount = axes_.size();
-  startPositions_.resize(axisCount);
   double startPosition = 0;
   int error = 0;
   for(size_t i = 0; i < axisCount; i++ ) {
