@@ -394,6 +394,22 @@ void ecmcPVTController::execute() {
   }
 }
 
+int ecmcPVTController::startBoundProfile() {
+  if (busy_ || state_ != ECMC_PVT_IDLE) return ERROR_AXIS_BUSY;
+  if (getErrorID()) return getErrorID();
+  if (axes_.empty()) return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  const int error = validateAxisBindings();
+  if (error) return error;
+  for (auto *axis : axes_) {
+    if (axis->getTrajBusy()) return ERROR_AXIS_BUSY;
+    if (axis->getErrorID()) return axis->getErrorID();
+  }
+  // Re-arm the existing execute edge without rebuilding or allocating.
+  setExecute(false);
+  setExecute(true);
+  return busy_ ? 0 : getErrorID();
+}
+
 bool  ecmcPVTController::getBusy() {
   return busy_;
 }

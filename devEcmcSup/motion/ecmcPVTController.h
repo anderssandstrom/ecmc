@@ -51,6 +51,8 @@ class ecmcPVTController: public ecmcDataLink {
     void   execute();
     void   setExecute(bool execute);
     bool   getBusy();
+    // RT-only entry point for a previously bound profile.
+    int    startBoundProfile();
     void   errorReset();
     int    abortPVT();
     int    setData(std::shared_ptr<ecmcDataAccess> entry, int entryIndex, int bitIndex);

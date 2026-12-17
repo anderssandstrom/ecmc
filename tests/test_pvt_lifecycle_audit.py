@@ -120,6 +120,7 @@ program += '\n' + '\n'.join(method(sig) for sig in (
     'void ecmcPVTController::clearPVTAxes()',
     'void ecmcPVTController::setExecute(',
     'void ecmcPVTController::execute()',
+    'int ecmcPVTController::startBoundProfile()',
     'bool  ecmcPVTController::getBusy()',
     'int ecmcPVTController::triggMoveAxesToStart()',
     'int ecmcPVTController::axesAtStart()',
@@ -236,6 +237,24 @@ int main() {
     pass &= !first.moving && !second.moving && !controller.getBusy() &&
             !first.pvt.busy && !second.pvt.busy;
     std::cout << (pass ? "PASS " : "FAIL ") << "auto-enable and abort during positioning" << std::endl;
+    failures += !pass;
+  }
+  // A prepared binding can be started repeatedly, but not while busy.
+  {
+    ecmcAxisBase first, second;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.addAxis(&second);
+    bool pass = controller.startBoundProfile() == 0;
+    pass &= controller.startBoundProfile() == ERROR_AXIS_BUSY;
+    controller.abortPVT();
+    controller.execute();
+    pass &= !controller.getBusy();
+    pass &= controller.startBoundProfile() == 0;
+    controller.abortPVT();
+    controller.execute();
+    pass &= !controller.getBusy();
+    std::cout << (pass ? "PASS " : "FAIL ") << "repeat bound profile start" << std::endl;
     failures += !pass;
   }
   // Successful profile execution and completion must not call stopMotion.
