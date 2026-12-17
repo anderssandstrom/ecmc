@@ -142,6 +142,7 @@ void ecmcPVTController::setExecute(bool execute) {
       executeOld_ = 0;
       return;
     }
+    ++runGeneration_;
     state_ = ECMC_PVT_ENABLE_AXES;
     busy_ = 1;
     setAxesBusy(true);

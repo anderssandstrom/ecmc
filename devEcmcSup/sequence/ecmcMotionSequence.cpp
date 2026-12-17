@@ -118,7 +118,7 @@ bool actionNeedsAxis(int action) {
 }
 
 bool validAction(int action) {
-  return action >= ECMC_SEQ_ACTION_NOP && action <= ECMC_SEQ_ACTION_ARM_PVT_TRIGGER;
+  return action >= ECMC_SEQ_ACTION_NOP && action <= ECMC_SEQ_ACTION_ABORT_PVT;
 }
 
 std::string getArgValue(const char *args, const char *key) {
@@ -427,6 +427,9 @@ bool rewriteBranchTargets(ecmcSeqStep *step,
 int actionFromText(const std::string &action) {
   const std::string text = lowerText(action);
   if (text == "arm_pvt_trigger") return ECMC_SEQ_ACTION_ARM_PVT_TRIGGER;
+  if (text == "wait_pvt_done") return ECMC_SEQ_ACTION_WAIT_PVT_DONE;
+  if (text == "wait_pvt_trigger_done") return ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE;
+  if (text == "abort_pvt") return ECMC_SEQ_ACTION_ABORT_PVT;
   if (text == "move_pvt") return ECMC_SEQ_ACTION_MOVE_PVT;
   if (text == "nop") return ECMC_SEQ_ACTION_NOP;
   if (text == "reset" || text == "mc_reset") return ECMC_SEQ_ACTION_MC_RESET;
@@ -907,6 +910,9 @@ int ecmcMotionSequence::parseCommandLine(const char *line) {
     if (readDoubleKey(argsTokens, "count", &doubleValue)) parsed.acceleration = doubleValue;
     if (readDoubleKey(argsTokens, "pulse", &doubleValue)) parsed.deceleration = doubleValue;
     break;
+  case ECMC_SEQ_ACTION_WAIT_PVT_DONE:
+  case ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE:
+  case ECMC_SEQ_ACTION_ABORT_PVT:
   case ECMC_SEQ_ACTION_MOVE_PVT:
   case ECMC_SEQ_ACTION_NOP:
     break;
@@ -1150,6 +1156,9 @@ void ecmcMotionSequence::formatStepCommandLine(int stepIndex,
   case ECMC_SEQ_ACTION_BRANCH_ITEM: action = "branch_item"; break;
   case ECMC_SEQ_ACTION_GOTO_STEP: action = "goto_step"; break;
   case ECMC_SEQ_ACTION_MOVE_PVT: action = "move_pvt"; break;
+  case ECMC_SEQ_ACTION_WAIT_PVT_DONE: action = "wait_pvt_done"; break;
+  case ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE: action = "wait_pvt_trigger_done"; break;
+  case ECMC_SEQ_ACTION_ABORT_PVT: action = "abort_pvt"; break;
   case ECMC_SEQ_ACTION_ARM_PVT_TRIGGER: action = "arm_pvt_trigger"; break;
   case ECMC_SEQ_ACTION_ARM_POS_TRIGGER: action = "arm_pos_trigger"; break;
   case ECMC_SEQ_ACTION_WAIT_TRIGGER_DONE: action = "wait_trigger_done"; break;
@@ -1332,9 +1341,6 @@ int ecmcMotionSequence::prepareStep(int stepIndex, ecmcSeqStep &step) {
        step.acceleration < 1 || step.acceleration > 1000000 ||
        std::floor(step.acceleration) != step.acceleration)) {
     return setError(ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE, "Invalid PVT trigger timing/count.");
-  }
-  if (step.action == ECMC_SEQ_ACTION_MOVE_PVT && !step.waitForDone) {
-    return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "move_pvt currently requires wait=1.");
   }
   if (step.action == ECMC_SEQ_ACTION_SET_ITEM ||
       step.action == ECMC_SEQ_ACTION_WAIT_ITEM ||
@@ -2204,6 +2210,12 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     return;
   }
 
+  if (pvtSequenceOwner == this &&
+      (!pvtCtrl_ || pvtCtrl_->runGeneration() != rtPvtRunGeneration_ ||
+       pvtCtrl_->abortGeneration() != rtPvtAbortGeneration_ || pvtCtrl_->getErrorID())) {
+    failStepRT(ERROR_AXIS_BUSY, "Owned PVT failed, aborted or replaced.");
+    return;
+  }
   evalTriggersRT(cycleTimeS);
 
   auto &step = activePlan_[planStepIndex_];
@@ -2297,6 +2309,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
         failStepRT(ERROR_AXIS_BUSY, "PVT controller unavailable or owned.");
         break;
       }
+      rtPvtExpectedTriggers_ = rtPvtTriggerArmed_ ? rtPvtTriggerCount_ : 0;
       const int error = rtPvtTriggerArmed_ ?
         pvtCtrl_->startTriggeredBoundProfile(rtPvtTriggerStart_, rtPvtTriggerPeriod_,
                                              rtPvtTriggerCount_, rtPvtTriggerPulse_) :
@@ -2308,6 +2321,8 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
       }
       pvtSequenceOwner = this;
       rtPvtAbortGeneration_ = pvtCtrl_->abortGeneration();
+      rtPvtRunGeneration_ = pvtCtrl_->runGeneration();
+      if (!step.waitForDone) advanceStepRT();
     } else if (!pvtCtrl_ || pvtSequenceOwner != this) {
       failStepRT(ERROR_AXIS_BUSY, "PVT ownership lost.");
     } else if (pvtCtrl_->getErrorID() ||
@@ -2315,6 +2330,37 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
       failStepRT(pvtCtrl_->getErrorID() ? pvtCtrl_->getErrorID() : ERROR_AXIS_BUSY,
                  "PVT failed or aborted.");
     } else if (!pvtCtrl_->getBusy()) {
+      pvtSequenceOwner = nullptr;
+      advanceStepRT();
+    }
+    break;
+  case ECMC_SEQ_ACTION_WAIT_PVT_DONE:
+    if (!pvtCtrl_ || pvtSequenceOwner != this) {
+      failStepRT(ERROR_AXIS_BUSY, "No owned PVT to wait for.");
+    } else if (!pvtCtrl_->getBusy()) {
+      pvtSequenceOwner = nullptr;
+      advanceStepRT();
+    }
+    break;
+  case ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE:
+    if (!pvtCtrl_ || pvtSequenceOwner != this || !rtPvtExpectedTriggers_) {
+      failStepRT(ERROR_AXIS_BUSY, "No owned PVT trigger to wait for.");
+    } else if (pvtCtrl_->triggersDone(rtPvtExpectedTriggers_)) {
+      advanceStepRT();
+    } else if (!pvtCtrl_->getBusy()) {
+      failStepRT(ERROR_AXIS_BUSY, "PVT ended before all triggers completed.");
+    }
+    break;
+  case ECMC_SEQ_ACTION_ABORT_PVT:
+    if (!pvtCtrl_ || pvtSequenceOwner != this) {
+      failStepRT(ERROR_AXIS_BUSY, "No owned PVT to abort.");
+      break;
+    }
+    if (entering && pvtCtrl_->getBusy()) {
+      pvtCtrl_->abortPVT();
+      rtPvtAbortGeneration_ = pvtCtrl_->abortGeneration();
+    }
+    if (!pvtCtrl_->getBusy()) {
       pvtSequenceOwner = nullptr;
       advanceStepRT();
     }
@@ -2560,8 +2606,13 @@ bool ecmcMotionSequence::jumpToConfiguredStepRT(int configuredStepIndex) {
 
 void ecmcMotionSequence::finishSequenceRT() {
   if (pvtSequenceOwner == this) {
-    failStepRT(ERROR_AXIS_BUSY, "Sequence exited during PVT.");
-    return;
+    if (!pvtCtrl_ || pvtCtrl_->getBusy() ||
+        pvtCtrl_->runGeneration() != rtPvtRunGeneration_ ||
+        pvtCtrl_->abortGeneration() != rtPvtAbortGeneration_ || pvtCtrl_->getErrorID()) {
+      failStepRT(ERROR_AXIS_BUSY, "Sequence exited during PVT or PVT failed.");
+      return;
+    }
+    pvtSequenceOwner = nullptr;
   }
   if (rtChildSeq_) {
     rtChildSeq_->stopRT();

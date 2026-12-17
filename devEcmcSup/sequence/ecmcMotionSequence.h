@@ -39,7 +39,10 @@ enum ecmcSeqAction {
   ECMC_SEQ_ACTION_BRANCH_ITEM = 18,
   ECMC_SEQ_ACTION_GOTO_STEP = 19,
   ECMC_SEQ_ACTION_MOVE_PVT = 20,
-  ECMC_SEQ_ACTION_ARM_PVT_TRIGGER = 21
+  ECMC_SEQ_ACTION_ARM_PVT_TRIGGER = 21,
+  ECMC_SEQ_ACTION_WAIT_PVT_DONE = 22,
+  ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE = 23,
+  ECMC_SEQ_ACTION_ABORT_PVT = 24
 };
 
 enum ecmcSeqCompareOp {
@@ -379,6 +382,8 @@ private:
   std::atomic<int> requestStepSetPending_ {0};
   std::atomic<int> requestStepSetConfigured_ {-1};
   unsigned int rtPvtAbortGeneration_ = 0;
+  unsigned int rtPvtRunGeneration_ = 0;
+  size_t rtPvtExpectedTriggers_ = 0;
   bool rtPvtTriggerArmed_ = false;
   double rtPvtTriggerStart_ = 0, rtPvtTriggerPeriod_ = 0, rtPvtTriggerPulse_ = 0;
   size_t rtPvtTriggerCount_ = 0;

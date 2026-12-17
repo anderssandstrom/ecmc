@@ -58,6 +58,10 @@ class ecmcPVTController: public ecmcDataLink {
     void   restoreSequenceTrigger();
     bool   containsAxis(ecmcAxisBase *axis) const;
     unsigned int abortGeneration() const { return abortGeneration_; }
+    unsigned int runGeneration() const { return runGeneration_; }
+    bool triggersDone(size_t count) const {
+      return count && static_cast<size_t>(softTrigger_) >= count && (newTrg_ || !busy_);
+    }
     void   errorReset();
     int    abortPVT();
     int    setData(std::shared_ptr<ecmcDataAccess> entry, int entryIndex, int bitIndex);
@@ -93,6 +97,7 @@ class ecmcPVTController: public ecmcDataLink {
     ecmcPVTSMType stateOld_;
     bool busy_;
     unsigned int abortGeneration_ = 0;
+    unsigned int runGeneration_ = 0;
     bool sequenceTriggerActive_ = false;
     double savedTriggerStart_ = 0, savedTriggerEnd_ = 0;
     double savedTriggerPeriod_ = 0, savedTriggerDuration_ = 0;
