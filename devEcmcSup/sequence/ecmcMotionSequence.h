@@ -37,7 +37,8 @@ enum ecmcSeqAction {
   ECMC_SEQ_ACTION_EXIT_ITEM = 16,
   ECMC_SEQ_ACTION_SET_ENC_HOMED = 17,
   ECMC_SEQ_ACTION_BRANCH_ITEM = 18,
-  ECMC_SEQ_ACTION_GOTO_STEP = 19
+  ECMC_SEQ_ACTION_GOTO_STEP = 19,
+  ECMC_SEQ_ACTION_MOVE_PVT = 20
 };
 
 enum ecmcSeqCompareOp {
@@ -376,6 +377,7 @@ private:
   std::atomic<int> requestReset_ {0};
   std::atomic<int> requestStepSetPending_ {0};
   std::atomic<int> requestStepSetConfigured_ {-1};
+  unsigned int rtPvtAbortGeneration_ = 0;
   bool rtStepEntered_ = false;
   double rtStepElapsedMs_ = 0.0;
   ecmcMotionSequence *rtChildSeq_ = nullptr;

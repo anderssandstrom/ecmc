@@ -394,6 +394,11 @@ void ecmcPVTController::execute() {
   }
 }
 
+bool ecmcPVTController::containsAxis(ecmcAxisBase *axis) const {
+  for (auto *bound : axes_) if (bound == axis) return true;
+  return false;
+}
+
 int ecmcPVTController::startBoundProfile() {
   if (busy_ || state_ != ECMC_PVT_IDLE) return ERROR_AXIS_BUSY;
   if (getErrorID()) return getErrorID();
@@ -572,6 +577,7 @@ int ecmcPVTController::anyAxisInterlocked() {
 
 int ecmcPVTController::abortPVT() {
   if (state_ == ECMC_PVT_ABORT) return 0;
+  ++abortGeneration_;
   const size_t axisCount = axes_.size();
   for(size_t i = 0; i < axisCount; i++ ) {
     auto * const axis = axes_[i];

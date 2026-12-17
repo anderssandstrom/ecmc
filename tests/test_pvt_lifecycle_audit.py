@@ -120,6 +120,7 @@ program += '\n' + '\n'.join(method(sig) for sig in (
     'void ecmcPVTController::clearPVTAxes()',
     'void ecmcPVTController::setExecute(',
     'void ecmcPVTController::execute()',
+    'bool ecmcPVTController::containsAxis(',
     'int ecmcPVTController::startBoundProfile()',
     'bool  ecmcPVTController::getBusy()',
     'int ecmcPVTController::triggMoveAxesToStart()',
@@ -245,9 +246,12 @@ int main() {
     ecmcPVTController controller(nullptr, .001);
     controller.addAxis(&first);
     controller.addAxis(&second);
-    bool pass = controller.startBoundProfile() == 0;
+    bool pass = controller.containsAxis(&first) && controller.containsAxis(&second);
+    const auto generation = controller.abortGeneration();
+    pass &= controller.startBoundProfile() == 0;
     pass &= controller.startBoundProfile() == ERROR_AXIS_BUSY;
     controller.abortPVT();
+    pass &= controller.abortGeneration() == generation + 1;
     controller.execute();
     pass &= !controller.getBusy();
     pass &= controller.startBoundProfile() == 0;

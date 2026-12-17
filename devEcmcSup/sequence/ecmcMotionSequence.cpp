@@ -38,6 +38,8 @@ struct SequenceMotionOwner {
   unsigned int motorRequest = 0;
 };
 SequenceMotionOwner motionOwners[ECMC_MAX_AXES];
+// Only the RT sequence runner accesses this owner.
+ecmcMotionSequence *pvtSequenceOwner = nullptr;
 
 bool ownerCurrent(int id) {
   const auto &owner = motionOwners[id];
@@ -55,6 +57,10 @@ bool isSequenceMotion(int action) {
 }
 
 void releaseSequenceMotion(ecmcMotionSequence *sequence, bool stop) {
+  if (pvtSequenceOwner == sequence) {
+    if (stop && pvtCtrl_ && pvtCtrl_->getBusy()) pvtCtrl_->abortPVT();
+    pvtSequenceOwner = nullptr;
+  }
   for (int id = 0; id < ECMC_MAX_AXES; ++id) {
     auto &owner = motionOwners[id];
     if (owner.sequence != sequence) continue;
@@ -112,7 +118,7 @@ bool actionNeedsAxis(int action) {
 }
 
 bool validAction(int action) {
-  return action >= ECMC_SEQ_ACTION_NOP && action <= ECMC_SEQ_ACTION_GOTO_STEP;
+  return action >= ECMC_SEQ_ACTION_NOP && action <= ECMC_SEQ_ACTION_MOVE_PVT;
 }
 
 std::string getArgValue(const char *args, const char *key) {
@@ -420,6 +426,7 @@ bool rewriteBranchTargets(ecmcSeqStep *step,
 
 int actionFromText(const std::string &action) {
   const std::string text = lowerText(action);
+  if (text == "move_pvt") return ECMC_SEQ_ACTION_MOVE_PVT;
   if (text == "nop") return ECMC_SEQ_ACTION_NOP;
   if (text == "reset" || text == "mc_reset") return ECMC_SEQ_ACTION_MC_RESET;
   if (text == "power" || text == "mc_power") return ECMC_SEQ_ACTION_MC_POWER;
@@ -893,6 +900,7 @@ int ecmcMotionSequence::parseCommandLine(const char *line) {
   if (!onError.empty()) copyText(parsed.onError, sizeof(parsed.onError), onError.c_str());
 
   switch (action) {
+  case ECMC_SEQ_ACTION_MOVE_PVT:
   case ECMC_SEQ_ACTION_NOP:
     break;
   case ECMC_SEQ_ACTION_MC_RESET:
@@ -1134,6 +1142,7 @@ void ecmcMotionSequence::formatStepCommandLine(int stepIndex,
   case ECMC_SEQ_ACTION_SET_ENC_HOMED: action = "set_enc_homed"; break;
   case ECMC_SEQ_ACTION_BRANCH_ITEM: action = "branch_item"; break;
   case ECMC_SEQ_ACTION_GOTO_STEP: action = "goto_step"; break;
+  case ECMC_SEQ_ACTION_MOVE_PVT: action = "move_pvt"; break;
   case ECMC_SEQ_ACTION_ARM_POS_TRIGGER: action = "arm_pos_trigger"; break;
   case ECMC_SEQ_ACTION_WAIT_TRIGGER_DONE: action = "wait_trigger_done"; break;
   case ECMC_SEQ_ACTION_ARM_TIME_TRIGGER: action = "arm_time_trigger"; break;
@@ -1157,6 +1166,9 @@ void ecmcMotionSequence::formatStepCommandLine(int stepIndex,
   const std::string falseText = falseTarget.empty() ? std::to_string(step.branchFalseStep) : falseTarget;
 
   switch (step.action) {
+  case ECMC_SEQ_ACTION_MOVE_PVT:
+    snprintf(buffer, bytes, "%d: move_pvt timeout=%g", stepIndex, step.timeoutMs);
+    break;
   case ECMC_SEQ_ACTION_MC_RESET:
   case ECMC_SEQ_ACTION_MC_HOME:
   case ECMC_SEQ_ACTION_MC_HALT:
@@ -1302,6 +1314,9 @@ int ecmcMotionSequence::prepareStep(int stepIndex, ecmcSeqStep &step) {
     step.waitForDone = atoi(waitText.c_str()) ? 1 : 0;
   }
 
+  if (step.action == ECMC_SEQ_ACTION_MOVE_PVT && !step.waitForDone) {
+    return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "move_pvt currently requires wait=1.");
+  }
   if (step.action == ECMC_SEQ_ACTION_SET_ITEM ||
       step.action == ECMC_SEQ_ACTION_WAIT_ITEM ||
       step.action == ECMC_SEQ_ACTION_EXIT_ITEM) {
@@ -2203,6 +2218,18 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
   ecmcAxisBase *motionAxis = nullptr;
   unsigned int requestBefore = 0;
   if (axisWrite && step.axis >= 0 && step.axis < ECMC_MAX_AXES && axes[step.axis]) {
+    if (pvtCtrl_ && pvtCtrl_->getBusy() && pvtCtrl_->containsAxis(axes[step.axis])) {
+      if (step.action == ECMC_SEQ_ACTION_MC_HALT) {
+        if (pvtSequenceOwner && pvtSequenceOwner != this) {
+          failStepRT(ERROR_AXIS_BUSY, "PVT group owned by another sequence.");
+          return;
+        }
+        pvtCtrl_->abortPVT();
+        return;
+      }
+      failStepRT(ERROR_AXIS_BUSY, "Axis belongs to an active PVT group.");
+      return;
+    }
     auto &owner = motionOwners[step.axis];
     if (owner.sequence && !ownerCurrent(step.axis)) owner = SequenceMotionOwner();
     if (owner.sequence && owner.sequence != this && owner.axis->getBusy()) {
@@ -2237,6 +2264,30 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
   };
 
   switch (step.action) {
+  case ECMC_SEQ_ACTION_MOVE_PVT:
+    if (entering) {
+      if (!pvtCtrl_ || pvtSequenceOwner) {
+        failStepRT(ERROR_AXIS_BUSY, "PVT controller unavailable or owned.");
+        break;
+      }
+      const int error = pvtCtrl_->startBoundProfile();
+      if (error) {
+        failStepRT(error, "PVT start failed.");
+        break;
+      }
+      pvtSequenceOwner = this;
+      rtPvtAbortGeneration_ = pvtCtrl_->abortGeneration();
+    } else if (!pvtCtrl_ || pvtSequenceOwner != this) {
+      failStepRT(ERROR_AXIS_BUSY, "PVT ownership lost.");
+    } else if (pvtCtrl_->getErrorID() ||
+               pvtCtrl_->abortGeneration() != rtPvtAbortGeneration_) {
+      failStepRT(pvtCtrl_->getErrorID() ? pvtCtrl_->getErrorID() : ERROR_AXIS_BUSY,
+                 "PVT failed or aborted.");
+    } else if (!pvtCtrl_->getBusy()) {
+      pvtSequenceOwner = nullptr;
+      advanceStepRT();
+    }
+    break;
   case ECMC_SEQ_ACTION_NOP:
     advanceStepRT();
     break;
@@ -2465,6 +2516,7 @@ void ecmcMotionSequence::advanceStepRT() {
 bool ecmcMotionSequence::jumpToConfiguredStepRT(int configuredStepIndex) {
   for (size_t i = 0; i < activePlan_.size(); ++i) {
     if (activePlan_[i].sourceStepIndex == configuredStepIndex) {
+      if (pvtSequenceOwner == this) return false;
       if (rtChildSeq_) rtChildSeq_->stopRT();
       rtChildSeq_ = nullptr;
       resetStepRuntimeRT();
@@ -2476,6 +2528,10 @@ bool ecmcMotionSequence::jumpToConfiguredStepRT(int configuredStepIndex) {
 }
 
 void ecmcMotionSequence::finishSequenceRT() {
+  if (pvtSequenceOwner == this) {
+    failStepRT(ERROR_AXIS_BUSY, "Sequence exited during PVT.");
+    return;
+  }
   if (rtChildSeq_) {
     rtChildSeq_->stopRT();
     rtChildSeq_ = nullptr;

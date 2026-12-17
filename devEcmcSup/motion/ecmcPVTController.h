@@ -53,6 +53,8 @@ class ecmcPVTController: public ecmcDataLink {
     bool   getBusy();
     // RT-only entry point for a previously bound profile.
     int    startBoundProfile();
+    bool   containsAxis(ecmcAxisBase *axis) const;
+    unsigned int abortGeneration() const { return abortGeneration_; }
     void   errorReset();
     int    abortPVT();
     int    setData(std::shared_ptr<ecmcDataAccess> entry, int entryIndex, int bitIndex);
@@ -87,6 +89,7 @@ class ecmcPVTController: public ecmcDataLink {
     ecmcPVTSMType state_;
     ecmcPVTSMType stateOld_;
     bool busy_;
+    unsigned int abortGeneration_ = 0;
     bool triggerDefined_;
     bool triggerValidatedOK_;
     size_t triggerEcEntryIndex_;
