@@ -58,7 +58,10 @@ bool isSequenceMotion(int action) {
 
 void releaseSequenceMotion(ecmcMotionSequence *sequence, bool stop) {
   if (pvtSequenceOwner == sequence) {
-    if (stop && pvtCtrl_ && pvtCtrl_->getBusy()) pvtCtrl_->abortPVT();
+    if (pvtCtrl_) {
+      if (stop && pvtCtrl_->sequenceOwned() && pvtCtrl_->getBusy()) pvtCtrl_->abortPVT();
+      pvtCtrl_->setSequenceOwned(false);
+    }
     pvtSequenceOwner = nullptr;
   }
   for (int id = 0; id < ECMC_MAX_AXES; ++id) {
@@ -2328,7 +2331,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     break;
   case ECMC_SEQ_ACTION_MOVE_PVT:
     if (entering) {
-      if (!pvtCtrl_ || pvtSequenceOwner) {
+      if (!pvtCtrl_ || pvtSequenceOwner || pvtCtrl_->asynReserved()) {
         failStepRT(ERROR_AXIS_BUSY, "PVT controller unavailable or owned.");
         break;
       }
@@ -2351,6 +2354,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
         break;
       }
       pvtSequenceOwner = this;
+      pvtCtrl_->setSequenceOwned(true);
       rtPvtAbortGeneration_ = pvtCtrl_->abortGeneration();
       rtPvtRunGeneration_ = pvtCtrl_->runGeneration();
       if (!step.waitForDone) advanceStepRT();
@@ -2361,6 +2365,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
       failStepRT(pvtCtrl_->getErrorID() ? pvtCtrl_->getErrorID() : ERROR_AXIS_BUSY,
                  "PVT failed or aborted.");
     } else if (!pvtCtrl_->getBusy()) {
+      pvtCtrl_->setSequenceOwned(false);
       pvtSequenceOwner = nullptr;
       advanceStepRT();
     }
@@ -2369,6 +2374,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     if (!pvtCtrl_ || pvtSequenceOwner != this) {
       failStepRT(ERROR_AXIS_BUSY, "No owned PVT to wait for.");
     } else if (!pvtCtrl_->getBusy()) {
+      pvtCtrl_->setSequenceOwned(false);
       pvtSequenceOwner = nullptr;
       advanceStepRT();
     }
@@ -2392,6 +2398,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
       rtPvtAbortGeneration_ = pvtCtrl_->abortGeneration();
     }
     if (!pvtCtrl_->getBusy()) {
+      pvtCtrl_->setSequenceOwned(false);
       pvtSequenceOwner = nullptr;
       advanceStepRT();
     }
@@ -2643,6 +2650,7 @@ void ecmcMotionSequence::finishSequenceRT() {
       failStepRT(ERROR_AXIS_BUSY, "Sequence exited during PVT or PVT failed.");
       return;
     }
+    pvtCtrl_->setSequenceOwned(false);
     pvtSequenceOwner = nullptr;
   }
   if (rtChildSeq_) {

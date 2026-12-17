@@ -60,6 +60,27 @@ const static unsigned reportedFeatureBits =
   FEATURE_BITS_V2;
 
 namespace {
+// Motor-controller commands are serialized by the asyn port. Reserve the
+// shared PVT engine across each non-RT operation, without holding the RT
+// mutex during allocation, callbacks or per-axis work. Nested abort is allowed.
+class AsynPVTReservation {
+ public:
+  explicit AsynPVTReservation(ecmcPVTController *controller) : controller_(controller) {
+    if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+    acquired_ = !controller_ || controller_->beginAsynOperation();
+    if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+  }
+  ~AsynPVTReservation() {
+    if (!controller_ || !acquired_) return;
+    if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+    controller_->endAsynOperation();
+    if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+  }
+  bool acquired() const { return acquired_; }
+ private:
+  ecmcPVTController *controller_;
+  bool acquired_;
+};
 // Called with the motor record locked, immediately before delivering its first
 // healthy status. Preserve other alarms; only discard stale startup COMM state.
 void clearStartupCommunicationAlarm(motorRecord *record) {
@@ -776,6 +797,8 @@ void ecmcMotorRecordController::readEcmcControllerStatus(){
 }
 
 void ecmcMotorRecordController::profilePoll() {
+  // No asyn status tracking or aborts for sequencer-owned executions.
+  if (!profileInProgress_) return;
 
   if(profileInProgress_ && ctrlLocal.pvtErrorId)  {    
     abortProfile();
@@ -1022,6 +1045,8 @@ asynStatus ecmcMotorRecordController::writeInt32(asynUser *pasynUser, epicsInt32
 
 asynStatus ecmcMotorRecordController::abortProfile()
 {
+  AsynPVTReservation reservation(pvtCtrl_);
+  if (!reservation.acquired()) return asynError;
   LOGINFO("%s/%s:%d: INFO: abortProfile().\n",
           __FILE__,
           __FUNCTION__,
@@ -1040,12 +1065,14 @@ asynStatus ecmcMotorRecordController::abortProfile()
   if(pvtController_) {
     if (ecmcRTMutex)epicsMutexLock(ecmcRTMutex);
     pvtController_->abortPVT();
+    pvtController_->setAsynRunPending(false);
     // Keep bindings until the RT controller confirms standstill.
     if (!pvtController_->getBusy()) pvtController_->clearPVTAxes();
     if (ecmcRTMutex)epicsMutexUnlock(ecmcRTMutex);
   }
 
-  setIntegerParam(profileExecuteState_, PROFILE_STATUS_UNDEFINED);
+  setProfileInProgress(false);
+  setIntegerParam(profileExecuteState_, PROFILE_EXECUTE_DONE);
   setIntegerParam(profileReadbackStatus_, PROFILE_STATUS_UNDEFINED);
   setIntegerParam(profileCurrentPoint_, 0);
   setIntegerParam(profileActualPulses_, 0);
@@ -1057,6 +1084,8 @@ asynStatus ecmcMotorRecordController::abortProfile()
 }
 
 asynStatus ecmcMotorRecordController::buildProfile() {
+  AsynPVTReservation reservation(pvtCtrl_);
+  if (!reservation.acquired()) return asynError;
 
   LOGINFO("%s/%s:%d: INFO: buildProfile().\n",
           __FILE__,
@@ -1084,7 +1113,7 @@ asynStatus ecmcMotorRecordController::buildProfile() {
     return asynError;
   }
 
-  if(pvtController_->getBusy()) {
+  if(pvtController_->getBusy() || profileInProgress_) {
     setProfileMessage(profileMessage_, sizeof(profileMessage_), "Profile busy, command ignored..\n");
     setStringParam(profileBuildMessage_, profileMessage_);
     callParamCallbacks();
@@ -1145,12 +1174,14 @@ asynStatus ecmcMotorRecordController::buildProfile() {
 // Override in order to be able to handle status from pAxis->initializeProfile()
 asynStatus ecmcMotorRecordController::initializeProfile(size_t maxProfilePoints)
 {  
+  AsynPVTReservation reservation(pvtCtrl_);
+  if (!reservation.acquired()) return asynError;
   LOGINFO("%s/%s:%d: INFO: initializeProfile(maxPoints=%zu).\n",
           __FILE__,
           __FUNCTION__,
           __LINE__,
           maxProfilePoints);
-  if (pvtController_ && pvtController_->getBusy()) return asynError;
+  if (pvtCtrl_ && (pvtCtrl_->getBusy() || profileInProgress_)) return asynError;
   profileInProgress_ = false;
   // An ecmcPvtSequence is needed to keep track of time and outputs and other things...
   
@@ -1162,7 +1193,9 @@ asynStatus ecmcMotorRecordController::initializeProfile(size_t maxProfilePoints)
     return asynError;
   }
 
-  ecmcPVTController * pvtCtrl = new ecmcPVTController(asynPort, getEcmcSampleTimeMS()/1000);
+  // Reuse the shared engine, preserving registered independent profiles.
+  const bool createdController = !pvtCtrl_;
+  ecmcPVTController *pvtCtrl = pvtCtrl_ ? pvtCtrl_ : new ecmcPVTController(asynPort, getEcmcSampleTimeMS()/1000);
   if( !pvtCtrl ) {
     LOGERR("%s/%s:%d: ERROR: Profile initialization failed: could not create PVT controller.\n",
            __FILE__,
@@ -1179,7 +1212,7 @@ asynStatus ecmcMotorRecordController::initializeProfile(size_t maxProfilePoints)
            __LINE__,
            getErrorString(errorCode),
            errorCode);
-    delete pvtCtrl;
+    if (createdController) delete pvtCtrl;
     return asynError;
   }
 
@@ -1261,6 +1294,8 @@ asynStatus ecmcMotorRecordController::writeFloat64Array(asynUser *pasynUser, epi
 }
 
 asynStatus ecmcMotorRecordController::executeProfile() {
+  AsynPVTReservation reservation(pvtCtrl_);
+  if (!reservation.acquired()) return asynError;
   if(!profileInitialized_) {
     LOGERR("%s/%s:%d: ERROR: Profile execute rejected: profile is not initialized.\n",
            __FILE__,
@@ -1294,7 +1329,7 @@ asynStatus ecmcMotorRecordController::executeProfile() {
            __LINE__);
     return asynError;
   }
-  if(pvtController_->getBusy()) {
+  if(pvtController_->getBusy() || profileInProgress_) {
     LOGERR("%s/%s:%d: ERROR: Profile execute rejected: profile move is busy.\n",
            __FILE__,
            __FUNCTION__,
@@ -1368,6 +1403,7 @@ asynStatus ecmcMotorRecordController::executeProfile() {
   if (ecmcRTMutex)epicsMutexLock(ecmcRTMutex);
   pvtController_->setExecute(0);
   pvtController_->setExecute(1);
+  pvtController_->setAsynRunPending(true);
   if (ecmcRTMutex)epicsMutexUnlock(ecmcRTMutex);
   profileInProgress_ = true;
   setIntegerParam(profileExecuteState_, PROFILE_EXECUTE_MOVE_START);
@@ -1417,6 +1453,11 @@ asynStatus ecmcMotorRecordController::readbackProfile() {
 
 void ecmcMotorRecordController::setProfileInProgress(bool progress) {
   profileInProgress_ = progress;
+  if (!progress && pvtController_) {
+    if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+    pvtController_->setAsynRunPending(false);
+    if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+  }
   ecmcMotorRecordAxis *pAxis = NULL;
   // Check axes related information
   for (int axis = 0; axis < numAxes_; axis++) {

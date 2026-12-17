@@ -69,6 +69,17 @@ class ecmcPVTController: public ecmcDataLink {
     int bindIndependentProfile(const ProfileBinding *bindings, size_t count);
     void restoreIndependentBindings();
     bool independentBindingsActive() const;
+    // Access under the existing RT exclusion, or from the RT sequence runner.
+    bool sequenceOwned() const { return sequenceOwned_; }
+    void setSequenceOwned(bool owned) { sequenceOwned_ = owned; }
+    bool asynReserved() const { return asynOperationDepth_ || asynRunPending_; }
+    bool beginAsynOperation() {
+      if (sequenceOwned_ || independentBindingsActive()) return false;
+      ++asynOperationDepth_;
+      return true;
+    }
+    void endAsynOperation() { if (asynOperationDepth_) --asynOperationDepth_; }
+    void setAsynRunPending(bool pending) { asynRunPending_ = pending; }
     // Time arguments are seconds, relative to interpolation start.
     int    startTriggeredBoundProfile(double start, double period, size_t count, double pulse);
     void   restoreSequenceTrigger();
@@ -112,6 +123,9 @@ class ecmcPVTController: public ecmcDataLink {
     ecmcPVTSMType state_;
     ecmcPVTSMType stateOld_;
     bool busy_;
+    bool sequenceOwned_ = false;
+    unsigned int asynOperationDepth_ = 0;
+    bool asynRunPending_ = false;
     struct IndependentBindings {
       std::vector<ecmcAxisBase*> savedAxes;
       std::vector<ecmcAxisPVTSequence*> savedObjects;

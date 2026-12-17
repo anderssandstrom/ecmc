@@ -293,7 +293,14 @@ int addPVTProfilePoint(int id, int axis, double timeMs, double position, double 
 int compilePVTProfile(int id) {
   if (!validPVTId(id) || !pvtDrafts[id] || pvtDrafts[id]->axes.empty())
     return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
-  if (!pvtCtrl_) return ERROR_PVT_CTRL_NULL;
+  // Independent profiles do not require asyn motor ProfileMove initialization.
+  if (!pvtCtrl_) {
+    if (!asynPort || !std::isfinite(mcuFrequency) || mcuFrequency <= 0)
+      return ERROR_PVT_CTRL_NULL;
+    auto controller = std::unique_ptr<ecmcPVTController>(new ecmcPVTController(asynPort, 1.0 / mcuFrequency));
+    if (controller->getErrorID()) return controller->getErrorID();
+    pvtCtrl_ = controller.release();
+  }
   auto profile = std::unique_ptr<ecmcPVTProfileStore::Profile>(new ecmcPVTProfileStore::Profile);
   for (const auto &a : pvtDrafts[id]->axes) {
     CHECK_AXIS_RETURN_IF_ERROR(a.axis);

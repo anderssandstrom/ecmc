@@ -313,6 +313,26 @@ int main() {
     std::cout << (pass ? "PASS " : "FAIL ") << "independent binding restoration" << std::endl;
     failures += !pass;
   }
+  // Non-RT reservation excludes sequence ownership without RT locking.
+  {
+    ecmcPVTController controller(nullptr, .001);
+    bool pass = controller.beginAsynOperation() && controller.asynReserved();
+    pass &= controller.beginAsynOperation();
+    controller.endAsynOperation();
+    pass &= controller.asynReserved();
+    controller.endAsynOperation();
+    pass &= !controller.asynReserved();
+    controller.setAsynRunPending(true);
+    pass &= controller.asynReserved();
+    controller.setAsynRunPending(false);
+    controller.setSequenceOwned(true);
+    pass &= !controller.beginAsynOperation();
+    controller.setSequenceOwned(false);
+    pass &= controller.beginAsynOperation();
+    controller.endAsynOperation();
+    std::cout << (pass ? "PASS " : "FAIL ") << "asyn sequence arbitration" << std::endl;
+    failures += !pass;
+  }
   // Trigger timing must follow interpolation, not the positioning phase.
   {
     ecmcAxisBase first;
