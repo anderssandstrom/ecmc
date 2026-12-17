@@ -34,6 +34,7 @@ enum ecmcPVTSMType {
 #include "ecmcAxisPVTSequence.h"
 #include "ecmcAxisBase.h"
 #include <vector>
+#include "ecmcPVTProfileStore.h"
 
 class ecmcMotionStateYamlWriter;
 
@@ -59,6 +60,11 @@ class ecmcPVTController: public ecmcDataLink {
     };
     // Non-RT configuration; allocate only when independent profiles are used.
     void prepareIndependentBindings();
+    // Startup only; ownership transfers to the controller on publication.
+    bool registerProfile(unsigned int id, std::unique_ptr<ecmcPVTProfileStore::Profile> profile);
+    bool hasProfile(unsigned int id) const;
+    int selectProfile(unsigned int id, ecmcAxisBase *const *axisTable, size_t axisCount);
+    int startIndependentBoundProfile();
     // RT-only, caller supplies an already prepared group.
     int bindIndependentProfile(const ProfileBinding *bindings, size_t count);
     void restoreIndependentBindings();
@@ -114,6 +120,7 @@ class ecmcPVTController: public ecmcDataLink {
       bool active = false;
     };
     std::unique_ptr<IndependentBindings> independent_;
+    std::unique_ptr<ecmcPVTProfileStore> profiles_;
     unsigned int abortGeneration_ = 0;
     unsigned int runGeneration_ = 0;
     bool sequenceTriggerActive_ = false;

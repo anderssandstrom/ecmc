@@ -102,6 +102,7 @@ struct ecmcSeqStep {
   double deceleration = 0.0;
   double timeoutMs = 0.0;
   int32_t cmdData = 0;
+  int32_t pvtProfileId = -1;
   int32_t enable = 1;
   int32_t waitForDone = 1;
   int32_t compareOp = ECMC_SEQ_CMP_EQ;

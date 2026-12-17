@@ -413,6 +413,54 @@ void ecmcPVTController::prepareIndependentBindings() {
   independent_ = std::move(storage);
 }
 
+bool ecmcPVTController::registerProfile(unsigned int id,
+    std::unique_ptr<ecmcPVTProfileStore::Profile> profile) {
+  if (busy_ || independentBindingsActive() || !profile || id >= ecmcPVTProfileStore::Capacity ||
+      profile->axes.empty() || profile->axes.size() > ECMC_MAX_AXES) return false;
+  for (const auto &entry : profile->axes)
+    if (entry.axis < 0 || entry.axis >= ECMC_MAX_AXES || !entry.trajectory) return false;
+  prepareIndependentBindings();
+  if (!profiles_) profiles_.reset(new ecmcPVTProfileStore);
+  return profiles_->publish(id, std::move(profile));
+}
+
+bool ecmcPVTController::hasProfile(unsigned int id) const {
+  return profiles_ && profiles_->get(id);
+}
+
+int ecmcPVTController::selectProfile(unsigned int id,
+    ecmcAxisBase *const *axisTable, size_t axisCount) {
+  if (!hasProfile(id) || !axisTable) return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  const auto *profile = profiles_->get(id);
+  if (profile->axes.size() > ECMC_MAX_AXES) return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  ProfileBinding bindings[ECMC_MAX_AXES];
+  size_t n = 0;
+  for (const auto &entry : profile->axes) {
+    if (entry.axis < 0 || static_cast<size_t>(entry.axis) >= axisCount)
+      return ERROR_PVT_CTRL_AXIS_NULL;
+    bindings[n++] = {axisTable[entry.axis], entry.trajectory.get()};
+  }
+  return bindIndependentProfile(bindings, n);
+}
+
+int ecmcPVTController::startIndependentBoundProfile() {
+  if (!independentBindingsActive() || busy_ || sequenceTriggerActive_)
+    return ERROR_AXIS_BUSY;
+  savedTriggerStart_ = triggerStartTime_;
+  savedTriggerEnd_ = triggerEndTime_;
+  savedTriggerPeriod_ = triggerTimeBetween_;
+  savedTriggerDuration_ = triggerDuration_;
+  savedTriggerCount_ = triggerCount_;
+  sequenceTriggerActive_ = true;
+  setTriggerInfo(-1, -1, -1, 0);
+  const int error = startBoundProfile();
+  if (error) {
+    restoreSequenceTrigger();
+    restoreIndependentBindings();
+  }
+  return error;
+}
+
 bool ecmcPVTController::independentBindingsActive() const {
   return independent_ && independent_->active;
 }

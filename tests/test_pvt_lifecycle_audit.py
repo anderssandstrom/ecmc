@@ -117,6 +117,21 @@ struct ecmcAxisBase {
   int setCommand(int) { return 0; }
 };
 '''
+program += r'''
+class ecmcPVTProfileStore {
+public:
+  static constexpr unsigned int Capacity = 32;
+  struct AxisProfile { int axis; std::unique_ptr<ecmcAxisPVTSequence> trajectory; };
+  struct Profile { std::vector<AxisProfile> axes; };
+  std::unique_ptr<Profile> entry;
+  bool publish(unsigned int id, std::unique_ptr<Profile> p) {
+    if (id || entry) return false;
+    entry = std::move(p);
+    return true;
+  }
+  const Profile *get(unsigned int id) const { return id ? nullptr : entry.get(); }
+};
+'''
 program += '\n'.join(line for line in header.splitlines() if not line.startswith('#include'))
 program += '\n' + '\n'.join(method(sig) for sig in (
     'ecmcPVTController::ecmcPVTController(',
@@ -127,6 +142,10 @@ program += '\n' + '\n'.join(method(sig) for sig in (
     'void ecmcPVTController::execute()',
     'bool ecmcPVTController::containsAxis(',
     'void ecmcPVTController::prepareIndependentBindings()',
+    'bool ecmcPVTController::registerProfile(',
+    'bool ecmcPVTController::hasProfile(',
+    'int ecmcPVTController::selectProfile(',
+    'int ecmcPVTController::startIndependentBoundProfile()',
     'bool ecmcPVTController::independentBindingsActive()',
     'int ecmcPVTController::bindIndependentProfile(',
     'void ecmcPVTController::restoreIndependentBindings()',

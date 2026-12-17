@@ -910,10 +910,17 @@ int ecmcMotionSequence::parseCommandLine(const char *line) {
     if (readDoubleKey(argsTokens, "count", &doubleValue)) parsed.acceleration = doubleValue;
     if (readDoubleKey(argsTokens, "pulse", &doubleValue)) parsed.deceleration = doubleValue;
     break;
+  case ECMC_SEQ_ACTION_MOVE_PVT: {
+    const auto profile = valueForKey(argsTokens, "profile");
+    if (!profile.empty()) {
+      if (!argText.empty()) argText += ";";
+      argText += "profile=" + profile;
+    }
+    break;
+  }
   case ECMC_SEQ_ACTION_WAIT_PVT_DONE:
   case ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE:
   case ECMC_SEQ_ACTION_ABORT_PVT:
-  case ECMC_SEQ_ACTION_MOVE_PVT:
   case ECMC_SEQ_ACTION_NOP:
     break;
   case ECMC_SEQ_ACTION_MC_RESET:
@@ -1187,7 +1194,10 @@ void ecmcMotionSequence::formatStepCommandLine(int stepIndex,
     snprintf(buffer, bytes, "%d: arm_pvt_trigger start=%g period=%g count=%g pulse=%g", stepIndex, step.position, step.velocity, step.acceleration, step.deceleration);
     break;
   case ECMC_SEQ_ACTION_MOVE_PVT:
-    snprintf(buffer, bytes, "%d: move_pvt timeout=%g", stepIndex, step.timeoutMs);
+    snprintf(buffer, bytes, "%d: move_pvt timeout=%g%s%s%s%s", stepIndex, step.timeoutMs,
+             wait.empty() ? "" : " wait=", wait.c_str(),
+             getArgValue(step.args, "profile").empty() ? "" : " profile=",
+             getArgValue(step.args, "profile").c_str());
     break;
   case ECMC_SEQ_ACTION_MC_RESET:
   case ECMC_SEQ_ACTION_MC_HOME:
@@ -1334,6 +1344,19 @@ int ecmcMotionSequence::prepareStep(int stepIndex, ecmcSeqStep &step) {
     step.waitForDone = atoi(waitText.c_str()) ? 1 : 0;
   }
 
+  if (step.action == ECMC_SEQ_ACTION_MOVE_PVT) {
+    const auto profile = getArgValue(step.args, "profile");
+    step.pvtProfileId = -1;
+    if (!profile.empty()) {
+      char *end = nullptr;
+      const long id = std::strtol(profile.c_str(), &end, 10);
+      if (!end || *end || end == profile.c_str() || id < 0 ||
+          id >= static_cast<long>(ecmcPVTProfileStore::Capacity)) {
+        return setError(ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE, "Invalid PVT profile ID.");
+      }
+      step.pvtProfileId = static_cast<int32_t>(id);
+    }
+  }
   if (step.action == ECMC_SEQ_ACTION_ARM_PVT_TRIGGER &&
       (!std::isfinite(step.position) || !std::isfinite(step.velocity) ||
        !std::isfinite(step.acceleration) || !std::isfinite(step.deceleration) ||
@@ -2309,13 +2332,21 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
         failStepRT(ERROR_AXIS_BUSY, "PVT controller unavailable or owned.");
         break;
       }
+      if (step.pvtProfileId >= 0) {
+        const int bindError = pvtCtrl_->selectProfile(step.pvtProfileId, axes, ECMC_MAX_AXES);
+        if (bindError) {
+          failStepRT(bindError, "PVT profile selection failed.");
+          break;
+        }
+      }
       rtPvtExpectedTriggers_ = rtPvtTriggerArmed_ ? rtPvtTriggerCount_ : 0;
       const int error = rtPvtTriggerArmed_ ?
         pvtCtrl_->startTriggeredBoundProfile(rtPvtTriggerStart_, rtPvtTriggerPeriod_,
                                              rtPvtTriggerCount_, rtPvtTriggerPulse_) :
-        pvtCtrl_->startBoundProfile();
+        (step.pvtProfileId >= 0 ? pvtCtrl_->startIndependentBoundProfile() : pvtCtrl_->startBoundProfile());
       rtPvtTriggerArmed_ = false;
       if (error) {
+        if (step.pvtProfileId >= 0) pvtCtrl_->restoreIndependentBindings();
         failStepRT(error, "PVT start failed.");
         break;
       }
