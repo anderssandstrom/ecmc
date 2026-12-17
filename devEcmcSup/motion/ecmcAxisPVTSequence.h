@@ -63,7 +63,7 @@ class ecmcPvtSegment {
     // Calc coeffs
     bool build() {
       timeSpan_ = endPnt_->time_ - startPnt_->time_;
-      if (timeSpan_ < 0) {
+      if (!std::isfinite(timeSpan_) || timeSpan_ <= 0) {
         return false;
       }
       range_    = endPnt_->position_ - startPnt_->position_;

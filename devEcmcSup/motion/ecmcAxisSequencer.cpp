@@ -3581,7 +3581,7 @@ int ecmcAxisSequencer::setPVTObject(ecmcAxisPVTSequence* pvt) {
   pvtOk_ = false; // need new validation since new object
   pvt_   = pvt;
   // Allow pvt object to get data 
-  pvt_->setAxisDataRef(data_);
+  if (pvt_) pvt_->setAxisDataRef(data_);
 
   if(data_->control_.controlWord_.enableDbgPrintout) {
     ecmcRtLoggerLogDebug("%s/%s:%d: DEBUG: Axis[%d]: setPVTObject(): PVT object assigned.\n",

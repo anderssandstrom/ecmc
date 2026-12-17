@@ -65,6 +65,13 @@ bool ecmcAxisPVTSequence::addSegment(ecmcPvtPoint *start, ecmcPvtPoint *end ) {
 }
 
 void ecmcAxisPVTSequence::addPoint(ecmcPvtPoint *pnt) {
+  // Reject invalid points before constructing interpolation coefficients.
+  if (!pnt || !std::isfinite(pnt->time_) || !std::isfinite(pnt->position_) ||
+      !std::isfinite(pnt->velocity_) ||
+      (!points_.empty() && pnt->time_ <= points_.back()->time_)) {
+    delete pnt;
+    return;
+  }
   bool pointStored = false;
   try {
     points_.push_back(pnt);
