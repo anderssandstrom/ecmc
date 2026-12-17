@@ -414,6 +414,7 @@ bool ecmcPVTController::containsAxis(ecmcAxisBase *axis) const {
 }
 
 void ecmcPVTController::prepareIndependentBindings() {
+  if (!profiles_) profiles_.reset(new ecmcPVTProfileStore);
   if (independent_) return;
   auto storage = std::unique_ptr<IndependentBindings>(new IndependentBindings);
   storage->savedAxes.reserve(ECMC_MAX_AXES);

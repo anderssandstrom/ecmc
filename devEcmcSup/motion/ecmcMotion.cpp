@@ -292,6 +292,18 @@ int addPVTProfilePoint(int id, int axis, double timeMs, double position, double 
   return 0;
 }
 
+static int preparePVTController() {
+  if (appModeStat != ECMC_MODE_CFG) return ERROR_AXIS_BUSY;
+  if (!pvtCtrl_) {
+    if (!asynPort || !std::isfinite(mcuFrequency) || mcuFrequency <= 0) return ERROR_PVT_CTRL_NULL;
+    auto controller = std::unique_ptr<ecmcPVTController>(new ecmcPVTController(asynPort, 1.0 / mcuFrequency));
+    if (controller->getErrorID()) return controller->getErrorID();
+    pvtCtrl_ = controller.release();
+  }
+  pvtCtrl_->prepareIndependentBindings();
+  return 0;
+}
+
 int compilePVTProfile(int id) {
   if (!validPVTId(id) || !pvtDrafts[id] || pvtDrafts[id]->axes.empty())
     return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
@@ -311,23 +323,58 @@ int compilePVTProfile(int id) {
                                         a.points, a.relative, a.samples))
       return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   }
-  // First publication remains configuration-only. Online replacement
-  // uses the existing RT exclusion for a constant-time pointer exchange.
-  if (pvtCtrl_->hasProfile(id)) {
-    if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
-    const bool exchanged = pvtCtrl_->exchangeProfile(id, profile);
-    if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
-    if (!exchanged) return ERROR_AXIS_BUSY;
-  } else {
-    if (appModeStat != ECMC_MODE_CFG) return ERROR_AXIS_BUSY;
-    if (!pvtCtrl_->registerProfile(id, std::move(profile)))
-      return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
-  }
+  if (appModeStat == ECMC_MODE_CFG) pvtCtrl_->prepareIndependentBindings();
+  if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+  const bool exchanged = pvtCtrl_->exchangeProfile(id, profile);
+  if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+  if (!exchanged) return ERROR_AXIS_BUSY;
   pvtDrafts[id].reset();
   return 0;
 }
 
+// A single waveform contains complete axis headers and point triples.
+int uploadPVTProfile(const double *data, size_t count) {
+  if (!data || count < 2 || !pvtCtrl_) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  auto integer = [](double v, int max) {
+    return std::isfinite(v) && v >= 0 && v <= max && std::floor(v) == v;
+  };
+  if (!integer(data[0], ecmcPVTProfileStore::Capacity - 1) ||
+      !integer(data[1], ECMC_MAX_AXES) || data[1] == 0)
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  const int id = static_cast<int>(data[0]);
+  const size_t nAxes = static_cast<size_t>(data[1]);
+  auto profile = std::unique_ptr<ecmcPVTProfileStore::Profile>(new ecmcPVTProfileStore::Profile);
+  size_t offset = 2;
+  for (size_t a = 0; a < nAxes; ++a) {
+    if (count - offset < 4) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+    const double *header = data + offset;
+    if (!integer(header[0], ECMC_MAX_AXES - 1) || !integer(header[1], 1) ||
+        !integer(header[2], ecmcPVTProfileStore::MaxSamples) ||
+        !integer(header[3], ecmcPVTProfileStore::MaxPoints) || header[3] < 2)
+      return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+    const int axis = static_cast<int>(header[0]);
+    const size_t points = static_cast<size_t>(header[3]);
+    CHECK_AXIS_RETURN_IF_ERROR(axis);
+    offset += 4;
+    if (points > (count - offset) / 3) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+    std::vector<ecmcPVTProfileStore::Point> trajectory;
+    trajectory.reserve(points);
+    for (size_t i = 0; i < points; ++i, offset += 3)
+      trajectory.push_back({data[offset] / 1000.0, data[offset+1], data[offset+2]});
+    if (!ecmcPVTProfileStore::appendAxis(*profile, axis, 1.0 / mcuFrequency,
+                                        trajectory, header[1] != 0, static_cast<size_t>(header[2])))
+      return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  }
+  if (offset != count) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+  const bool exchanged = pvtCtrl_->exchangeProfile(id, profile);
+  if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+  return exchanged ? 0 : ERROR_AXIS_BUSY;
+}
+
 int enablePVTReadback(void) {
+  const int error = preparePVTController();
+  if (error) return error;
   return ecmcRtLoggerPortDriverEnablePVTReadback();
 }
 
