@@ -70,6 +70,8 @@ struct ecmcAxisPVTSequence {
 struct ecmcAxisBase {
   struct Seq {
     bool globalBusy = false;
+    ecmcAxisPVTSequence *binding = nullptr;
+    int setPVTObject(ecmcAxisPVTSequence *p) { binding = p; return 0; }
     void setGlobalBusy(bool value) { globalBusy = value; }
   } seq;
   struct Mon {
@@ -82,7 +84,8 @@ struct ecmcAxisBase {
   int stops = 0, moves = 0, pvtStarts = 0;
   int stopDelay = 0;
   int getAxisID() { return 1; }
-  ecmcAxisPVTSequence *getPVTObject() { return &pvt; }
+  ecmcAxisBase() { seq.binding = &pvt; }
+  ecmcAxisPVTSequence *getPVTObject() { return seq.binding; }
   Seq *getSeq() { return &seq; }
   Mon *getMon() { return &mon; }
   int getErrorID() { return fault; }
@@ -122,6 +125,10 @@ program += '\n' + '\n'.join(method(sig) for sig in (
     'void ecmcPVTController::setExecute(',
     'void ecmcPVTController::execute()',
     'bool ecmcPVTController::containsAxis(',
+    'void ecmcPVTController::prepareIndependentBindings()',
+    'bool ecmcPVTController::independentBindingsActive()',
+    'int ecmcPVTController::bindIndependentProfile(',
+    'void ecmcPVTController::restoreIndependentBindings()',
     'int ecmcPVTController::startBoundProfile()',
     'int ecmcPVTController::startTriggeredBoundProfile(',
     'void ecmcPVTController::restoreSequenceTrigger()',
@@ -263,6 +270,27 @@ int main() {
     controller.execute();
     pass &= !controller.getBusy();
     std::cout << (pass ? "PASS " : "FAIL ") << "repeat bound profile start" << std::endl;
+    failures += !pass;
+  }
+  // A sequence can temporarily bind another trajectory and restore asyn.
+  {
+    ecmcAxisBase first, second;
+    ecmcAxisPVTSequence independent;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.prepareIndependentBindings();
+    ecmcPVTController::ProfileBinding group[] = {{&second, &independent}};
+    bool pass = controller.bindIndependentProfile(group, 1) == 0;
+    pass &= controller.independentBindingsActive() &&
+            second.getPVTObject() == &independent &&
+            controller.containsAxis(&second) && !controller.containsAxis(&first);
+    pass &= controller.startBoundProfile() == 0;
+    controller.abortPVT();
+    controller.execute();
+    pass &= !controller.independentBindingsActive() &&
+            second.getPVTObject() == &second.pvt &&
+            controller.containsAxis(&first) && !controller.containsAxis(&second);
+    std::cout << (pass ? "PASS " : "FAIL ") << "independent binding restoration" << std::endl;
     failures += !pass;
   }
   // Trigger timing must follow interpolation, not the positioning phase.

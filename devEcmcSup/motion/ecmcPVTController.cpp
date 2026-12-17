@@ -345,6 +345,7 @@ void ecmcPVTController::execute() {
   if(!busy_) {
     setTriggerOutput(false);
     restoreSequenceTrigger();
+    restoreIndependentBindings();
     return;
   }
 
@@ -400,6 +401,72 @@ void ecmcPVTController::execute() {
 bool ecmcPVTController::containsAxis(ecmcAxisBase *axis) const {
   for (auto *bound : axes_) if (bound == axis) return true;
   return false;
+}
+
+void ecmcPVTController::prepareIndependentBindings() {
+  if (independent_) return;
+  auto storage = std::unique_ptr<IndependentBindings>(new IndependentBindings);
+  storage->savedAxes.reserve(ECMC_MAX_AXES);
+  storage->savedObjects.reserve(ECMC_MAX_AXES);
+  storage->savedStartPositions.reserve(ECMC_MAX_AXES);
+  storage->previous.reserve(ECMC_MAX_AXES);
+  independent_ = std::move(storage);
+}
+
+bool ecmcPVTController::independentBindingsActive() const {
+  return independent_ && independent_->active;
+}
+
+int ecmcPVTController::bindIndependentProfile(const ProfileBinding *bindings, size_t count) {
+  if (busy_ || state_ != ECMC_PVT_IDLE || independentBindingsActive()) return ERROR_AXIS_BUSY;
+  if (!independent_ || !bindings || !count || count > ECMC_MAX_AXES)
+    return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  if (getErrorID()) return getErrorID();
+  for (size_t i = 0; i < count; ++i) {
+    auto *axis = bindings[i].axis;
+    auto *trajectory = bindings[i].trajectory;
+    if (!axis || !trajectory) return ERROR_PVT_CTRL_AXIS_NULL;
+    if (axis->getErrorID()) return axis->getErrorID();
+    if (axis->getTrajBusy() || axis->getGlobalBusy() || trajectory->getBusy() ||
+        (axis->getPVTObject() && axis->getPVTObject()->getBusy())) return ERROR_AXIS_BUSY;
+    for (size_t j = 0; j < i; ++j)
+      if (bindings[j].axis == axis) return ERROR_AXIS_BUSY;
+  }
+  auto &saved = *independent_;
+  setAxesBusy(false);
+  saved.savedAxes.swap(axes_);
+  saved.savedObjects.swap(pvtObjs_);
+  saved.savedStartPositions.swap(startPositions_);
+  saved.active = true;
+  axesBusyStateValid_ = false;
+  for (size_t i = 0; i < count; ++i) {
+    auto *axis = bindings[i].axis;
+    saved.previous.push_back({axis, axis->getPVTObject()});
+    const int error = axis->getSeq()->setPVTObject(bindings[i].trajectory);
+    if (error) {
+      restoreIndependentBindings();
+      return error;
+    }
+    addAxis(axis);
+  }
+  return 0;
+}
+
+void ecmcPVTController::restoreIndependentBindings() {
+  if (!independentBindingsActive() || busy_) return;
+  auto &saved = *independent_;
+  setAxesBusy(false);
+  for (const auto &entry : saved.previous)
+    entry.axis->getSeq()->setPVTObject(entry.trajectory);
+  saved.previous.clear();
+  axes_.clear();
+  pvtObjs_.clear();
+  startPositions_.clear();
+  saved.savedAxes.swap(axes_);
+  saved.savedObjects.swap(pvtObjs_);
+  saved.savedStartPositions.swap(startPositions_);
+  saved.active = false;
+  axesBusyStateValid_ = false;
 }
 
 int ecmcPVTController::startBoundProfile() {

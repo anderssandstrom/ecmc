@@ -53,6 +53,16 @@ class ecmcPVTController: public ecmcDataLink {
     bool   getBusy();
     // RT-only entry point for a previously bound profile.
     int    startBoundProfile();
+    struct ProfileBinding {
+      ecmcAxisBase *axis;
+      ecmcAxisPVTSequence *trajectory;
+    };
+    // Non-RT configuration; allocate only when independent profiles are used.
+    void prepareIndependentBindings();
+    // RT-only, caller supplies an already prepared group.
+    int bindIndependentProfile(const ProfileBinding *bindings, size_t count);
+    void restoreIndependentBindings();
+    bool independentBindingsActive() const;
     // Time arguments are seconds, relative to interpolation start.
     int    startTriggeredBoundProfile(double start, double period, size_t count, double pulse);
     void   restoreSequenceTrigger();
@@ -96,6 +106,14 @@ class ecmcPVTController: public ecmcDataLink {
     ecmcPVTSMType state_;
     ecmcPVTSMType stateOld_;
     bool busy_;
+    struct IndependentBindings {
+      std::vector<ecmcAxisBase*> savedAxes;
+      std::vector<ecmcAxisPVTSequence*> savedObjects;
+      std::vector<double> savedStartPositions;
+      std::vector<ProfileBinding> previous;
+      bool active = false;
+    };
+    std::unique_ptr<IndependentBindings> independent_;
     unsigned int abortGeneration_ = 0;
     unsigned int runGeneration_ = 0;
     bool sequenceTriggerActive_ = false;
