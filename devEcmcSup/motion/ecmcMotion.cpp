@@ -243,6 +243,70 @@ int getAxisCycleCounter(int axisIndex, int *counter) {
   return 0;
 }
 
+// Configuration-only draft storage. Allocated lazily and released on compile.
+namespace {
+struct PVTConfigAxis {
+  int axis;
+  bool relative;
+  size_t samples;
+  std::vector<ecmcPVTProfileStore::Point> points;
+};
+struct PVTConfigDraft { std::vector<PVTConfigAxis> axes; };
+std::unique_ptr<PVTConfigDraft> pvtDrafts[ecmcPVTProfileStore::Capacity];
+bool validPVTId(int id) {
+  return id >= 0 && id < static_cast<int>(ecmcPVTProfileStore::Capacity);
+}
+PVTConfigAxis *findPVTDraftAxis(int id, int axis) {
+  if (!validPVTId(id) || !pvtDrafts[id]) return nullptr;
+  for (auto &a : pvtDrafts[id]->axes) if (a.axis == axis) return &a;
+  return nullptr;
+}
+}
+
+int createPVTProfile(int id) {
+  if (!validPVTId(id) || pvtDrafts[id] || (pvtCtrl_ && pvtCtrl_->hasProfile(id)))
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  pvtDrafts[id].reset(new PVTConfigDraft);
+  return 0;
+}
+
+int addPVTProfileAxis(int id, int axis, int relative, int samples) {
+  CHECK_AXIS_RETURN_IF_ERROR(axis);
+  if (!validPVTId(id) || !pvtDrafts[id] || findPVTDraftAxis(id, axis) ||
+      (relative != 0 && relative != 1) || samples < 0 ||
+      samples > static_cast<int>(ecmcPVTProfileStore::MaxSamples))
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  pvtDrafts[id]->axes.push_back({axis, relative != 0, static_cast<size_t>(samples), {}});
+  return 0;
+}
+
+int addPVTProfilePoint(int id, int axis, double timeMs, double position, double velocity) {
+  auto *a = findPVTDraftAxis(id, axis);
+  if (!a || !std::isfinite(timeMs) || !std::isfinite(position) ||
+      !std::isfinite(velocity) || a->points.size() >= ecmcPVTProfileStore::MaxPoints ||
+      (a->points.empty() ? timeMs != 0 : timeMs / 1000.0 <= a->points.back().time))
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  a->points.push_back({timeMs / 1000.0, position, velocity});
+  return 0;
+}
+
+int compilePVTProfile(int id) {
+  if (!validPVTId(id) || !pvtDrafts[id] || pvtDrafts[id]->axes.empty())
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  if (!pvtCtrl_) return ERROR_PVT_CTRL_NULL;
+  auto profile = std::unique_ptr<ecmcPVTProfileStore::Profile>(new ecmcPVTProfileStore::Profile);
+  for (const auto &a : pvtDrafts[id]->axes) {
+    CHECK_AXIS_RETURN_IF_ERROR(a.axis);
+    if (!ecmcPVTProfileStore::appendAxis(*profile, a.axis, 1.0 / mcuFrequency,
+                                        a.points, a.relative, a.samples))
+      return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  }
+  if (!pvtCtrl_->registerProfile(id, std::move(profile)))
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  pvtDrafts[id].reset();
+  return 0;
+}
+
 int setPVTControllerTrgDurMs(double durationMs) {
 
   LOGINFO4("%s/%s:%d duration=%lf\n",

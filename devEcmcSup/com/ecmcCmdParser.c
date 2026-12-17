@@ -980,6 +980,24 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
     return setSamplePeriodMs(dValue);
   }
 
+  /// Independent PVT profiles, configuration mode only.
+  if (sscanf(myarg_1, "CreatePVTProfile(%d)", &iValue) == 1) {
+    RETURN_ERROR_IF_RUNTIME_CFG_CMD("CreatePVTProfile");
+    return createPVTProfile(iValue);
+  }
+  if (sscanf(myarg_1, "AddPVTProfileAxis(%d,%d,%d,%d)", &iValue, &iValue2, &iValue3, &iValue4) == 4) {
+    RETURN_ERROR_IF_RUNTIME_CFG_CMD("AddPVTProfileAxis");
+    return addPVTProfileAxis(iValue, iValue2, iValue3, iValue4);
+  }
+  if (sscanf(myarg_1, "AddPVTProfilePoint(%d,%d,%lf,%lf,%lf)", &iValue, &iValue2, &dValue, &dValue2, &dValue3) == 5) {
+    RETURN_ERROR_IF_RUNTIME_CFG_CMD("AddPVTProfilePoint");
+    return addPVTProfilePoint(iValue, iValue2, dValue, dValue2, dValue3);
+  }
+  if (sscanf(myarg_1, "CompilePVTProfile(%d)", &iValue) == 1) {
+    RETURN_ERROR_IF_RUNTIME_CFG_CMD("CompilePVTProfile");
+    return compilePVTProfile(iValue);
+  }
+
   /// "Cfg.SetPVTControllerTrgDurMs(double durationMs)"
   nvals = sscanf(myarg_1, "SetPVTControllerTrgDurMs(%lf)", &dValue);
 
