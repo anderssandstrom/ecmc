@@ -276,15 +276,6 @@ std::string resolveCppLogicItemName(const std::string& name) {
   return "ec" + std::to_string(masterIndex) + name.substr(2);
 }
 
-void trimDebugText(std::string* text) {
-  if (!text) {
-    return;
-  }
-  if (text->size() > kBuiltinDebugTextMaxChars) {
-    text->resize(kBuiltinDebugTextMaxChars);
-  }
-}
-
 std::string trimCopy(const std::string& value) {
   size_t begin = 0u;
   while (begin < value.size() && std::isspace(static_cast<unsigned char>(value[begin])) != 0) {
@@ -471,13 +462,6 @@ class CppLogicAsynPort : public asynPortDriver {
   ~CppLogicAsynPort() override;
 
   bool syncExportedParams(std::vector<ExportedParamBinding>* bindings, bool force, bool deferCallbacks);
-  bool syncOctetParam(int paramId,
-                      const std::string& value,
-                      std::string* lastValue,
-                      bool* initialized,
-                      bool force,
-                      bool deferCallbacks);
-
   asynStatus writeInt32(asynUser* pasynUser, epicsInt32 value) override;
   asynStatus writeFloat64(asynUser* pasynUser, epicsFloat64 value) override;
 #ifdef ECMC_NATIVE_ASYN_PARAM_INT64
@@ -968,33 +952,6 @@ bool CppLogicAsynPort::syncFloat64AliasParam(ExportedParamBinding* binding,
   default:
     return false;
   }
-}
-
-bool CppLogicAsynPort::syncOctetParam(int paramId,
-                                         const std::string& value,
-                                         std::string* lastValue,
-                                         bool* initialized,
-                                         bool force,
-                                         bool deferCallbacks) {
-  if (paramId < 0 || !lastValue || !initialized) {
-    return false;
-  }
-
-  if (!force && *initialized && *lastValue == value) {
-    return true;
-  }
-
-  setStringParam(paramId, value.c_str());
-  *lastValue = value;
-  *initialized = true;
-
-  if (deferCallbacks) {
-    scheduleCallbacks(true);
-  } else if (isEpicsStarted()) {
-    callParamCallbacks();
-  }
-
-  return true;
 }
 
 bool CppLogicAsynPort::pushArrayCallback(const ExportedParamBinding* binding) {
