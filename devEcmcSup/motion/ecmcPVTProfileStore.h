@@ -13,6 +13,7 @@ class ecmcPVTProfileStore {
 public:
   static constexpr unsigned int Capacity = 32;
   static constexpr unsigned int MaxPoints = 4096;
+  static constexpr unsigned int MaxSamples = 4096;
   struct Point { double time, position, velocity; };
   struct AxisProfile {
     int axis;
@@ -29,9 +30,10 @@ public:
 
   // Build privately, then publish only after every axis has succeeded.
   static bool appendAxis(Profile &profile, int axis, double sampleTime,
-                         const std::vector<Point> &points, bool relative) {
+                         const std::vector<Point> &points, bool relative,
+                         size_t acquisitionSamples = 0) {
     if (axis < 0 || !std::isfinite(sampleTime) || sampleTime <= 0 ||
-        points.size() < 2 || points.size() > MaxPoints ||
+        points.size() < 2 || points.size() > MaxPoints || acquisitionSamples > MaxSamples ||
         points.front().time != 0) return false;
     for (const auto &entry : profile.axes)
       if (entry.axis == axis) return false;
@@ -48,6 +50,7 @@ public:
     for (const auto &p : points)
       trajectory->addPoint(new ecmcPvtPoint(p.position, p.velocity, p.time));
     if (trajectory->getSegCount() != points.size() - 1) return false;
+    trajectory->reserveResultCapacity(acquisitionSamples);
     trajectory->setRelMode(relative);
     profile.axes.push_back({axis, std::move(trajectory)});
     profile.duration = duration;

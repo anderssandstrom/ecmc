@@ -1,3 +1,4 @@
+#include <algorithm>
 /*************************************************************************\
 * Copyright (c) 2024 Paul Scherrer Institut
 * ecmc is distributed subject to a Software License Agreement found
@@ -146,6 +147,7 @@ void ecmcAxisPVTSequence::initSeq() {
   nextTime_ = 0;
   currSegIndex_ = 0;
   currSegIndexOld_ = 0;
+  resultOverflow_ = false;
   resultPosActArray_.clear();
   resultPosErrArray_.clear();
   if(segmentCount_ > 0) {
@@ -254,8 +256,7 @@ double ecmcAxisPVTSequence::getCurrPosition(){
                                  data_->status_.currentPositionActual - positionOffset_,
                                  data_->status_.currentPositionSetpoint - positionOffset_,
                                  data_->status_.cntrlError);
-      resultPosActArray_.push_back(data_->status_.currentPositionActual);
-      resultPosErrArray_.push_back(data_->status_.cntrlError);
+      captureResultRT();
     }
   }
   // return new/next setpoint
@@ -440,11 +441,11 @@ int ecmcAxisPVTSequence::setAxisDataRef(ecmcAxisData *data) {
 }
 
 double *ecmcAxisPVTSequence::getResultPosActDataPrt() {
-  return &resultPosActArray_[0];
+  return resultPosActArray_.data();
 };
 
 double *ecmcAxisPVTSequence::getResultPosErrDataPrt() {
-  return &resultPosErrArray_[0];
+  return resultPosErrArray_.data();
 };
 
 size_t ecmcAxisPVTSequence::getResultBufferSize() {
@@ -471,7 +472,25 @@ void ecmcAxisPVTSequence::setTrgDAQMode(trgMode mode) {
   trgMode_ = mode;
 }
 
-void ecmcAxisPVTSequence::setTrgDAQ() {
+size_t ecmcAxisPVTSequence::getResultCapacity() const {
+  return std::min(resultPosActArray_.capacity(), resultPosErrArray_.capacity());
+}
+
+void ecmcAxisPVTSequence::reserveResultCapacity(size_t count) {
+  resultPosActArray_.reserve(count);
+  resultPosErrArray_.reserve(count);
+}
+
+void ecmcAxisPVTSequence::captureResultRT() {
+  // Both arrays advance together. Never allocate or partially store a sample.
+  if (!data_ || resultPosActArray_.size() >= getResultCapacity()) {
+    resultOverflow_ = true;
+    return;
+  }
   resultPosActArray_.push_back(data_->status_.currentPositionActual);
-  resultPosErrArray_.push_back(data_->status_.cntrlError);  
+  resultPosErrArray_.push_back(data_->status_.cntrlError);
+}
+
+void ecmcAxisPVTSequence::setTrgDAQ() {
+  captureResultRT();
 }

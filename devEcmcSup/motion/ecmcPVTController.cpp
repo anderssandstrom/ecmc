@@ -496,6 +496,10 @@ int ecmcPVTController::startTriggeredBoundProfile(double start, double period,
   if (!std::isfinite(end) || pvtObjs_.empty() || !pvtObjs_[0] ||
       end + pulse + sampleTime_ >= pvtObjs_[0]->endTime())
     return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  for (auto *trajectory : pvtObjs_) {
+    if (!trajectory || count > trajectory->getResultCapacity())
+      return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  }
   savedTriggerStart_ = triggerStartTime_;
   savedTriggerEnd_ = triggerEndTime_;
   savedTriggerPeriod_ = triggerTimeBetween_;

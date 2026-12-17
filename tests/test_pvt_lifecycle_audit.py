@@ -55,6 +55,7 @@ class ecmcAsynDataItem;
 struct ecmcAxisPVTSequence {
   bool busy = false;
   int triggers = 0;
+  size_t getResultCapacity() const { return 4096; }
   void setBusy(bool value) { busy = value; }
   bool getBusy() { return busy; }
   void setExecute(bool value) { busy = value; }

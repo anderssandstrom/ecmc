@@ -18,6 +18,8 @@ struct ecmcPvtPoint {
 struct ecmcAxisPVTSequence {
   std::size_t n = 0;
   bool relative = false;
+  std::size_t capacity = 0;
+  void reserveResultCapacity(std::size_t count) { capacity = count; }
   ecmcAxisPVTSequence(double, std::size_t) {}
   void addPoint(ecmcPvtPoint *p) { ++n; delete p; }
   std::size_t getSegCount() { return n ? n-1 : 0; }
@@ -37,13 +39,14 @@ int main() {
   assert(!S::appendAxis(*a, 2, .001, {{0,0,0},{2,1,0}}, false));
   assert(!S::appendAxis(*a, 2, .001, {{0,0,0},{0,1,0}}, false));
   assert(S::appendAxis(*a, 2, .001, {{0,0,0},{1,2,0}}, false));
-  assert(S::appendAxis(*b, 1, .001, {{0,0,0},{2,3,0}}, true));
+  assert(S::appendAxis(*b, 1, .001, {{0,0,0},{2,3,0}}, true, 1000));
   assert(store.publish(0, std::move(a)));
   assert(store.publish(1, std::move(b)));
   assert(store.get(0)->axes.size() == 2);
   assert(store.get(1)->duration == 2);
   assert(store.get(0)->axes[0].trajectory.get() != store.get(1)->axes[0].trajectory.get());
   assert(store.get(1)->axes[0].trajectory->relative);
+  assert(store.get(1)->axes[0].trajectory->capacity == 1000);
   assert(!store.get(32));
 }
 ''')
