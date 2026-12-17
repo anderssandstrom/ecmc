@@ -155,7 +155,6 @@ void updateAsynParams(int force) {
     return;
   }
 
-  int errorCode = 0;
   threadTimingWindow.tick(threadDiag, ecmcThreadTiming::mailbox(), force != 0);
 
   controllerErrorOld = controllerError;
@@ -164,10 +163,8 @@ void updateAsynParams(int force) {
   if ((controllerErrorOld != controllerError) || force) { // update on change
     controllerErrorMsg = getErrorString(controllerError);
     ecmcRtLoggerPortDriverSetMcuError(controllerError);
-    errorCode          =
-      mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_ID_ID]->refreshParamRT(1);
-    errorCode =
-      mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID]->refreshMigratedArrayRT(
+    (void)mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_ID_ID]->refreshParamRT(1);
+    (void)mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID]->refreshMigratedArrayRT(
         (uint8_t *)controllerErrorMsg, strlen(controllerErrorMsg));
   }
 
