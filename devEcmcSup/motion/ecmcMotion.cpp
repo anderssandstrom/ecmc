@@ -243,7 +243,7 @@ int getAxisCycleCounter(int axisIndex, int *counter) {
   return 0;
 }
 
-// Configuration-only draft storage. Allocated lazily and released on compile.
+// Non-RT draft storage. Allocated lazily and released on compile.
 namespace {
 struct PVTConfigAxis {
   int axis;
@@ -264,7 +264,7 @@ PVTConfigAxis *findPVTDraftAxis(int id, int axis) {
 }
 
 int createPVTProfile(int id) {
-  if (!validPVTId(id) || pvtDrafts[id] || (pvtCtrl_ && pvtCtrl_->hasProfile(id)))
+  if (!validPVTId(id))
     return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   pvtDrafts[id].reset(new PVTConfigDraft);
   return 0;
@@ -295,6 +295,7 @@ int compilePVTProfile(int id) {
     return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   // Independent profiles do not require asyn motor ProfileMove initialization.
   if (!pvtCtrl_) {
+    if (appModeStat != ECMC_MODE_CFG) return ERROR_AXIS_BUSY;
     if (!asynPort || !std::isfinite(mcuFrequency) || mcuFrequency <= 0)
       return ERROR_PVT_CTRL_NULL;
     auto controller = std::unique_ptr<ecmcPVTController>(new ecmcPVTController(asynPort, 1.0 / mcuFrequency));
@@ -308,8 +309,18 @@ int compilePVTProfile(int id) {
                                         a.points, a.relative, a.samples))
       return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   }
-  if (!pvtCtrl_->registerProfile(id, std::move(profile)))
-    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  // First publication remains configuration-only. Online replacement
+  // uses the existing RT exclusion for a constant-time pointer exchange.
+  if (pvtCtrl_->hasProfile(id)) {
+    if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+    const bool exchanged = pvtCtrl_->exchangeProfile(id, profile);
+    if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+    if (!exchanged) return ERROR_AXIS_BUSY;
+  } else {
+    if (appModeStat != ECMC_MODE_CFG) return ERROR_AXIS_BUSY;
+    if (!pvtCtrl_->registerProfile(id, std::move(profile)))
+      return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  }
   pvtDrafts[id].reset();
   return 0;
 }

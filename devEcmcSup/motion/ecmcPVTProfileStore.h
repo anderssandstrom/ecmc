@@ -65,6 +65,13 @@ public:
     return true;
   }
 
+  // Caller excludes RT. Swap ownership, never destroy old data here.
+  bool exchange(unsigned int id, std::unique_ptr<Profile> &profile) {
+    if (id >= Capacity || !profile || profile->axes.empty()) return false;
+    profiles_[id].swap(profile);
+    return true;
+  }
+
 private:
   std::array<std::unique_ptr<Profile>, Capacity> profiles_{};
 };

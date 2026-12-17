@@ -129,6 +129,7 @@ public:
     entry = std::move(p);
     return true;
   }
+  bool exchange(unsigned int id, std::unique_ptr<Profile> &p) { if (id || !p) return false; entry.swap(p); return true; }
   const Profile *get(unsigned int id) const { return id ? nullptr : entry.get(); }
 };
 '''
@@ -143,6 +144,7 @@ program += '\n' + '\n'.join(method(sig) for sig in (
     'bool ecmcPVTController::containsAxis(',
     'void ecmcPVTController::prepareIndependentBindings()',
     'bool ecmcPVTController::registerProfile(',
+    'bool ecmcPVTController::exchangeProfile(',
     'bool ecmcPVTController::hasProfile(',
     'int ecmcPVTController::selectProfile(',
     'int ecmcPVTController::startIndependentBoundProfile()',

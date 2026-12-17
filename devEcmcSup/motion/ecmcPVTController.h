@@ -63,6 +63,7 @@ class ecmcPVTController: public ecmcDataLink {
     // Startup only; ownership transfers to the controller on publication.
     bool registerProfile(unsigned int id, std::unique_ptr<ecmcPVTProfileStore::Profile> profile);
     bool hasProfile(unsigned int id) const;
+    bool exchangeProfile(unsigned int id, std::unique_ptr<ecmcPVTProfileStore::Profile> &profile);
     int selectProfile(unsigned int id, ecmcAxisBase *const *axisTable, size_t axisCount);
     int startIndependentBoundProfile();
     // RT-only, caller supplies an already prepared group.

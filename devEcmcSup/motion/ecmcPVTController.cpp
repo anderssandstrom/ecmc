@@ -424,6 +424,14 @@ bool ecmcPVTController::registerProfile(unsigned int id,
   return profiles_->publish(id, std::move(profile));
 }
 
+bool ecmcPVTController::exchangeProfile(unsigned int id,
+    std::unique_ptr<ecmcPVTProfileStore::Profile> &profile) {
+  // No allocation or destruction: both objects are already compiled.
+  if (!profiles_ || busy_ || sequenceOwned() || asynReserved() ||
+      independentBindingsActive()) return false;
+  return profiles_->exchange(id, profile);
+}
+
 bool ecmcPVTController::hasProfile(unsigned int id) const {
   return profiles_ && profiles_->get(id);
 }

@@ -48,6 +48,14 @@ int main() {
   assert(store.get(1)->axes[0].trajectory->relative);
   assert(store.get(1)->axes[0].trajectory->capacity == 1000);
   assert(!store.get(32));
+  auto replacement = std::unique_ptr<S::Profile>(new S::Profile);
+  assert(S::appendAxis(*replacement, 1, .001, {{0,0,0},{3,4,0}}, false));
+  const auto *previous = store.get(0);
+  assert(store.exchange(0, replacement));
+  assert(replacement.get() == previous);
+  assert(store.get(0)->duration == 3);
+  assert(!store.exchange(32, replacement));
+  assert(replacement.get() == previous);
 }
 ''')
     subprocess.run([os.environ.get("CXX", "c++"), "-std=c++14", "-UNDEBUG",
