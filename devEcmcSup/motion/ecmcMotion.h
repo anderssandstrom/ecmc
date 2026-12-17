@@ -4342,6 +4342,7 @@ int createPVTProfile(int id);
 int addPVTProfileAxis(int id, int axis, int relative, int samples);
 int addPVTProfilePoint(int id, int axis, double timeMs, double position, double velocity);
 int compilePVTProfile(int id);
+int createPVTReadbackPort(const char *name);
 
    
 /** \brief Links an EtherCAT entry to an axis object for \n

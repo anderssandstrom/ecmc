@@ -16,6 +16,8 @@
 #include <math.h>
 #include <stdio.h>
 #include <string>
+#include <algorithm>
+#include <asynPortDriver.h>
 
 #include "ecmcMotion.h"
 #include "ecmcIoConfig.h"
@@ -322,6 +324,137 @@ int compilePVTProfile(int id) {
       return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   }
   pvtDrafts[id].reset();
+  return 0;
+}
+
+// Optional non-RT snapshot port. One snapshot, axis-major arrays.
+namespace {
+class PVTReadbackPort : public asynPortDriver {
+ public:
+  explicit PVTReadbackPort(const char *name)
+    : asynPortDriver(name, 1,
+        asynInt32Mask | asynFloat64ArrayMask | asynInt32ArrayMask | asynDrvUserMask,
+        asynInt32Mask | asynFloat64ArrayMask | asynInt32ArrayMask,
+        ASYN_CANBLOCK, 1, 0, 0) {
+    createParam("PROFILE", asynParamInt32, &profile_);
+    createParam("READ", asynParamInt32, &read_);
+    createParam("COUNT", asynParamInt32, &count_);
+    createParam("AXIS_COUNT", asynParamInt32, &axisCount_);
+    createParam("RUN", asynParamInt32, &run_);
+    createParam("VALID", asynParamInt32, &valid_);
+    createParam("TIME", asynParamFloat64Array, &time_);
+    createParam("AXES", asynParamInt32Array, &axes_);
+    createParam("POSITION", asynParamFloat64Array, &position_);
+    createParam("ERROR", asynParamFloat64Array, &error_);
+    setIntegerParam(profile_, 0);
+    setIntegerParam(count_, 0);
+    setIntegerParam(axisCount_, 0);
+    setIntegerParam(run_, 0);
+    setIntegerParam(valid_, 0);
+  }
+
+  asynStatus writeInt32(asynUser *user, epicsInt32 value) override {
+    if (user->reason == profile_) {
+      if (!validPVTId(value)) return asynError;
+      setIntegerParam(profile_, value);
+      callParamCallbacks();
+      return asynSuccess;
+    }
+    if (user->reason != read_) return asynError;
+    if (!value) return asynSuccess;
+    int id = 0;
+    getIntegerParam(profile_, &id);
+    if (!snapshot(id)) return asynError;
+    // Publish data before metadata. RUN is the snapshot commit marker.
+    doCallbacksFloat64Array(times_.data(), times_.size(), time_, 0);
+    doCallbacksInt32Array(axisIds_.data(), axisIds_.size(), axes_, 0);
+    doCallbacksFloat64Array(positions_.data(), positions_.size(), position_, 0);
+    doCallbacksFloat64Array(errors_.data(), errors_.size(), error_, 0);
+    setIntegerParam(count_, static_cast<int>(times_.size()));
+    setIntegerParam(axisCount_, static_cast<int>(axisIds_.size()));
+    setIntegerParam(valid_, snapshotValid_);
+    setIntegerParam(run_, snapshotRun_);
+    callParamCallbacks();
+    return asynSuccess;
+  }
+
+  asynStatus readFloat64Array(asynUser *user, epicsFloat64 *value,
+                             size_t capacity, size_t *nIn) override {
+    const std::vector<double> *data = nullptr;
+    if (user->reason == time_) data = &times_;
+    else if (user->reason == position_) data = &positions_;
+    else if (user->reason == error_) data = &errors_;
+    else return asynError;
+    *nIn = std::min(capacity, data->size());
+    std::copy_n(data->begin(), *nIn, value);
+    return asynSuccess;
+  }
+
+  asynStatus readInt32Array(asynUser *user, epicsInt32 *value,
+                           size_t capacity, size_t *nIn) override {
+    if (user->reason != axes_) return asynError;
+    *nIn = std::min(capacity, axisIds_.size());
+    std::copy_n(axisIds_.begin(), *nIn, value);
+    return asynSuccess;
+  }
+
+ private:
+  bool snapshot(int id) {
+    if (!pvtCtrl_) return false;
+    auto *controller = pvtCtrl_;
+    if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+    const bool acquired = !controller->getBusy() && !controller->asynReserved() &&
+                          controller->beginAsynOperation();
+    const auto *result = acquired ? controller->getProfileResult(id) : nullptr;
+    if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+    if (!acquired) return false;
+    // Reservation excludes sequence starts and profile replacement while
+    // copying. Release it before EPICS callbacks, including on exceptions.
+    struct Release {
+      ecmcPVTController *controller;
+      ~Release() {
+        if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+        controller->endAsynOperation();
+        if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+      }
+    } release{controller};
+    if (!result || !result->acquisitionDone || !result->acquisitionRun) return false;
+    size_t n = result->triggerTimes.size();
+    for (const auto &axis : result->axes)
+      n = std::min(n, axis.trajectory->getResultBufferSize());
+    std::vector<double> times(result->triggerTimes.begin(), result->triggerTimes.begin() + n);
+    std::vector<double> positions, errors;
+    std::vector<epicsInt32> axisIds;
+    positions.reserve(n * result->axes.size());
+    errors.reserve(n * result->axes.size());
+    for (const auto &axis : result->axes) {
+      axisIds.push_back(axis.axis);
+      if (!n) continue;
+      const auto *pos = axis.trajectory->getResultPosActDataPrt();
+      const auto *err = axis.trajectory->getResultPosErrDataPrt();
+      positions.insert(positions.end(), pos, pos + n);
+      errors.insert(errors.end(), err, err + n);
+    }
+    times_.swap(times);
+    positions_.swap(positions);
+    errors_.swap(errors);
+    axisIds_.swap(axisIds);
+    snapshotRun_ = result->acquisitionRun;
+    snapshotValid_ = result->acquisitionValid && n == result->expectedTriggers;
+    return true;
+  }
+  int profile_, read_, count_, axisCount_, run_, valid_, time_, axes_, position_, error_;
+  std::vector<double> times_, positions_, errors_;
+  std::vector<epicsInt32> axisIds_;
+  int snapshotRun_ = 0;
+  bool snapshotValid_ = false;
+};
+PVTReadbackPort *pvtReadbackPort = nullptr;
+}
+
+int createPVTReadbackPort(const char *name) {
+  if (!name || !*name || pvtReadbackPort) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
+  pvtReadbackPort = new PVTReadbackPort(name);
   return 0;
 }
 
