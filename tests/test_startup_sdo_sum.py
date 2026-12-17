@@ -10,7 +10,7 @@ ethercat = root / 'devEcmcSup/ethercat'
 master = (ethercat / 'ecmcEc.cpp').read_text()
 slave = (ethercat / 'ecmcEcSlave.cpp').read_text()
 check = master[master.index('int ecmcEc::addStartupSdoU32SumCheck('):
-               master.index('int ecmcEc::activate()')]
+               master.index('int ecmcEc::setSendIntervalUs(')]
 lookup = slave[slave.index('int ecmcEcSlave::startupU32('):]
 activate = master[master.index('int ecmcEc::activate()'):master.index('  ECMC_RT_LOG_ETHERCAT_DEBUG', master.index('int ecmcEc::activate()'))]
 assert activate.index('if (sumError) return sumError;') < activate.index('sdoQueue_.prepareStartup()')
