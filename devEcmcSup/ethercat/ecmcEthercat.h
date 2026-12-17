@@ -37,6 +37,13 @@ extern "C" {
  */
 int ecSetMaster(int masterIndex);
 
+/** Set IgH's expected send interval in microseconds (configuration only).
+ * Call after EcSetMaster and before activation. Does not change PDO cycle rate.
+ * Omit the command to preserve IgH's default. Simulation is a no-op.
+ * Example: Cfg.EcSetSendIntervalUs(1000)
+ */
+int ecSetSendIntervalUs(int intervalUs);
+
 /** \brief  Retry configuring slaves for an selected EtherCAT master.\n
  *
  * Via this method, the application can tell the master to bring all slaves to

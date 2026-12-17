@@ -59,6 +59,16 @@ int ecSetMaster(int masterIndex) {
   return 0;
 }
 
+int ecSetSendIntervalUs(int intervalUs) {
+  if (appModeCmd != ECMC_MODE_CONFIG || appModeStat != ECMC_MODE_CONFIG)
+    return ERROR_MAIN_APP_MODE_ALREADY_RUNTIME;
+  if (intervalUs <= 0) return ERROR_MAIN_PARSER_INVALID_FORMAT;
+  // Simulation has no IgH mailbox scheduler; do not modify the hardware master.
+  if (ecmcSelectedSimulation()) return 0;
+  if (!ec) return ERROR_MAIN_EC_MASTER_NULL;
+  return ec->setSendIntervalUs(intervalUs);
+}
+
 int ecResetMaster(int masterIndex) {
   if (auto *simulation = ecmcSelectedSimulation()) {
     simulation->setHealthy(true); return 0;

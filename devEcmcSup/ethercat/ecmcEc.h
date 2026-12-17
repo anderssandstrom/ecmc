@@ -98,6 +98,7 @@ public:
   bool         checkSlavesConfState();
   bool         checkState();
   int          activate();
+  int          setSendIntervalUs(int intervalUs);
   int          setDiagnostics(bool diag);
   int          addSDOWrite(uint16_t slavePosition,
                            uint16_t sdoIndex,
@@ -277,6 +278,7 @@ private:
                        timespec time2);
   bool     validEntryType(ecmcEcDataType dt);
   ec_master_t *master_;
+  unsigned int sendIntervalUs_{0};
   struct StartupSdoU32SumCheck {
     int slave;
     uint16_t indices[2];

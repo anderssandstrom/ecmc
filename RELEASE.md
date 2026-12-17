@@ -1,5 +1,9 @@
 Release Notes
 ===
+# 11.2.5_RC1
+
+* Add configuration-only `Cfg.EcSetSendIntervalUs(1000)` after selecting a hardware master and before applying configuration. Sets IgH's expected send interval in microseconds immediately before activation; omitted means retain the IgH default. Invalid values and runtime changes are rejected, and an IgH error aborts activation. Simulation accepts valid values without calling IgH. This setting does not change EC_RATE, PDO frequency or DC configuration.
+
 # 11.2.4
 
 Changes since 11.2.3 (release candidate).

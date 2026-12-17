@@ -1947,6 +1947,24 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
     return ecSetMaster(iValue);
   }
 
+  // Cfg.EcSetSendIntervalUs(positive decimal integer)
+  if (strncmp(myarg_1, "EcSetSendIntervalUs(", 20) == 0) {
+    RETURN_ERROR_IF_RUNTIME_CFG_CMD("EcSetSendIntervalUs");
+    const char *start = myarg_1 + 20;
+    char *end = NULL;
+    while (isspace((unsigned char)*start)) ++start;
+    if (*start < '0' || *start > '9')
+      return ERROR_MAIN_PARSER_INVALID_FORMAT;
+    errno = 0;
+    long interval = strtol(start, &end, 10);
+    if (errno == ERANGE || interval <= 0 || interval > INT_MAX)
+      return ERROR_MAIN_PARSER_INVALID_FORMAT;
+    while (isspace((unsigned char)*end)) ++end;
+    if (*end != ')' || end[1] != '\0')
+      return ERROR_MAIN_PARSER_INVALID_FORMAT;
+    return ecSetSendIntervalUs((int)interval);
+  }
+
   /// "Cfg.EcResetMaster(masterIndex)"
   nvals = sscanf(myarg_1, "EcResetMaster(%d)", &iValue);
 
