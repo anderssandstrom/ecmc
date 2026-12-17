@@ -53,6 +53,9 @@ class ecmcPVTController: public ecmcDataLink {
     bool   getBusy();
     // RT-only entry point for a previously bound profile.
     int    startBoundProfile();
+    // Time arguments are seconds, relative to interpolation start.
+    int    startTriggeredBoundProfile(double start, double period, size_t count, double pulse);
+    void   restoreSequenceTrigger();
     bool   containsAxis(ecmcAxisBase *axis) const;
     unsigned int abortGeneration() const { return abortGeneration_; }
     void   errorReset();
@@ -90,6 +93,10 @@ class ecmcPVTController: public ecmcDataLink {
     ecmcPVTSMType stateOld_;
     bool busy_;
     unsigned int abortGeneration_ = 0;
+    bool sequenceTriggerActive_ = false;
+    double savedTriggerStart_ = 0, savedTriggerEnd_ = 0;
+    double savedTriggerPeriod_ = 0, savedTriggerDuration_ = 0;
+    size_t savedTriggerCount_ = 0;
     bool triggerDefined_;
     bool triggerValidatedOK_;
     size_t triggerEcEntryIndex_;

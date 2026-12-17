@@ -24,6 +24,7 @@ def method(signature):
 
 program = r'''
 #include <vector>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <iostream>
@@ -122,6 +123,9 @@ program += '\n' + '\n'.join(method(sig) for sig in (
     'void ecmcPVTController::execute()',
     'bool ecmcPVTController::containsAxis(',
     'int ecmcPVTController::startBoundProfile()',
+    'int ecmcPVTController::startTriggeredBoundProfile(',
+    'void ecmcPVTController::restoreSequenceTrigger()',
+    'int ecmcPVTController::setTriggerInfo(',
     'bool  ecmcPVTController::getBusy()',
     'int ecmcPVTController::triggMoveAxesToStart()',
     'int ecmcPVTController::axesAtStart()',
@@ -259,6 +263,23 @@ int main() {
     controller.execute();
     pass &= !controller.getBusy();
     std::cout << (pass ? "PASS " : "FAIL ") << "repeat bound profile start" << std::endl;
+    failures += !pass;
+  }
+  // Trigger timing must follow interpolation, not the positioning phase.
+  {
+    ecmcAxisBase first;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    bool pass = controller.startTriggeredBoundProfile(.1, .2, 3, .01) == 0;
+    for (int cycle = 0; cycle < 30; ++cycle) controller.execute();
+    pass &= first.pvt.triggers == 0;
+    first.moving = false;
+    for (int cycle = 0; cycle < 950; ++cycle) controller.execute();
+    pass &= first.pvt.triggers == 3;
+    controller.abortPVT();
+    controller.execute();
+    pass &= !controller.getBusy();
+    std::cout << (pass ? "PASS " : "FAIL ") << "trajectory-clock trigger" << std::endl;
     failures += !pass;
   }
   // Successful profile execution and completion must not call stopMotion.

@@ -13,6 +13,7 @@
 #include "ecmcPVTController.h"
 #include "ecmcEcEntry.h"
 #include "ecmcRtLogger.h"
+#include <cmath>
 
 #define ecmcRtLoggerLogDebug(...) \
   ECMC_RT_LOG_AXIS_PVT_DEBUG(-1, __VA_ARGS__)
@@ -342,6 +343,7 @@ void ecmcPVTController::execute() {
   //#### triggering below (soft and hw) #####
   if(!busy_) {
     setTriggerOutput(false);
+    restoreSequenceTrigger();
     return;
   }
 
@@ -413,6 +415,41 @@ int ecmcPVTController::startBoundProfile() {
   setExecute(false);
   setExecute(true);
   return busy_ ? 0 : getErrorID();
+}
+
+int ecmcPVTController::startTriggeredBoundProfile(double start, double period,
+                                                   size_t count, double pulse) {
+  if (busy_ || state_ != ECMC_PVT_IDLE || sequenceTriggerActive_) return ERROR_AXIS_BUSY;
+  if (!std::isfinite(start) || !std::isfinite(period) || !std::isfinite(pulse) ||
+      start < 0 || period <= sampleTime_ || pulse < sampleTime_ ||
+      pulse + sampleTime_ >= period || count == 0)
+    return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  const double end = start + (count - 1) * period;
+  if (!std::isfinite(end) || pvtObjs_.empty() || !pvtObjs_[0] ||
+      end + pulse + sampleTime_ >= pvtObjs_[0]->endTime())
+    return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  savedTriggerStart_ = triggerStartTime_;
+  savedTriggerEnd_ = triggerEndTime_;
+  savedTriggerPeriod_ = triggerTimeBetween_;
+  savedTriggerDuration_ = triggerDuration_;
+  savedTriggerCount_ = triggerCount_;
+  sequenceTriggerActive_ = true;
+  setTriggerInfo(start, period, end, count);
+  setTriggerDuration(pulse);
+  const int error = startBoundProfile();
+  if (error) restoreSequenceTrigger();
+  return error;
+}
+
+void ecmcPVTController::restoreSequenceTrigger() {
+  if (!sequenceTriggerActive_) return;
+  setTriggerOutput(false);
+  triggerStartTime_ = savedTriggerStart_;
+  triggerEndTime_ = savedTriggerEnd_;
+  triggerTimeBetween_ = savedTriggerPeriod_;
+  triggerDuration_ = savedTriggerDuration_;
+  triggerCount_ = savedTriggerCount_;
+  sequenceTriggerActive_ = false;
 }
 
 bool  ecmcPVTController::getBusy() {
