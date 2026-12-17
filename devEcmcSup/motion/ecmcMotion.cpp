@@ -1,3 +1,4 @@
+#include "ecmcPVTScanBuilder.h"
 /*************************************************************************\
 * Copyright (c) 2019 European Spallation Source ERIC
 * ecmc is distributed subject to a Software License Agreement found
@@ -350,17 +351,44 @@ int loadPVTProfile(const double *data, size_t count) {
     const double *header = data + offset;
     if (!integer(header[0], ECMC_MAX_AXES - 1) || !integer(header[1], 1) ||
         !integer(header[2], ecmcPVTProfileStore::MaxSamples) ||
-        !integer(header[3], ecmcPVTProfileStore::MaxPoints) || header[3] < 2)
+        !integer(std::abs(header[3]), ecmcPVTProfileStore::MaxPoints) ||
+        std::abs(header[3]) < 2)
       return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
     const int axis = static_cast<int>(header[0]);
-    const size_t points = static_cast<size_t>(header[3]);
+    const bool scan = header[3] < 0;
+    const size_t points = static_cast<size_t>(std::abs(header[3]));
     CHECK_AXIS_RETURN_IF_ERROR(axis);
     offset += 4;
-    if (points > (count - offset) / 3) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
     std::vector<ecmcPVTProfileStore::Point> trajectory;
-    trajectory.reserve(points);
-    for (size_t i = 0; i < points; ++i, offset += 3)
-      trajectory.push_back({data[offset] / 1000.0, data[offset+1], data[offset+2]});
+    if (scan) {
+      if (points > ecmcPVTProfileStore::MaxPoints - 2 ||
+          offset >= count || points > (count - offset - 1) / 2)
+        return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+      const double ramp = data[offset++] / 1000.0;
+      std::vector<double> positions, intervals;
+      positions.reserve(points);
+      intervals.reserve(points - 1);
+      double previousTime = 0;
+      for (size_t i = 0; i < points; ++i, offset += 2) {
+        const double t = data[offset] / 1000.0;
+        if (!std::isfinite(t) || (!i && t != 0) || (i && t <= previousTime))
+          return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+        if (i) intervals.push_back(t - previousTime);
+        previousTime = t;
+        positions.push_back(data[offset+1]);
+      }
+      std::vector<ecmcPVTScan::Point> generated;
+      if (!ecmcPVTScan::build(positions.data(), intervals.data(), points, 0, ramp, generated))
+        return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+      trajectory.reserve(generated.size());
+      for (const auto &p : generated)
+        trajectory.push_back({p.time, p.position, p.velocity});
+    } else {
+      if (points > (count - offset) / 3) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+      trajectory.reserve(points);
+      for (size_t i = 0; i < points; ++i, offset += 3)
+        trajectory.push_back({data[offset] / 1000.0, data[offset+1], data[offset+2]});
+    }
     if (!ecmcPVTProfileStore::appendAxis(*profile, axis, 1.0 / mcuFrequency,
                                         trajectory, header[1] != 0, static_cast<size_t>(header[2])))
       return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
