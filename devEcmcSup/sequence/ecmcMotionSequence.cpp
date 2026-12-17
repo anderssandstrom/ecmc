@@ -118,7 +118,7 @@ bool actionNeedsAxis(int action) {
 }
 
 bool validAction(int action) {
-  return action >= ECMC_SEQ_ACTION_NOP && action <= ECMC_SEQ_ACTION_MOVE_PVT;
+  return action >= ECMC_SEQ_ACTION_NOP && action <= ECMC_SEQ_ACTION_ARM_PVT_TRIGGER;
 }
 
 std::string getArgValue(const char *args, const char *key) {
@@ -426,6 +426,7 @@ bool rewriteBranchTargets(ecmcSeqStep *step,
 
 int actionFromText(const std::string &action) {
   const std::string text = lowerText(action);
+  if (text == "arm_pvt_trigger") return ECMC_SEQ_ACTION_ARM_PVT_TRIGGER;
   if (text == "move_pvt") return ECMC_SEQ_ACTION_MOVE_PVT;
   if (text == "nop") return ECMC_SEQ_ACTION_NOP;
   if (text == "reset" || text == "mc_reset") return ECMC_SEQ_ACTION_MC_RESET;
@@ -900,6 +901,12 @@ int ecmcMotionSequence::parseCommandLine(const char *line) {
   if (!onError.empty()) copyText(parsed.onError, sizeof(parsed.onError), onError.c_str());
 
   switch (action) {
+  case ECMC_SEQ_ACTION_ARM_PVT_TRIGGER:
+    if (readDoubleKey(argsTokens, "start", &doubleValue)) parsed.position = doubleValue;
+    if (readDoubleKey(argsTokens, "period", &doubleValue)) parsed.velocity = doubleValue;
+    if (readDoubleKey(argsTokens, "count", &doubleValue)) parsed.acceleration = doubleValue;
+    if (readDoubleKey(argsTokens, "pulse", &doubleValue)) parsed.deceleration = doubleValue;
+    break;
   case ECMC_SEQ_ACTION_MOVE_PVT:
   case ECMC_SEQ_ACTION_NOP:
     break;
@@ -1143,6 +1150,7 @@ void ecmcMotionSequence::formatStepCommandLine(int stepIndex,
   case ECMC_SEQ_ACTION_BRANCH_ITEM: action = "branch_item"; break;
   case ECMC_SEQ_ACTION_GOTO_STEP: action = "goto_step"; break;
   case ECMC_SEQ_ACTION_MOVE_PVT: action = "move_pvt"; break;
+  case ECMC_SEQ_ACTION_ARM_PVT_TRIGGER: action = "arm_pvt_trigger"; break;
   case ECMC_SEQ_ACTION_ARM_POS_TRIGGER: action = "arm_pos_trigger"; break;
   case ECMC_SEQ_ACTION_WAIT_TRIGGER_DONE: action = "wait_trigger_done"; break;
   case ECMC_SEQ_ACTION_ARM_TIME_TRIGGER: action = "arm_time_trigger"; break;
@@ -1166,6 +1174,9 @@ void ecmcMotionSequence::formatStepCommandLine(int stepIndex,
   const std::string falseText = falseTarget.empty() ? std::to_string(step.branchFalseStep) : falseTarget;
 
   switch (step.action) {
+  case ECMC_SEQ_ACTION_ARM_PVT_TRIGGER:
+    snprintf(buffer, bytes, "%d: arm_pvt_trigger start=%g period=%g count=%g pulse=%g", stepIndex, step.position, step.velocity, step.acceleration, step.deceleration);
+    break;
   case ECMC_SEQ_ACTION_MOVE_PVT:
     snprintf(buffer, bytes, "%d: move_pvt timeout=%g", stepIndex, step.timeoutMs);
     break;
@@ -1314,6 +1325,14 @@ int ecmcMotionSequence::prepareStep(int stepIndex, ecmcSeqStep &step) {
     step.waitForDone = atoi(waitText.c_str()) ? 1 : 0;
   }
 
+  if (step.action == ECMC_SEQ_ACTION_ARM_PVT_TRIGGER &&
+      (!std::isfinite(step.position) || !std::isfinite(step.velocity) ||
+       !std::isfinite(step.acceleration) || !std::isfinite(step.deceleration) ||
+       step.position < 0 || step.velocity <= 0 || step.deceleration <= 0 ||
+       step.acceleration < 1 || step.acceleration > 1000000 ||
+       std::floor(step.acceleration) != step.acceleration)) {
+    return setError(ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE, "Invalid PVT trigger timing/count.");
+  }
   if (step.action == ECMC_SEQ_ACTION_MOVE_PVT && !step.waitForDone) {
     return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "move_pvt currently requires wait=1.");
   }
@@ -2264,13 +2283,25 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
   };
 
   switch (step.action) {
+  case ECMC_SEQ_ACTION_ARM_PVT_TRIGGER:
+    rtPvtTriggerStart_ = step.position / 1000.0;
+    rtPvtTriggerPeriod_ = step.velocity / 1000.0;
+    rtPvtTriggerCount_ = static_cast<size_t>(step.acceleration);
+    rtPvtTriggerPulse_ = step.deceleration / 1000.0;
+    rtPvtTriggerArmed_ = true;
+    advanceStepRT();
+    break;
   case ECMC_SEQ_ACTION_MOVE_PVT:
     if (entering) {
       if (!pvtCtrl_ || pvtSequenceOwner) {
         failStepRT(ERROR_AXIS_BUSY, "PVT controller unavailable or owned.");
         break;
       }
-      const int error = pvtCtrl_->startBoundProfile();
+      const int error = rtPvtTriggerArmed_ ?
+        pvtCtrl_->startTriggeredBoundProfile(rtPvtTriggerStart_, rtPvtTriggerPeriod_,
+                                             rtPvtTriggerCount_, rtPvtTriggerPulse_) :
+        pvtCtrl_->startBoundProfile();
+      rtPvtTriggerArmed_ = false;
       if (error) {
         failStepRT(error, "PVT start failed.");
         break;
@@ -2765,6 +2796,7 @@ void ecmcMotionSequence::stopRT() {
 }
 
 void ecmcMotionSequence::clearTriggersRT() {
+  rtPvtTriggerArmed_ = false;
   for (auto &trig : rtTriggers_) {
     if (trig.pulseActive) {
       writeTriggerOutputRT(trig, 0.0, 0);
