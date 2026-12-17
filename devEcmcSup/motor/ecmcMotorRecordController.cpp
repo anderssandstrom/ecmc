@@ -1040,7 +1040,8 @@ asynStatus ecmcMotorRecordController::abortProfile()
   if(pvtController_) {
     if (ecmcRTMutex)epicsMutexLock(ecmcRTMutex);
     pvtController_->abortPVT();
-    pvtController_->clearPVTAxes();
+    // Keep bindings until the RT controller confirms standstill.
+    if (!pvtController_->getBusy()) pvtController_->clearPVTAxes();
     if (ecmcRTMutex)epicsMutexUnlock(ecmcRTMutex);
   }
 
@@ -1149,6 +1150,7 @@ asynStatus ecmcMotorRecordController::initializeProfile(size_t maxProfilePoints)
           __FUNCTION__,
           __LINE__,
           maxProfilePoints);
+  if (pvtController_ && pvtController_->getBusy()) return asynError;
   profileInProgress_ = false;
   // An ecmcPvtSequence is needed to keep track of time and outputs and other things...
   

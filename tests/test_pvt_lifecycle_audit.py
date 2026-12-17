@@ -199,6 +199,11 @@ int main() {
     controller.execute();
     bool pass = first.moving && first.stops == 1 &&
                 controller.getBusy() && controller.getSMState() == ECMC_PVT_ABORT;
+    // Simulate external abort cleanup and a premature restart request.
+    controller.clearPVTAxes();
+    controller.setExecute(false);
+    controller.setExecute(true);
+    pass &= controller.getSMState() == ECMC_PVT_ABORT && first.stops == 1;
     for (int cycle = 0; cycle < 5; ++cycle) {
       controller.execute();
       pass &= controller.getBusy() && first.moving;

@@ -104,6 +104,8 @@ void ecmcPVTController::addAxis(ecmcAxisBase* axis) {
 }
 
 void ecmcPVTController::clearPVTAxes() {
+  // The abort state needs its bindings until all trajectories are idle.
+  if (busy_) return;
   // make sure global PVT busy is not high
   setAxesBusy(false);
   axes_.clear();
@@ -121,6 +123,8 @@ double ecmcPVTController::getCurrentTime() {
 }
 
 void ecmcPVTController::setExecute(bool execute) {
+  // A new execute edge must not replace an active or decelerating group.
+  if (execute && busy_) return;
   executeOld_ = execute_;
   execute_ = execute;
   triggerCurrentId_ = 0;
@@ -551,6 +555,7 @@ int ecmcPVTController::anyAxisInterlocked() {
 }
 
 int ecmcPVTController::abortPVT() {
+  if (state_ == ECMC_PVT_ABORT) return 0;
   const size_t axisCount = axes_.size();
   for(size_t i = 0; i < axisCount; i++ ) {
     auto * const axis = axes_[i];
