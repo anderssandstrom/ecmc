@@ -119,6 +119,8 @@ for name in ("int ecmcMotionSequence::preparePosTriggerStep(", "int ecmcMotionSe
 fixture += r'''
 int main() {
   ecmcMotionSequence seq;
+  // Production reserves trigger storage at construction, outside RT.
+  seq.rtTriggers_.reserve(8);
   ecmcDataItem bit(ECMC_EC_B1,1), word(ECMC_EC_U16,2), wide(ECMC_EC_S64,8), fp(ECMC_EC_F64,8);
   port.items = {{"bit",&bit}, {"word",&word}, {"wide",&wide}, {"fp",&fp}};
   ecmcSeqStep step;
@@ -170,6 +172,21 @@ int main() {
   seq.evalTriggersRT(.001);
   assert(seq.statTriggerCount_==0 && !seq.waitTriggerDoneRT(0));
   seq.clearTriggersRT();
+  // Exhaust the preallocated storage without allowing an RT allocation.
+  {
+    ecmcMotionSequence full;
+    full.rtTriggers_.reserve(1);
+    const auto capacity = full.rtTriggers_.capacity();
+    for (size_t i = 0; i < capacity; ++i) {
+      step.cmdData = static_cast<int32_t>(i);
+      full.armPosTriggerRT(step);
+    }
+    assert(full.rtTriggers_.size() == capacity && full.error == 0);
+    step.cmdData = static_cast<int32_t>(capacity);
+    full.armPosTriggerRT(step);
+    assert(full.error != 0 && full.rtTriggers_.size() == capacity &&
+           full.rtTriggers_.capacity() == capacity);
+  }
   ecmcSeqStep move; move.axis=0; move.action=ECMC_SEQ_ACTION_MC_MOVE_ABSOLUTE;
   move.useAxisDefaults=true;
   ecmcSeqStep explicitMove=move; explicitMove.useAxisDefaults=false; explicitMove.velocity=12;
