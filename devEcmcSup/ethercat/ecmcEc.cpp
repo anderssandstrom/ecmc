@@ -1651,6 +1651,7 @@ int ecmcEc::statusOK() {
 }
 
 int ecmcEc::setDomainFailedCyclesLimitInterlock(int cycles) {
+  if (cycles < 0) return ERROR_MAIN_PARSER_INVALID_FORMAT;
   domainFailCyclesLimit_ = cycles;
 
   if (domainCounter_ == 0) {
@@ -3118,6 +3119,7 @@ int ecmcEc::addSDOAsync(uint16_t       slaveBusPosition,
 }
 
 int ecmcEc::addDomain(int exeCycles, int offsetCycles) {
+  if (exeCycles < 0) return ERROR_MAIN_PARSER_INVALID_FORMAT;
   try {
     ecmcEcDomain *domain = new ecmcEcDomain(asynPortDriver_,
                                             master_,
@@ -3205,7 +3207,7 @@ int ecmcEc::getEcAllowOffline() {
 }
 
 int ecmcEc::getDomState(int domId) {
-  if (domId >= domainCounter_) {
+  if (domId < 0 || domId >= domainCounter_) {
     return -ERROR_EC_MAIN_DOMAIN_NULL;
   }
 
