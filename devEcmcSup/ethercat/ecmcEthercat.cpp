@@ -1192,6 +1192,7 @@ int ecSetEcAllowOffline(int allow) {
 }
 
 int ecAddDomain(int rateCycles, int offsetCycles) {
+  if (rateCycles < 0) return ERROR_MAIN_PARSER_INVALID_FORMAT;
   if (auto *simulation = ecmcSelectedSimulation()) {
     return simulation->setSetting(-1, "domain." + std::to_string(rateCycles) + "." + std::to_string(offsetCycles), {rateCycles, offsetCycles});
   }
@@ -1772,6 +1773,7 @@ int ecSetSlavePortWiringCheckEnable(int slaveBusPosition, int enable) {
 }
 
 int ecSetDomainFailedCyclesLimit(int value) {
+  if (value < 0) return ERROR_MAIN_PARSER_INVALID_FORMAT;
   if (auto *simulation = ecmcSelectedSimulation()) {
     return simulation->setSetting(-1, "failedCyclesLimit", {value});
   }
