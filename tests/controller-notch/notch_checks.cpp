@@ -1,0 +1,90 @@
+#include "ecmcAxisData.h"
+#include "ecmcPIDController.h"
+
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+asynUser *pPrintOutAsynUser = nullptr;
+unsigned int debug_print_flags = 0, die_on_error_flags = 0;
+void ecmcRtLoggerLogError(const char *, ...) {}
+void ecmcRtLoggerLogInfo(const char *, ...) {}
+void ecmcRtLoggerLogDebug(const char *, ...) {}
+void ecmcRtLoggerLogInfoSource(int, int, const char *, ...) {}
+void ecmcRtLoggerLogErrorSource(int, int, const char *, ...) {}
+void ecmcRtLoggerLogDebugSource(int, int, const char *, ...) {}
+void ecmcRtLoggerLogWarningSource(int, int, const char *, ...) {}
+int ecmcLogBufferWrite(int, const char *, ...) { return 0; }
+void ecmcLogAxisSetting(int, const char *, double) {}
+void ecmcLogAxisZeroGain(int, const char *, int) {}
+
+#define CHECK(x) do { if (!(x)) throw std::runtime_error(                 \
+  std::string("line ") + std::to_string(__LINE__) + ": " #x); } while (0)
+
+static double response(ecmcPIDController *controller,
+                       double frequency,
+                       int cycles) {
+  constexpr double pi = 3.14159265358979323846;
+  double inputEnergy = 0;
+  double outputEnergy = 0;
+  for (int sample = 0; sample < cycles; ++sample) {
+    const double input = std::sin(2 * pi * frequency * sample * .001);
+    const double output = controller->control(input, 0);
+    if (sample > cycles / 2) {
+      inputEnergy += input * input;
+      outputEnergy += output * output;
+    }
+  }
+  return std::sqrt(outputEnergy / inputEnergy);
+}
+
+int main() {
+  ecmcAsynPortDriver port;
+  ecmcAxisData data;
+  data.status_.axisId = 1;
+  data.status_.sampleTime = .001;
+  data.status_.statusWord_.enable = true;
+  ecmcPIDController controller(&port, data, .001);
+  controller.setKp(1);
+  controller.setKi(0);
+  controller.setKd(0);
+  controller.setKff(0);
+
+  // Disabled remains the original, exact P path.
+  CHECK(controller.setNotch(0, 0, false) == 0);
+  CHECK(controller.control(.25, 0) == .25);
+  CHECK(!controller.getNotchEnable());
+
+  // Reject invalid or Nyquist-edge configurations without enabling the filter.
+  CHECK(controller.setNotch(500, 5, true) == ERROR_CNTRL_INVALID_NOTCH);
+  CHECK(!controller.getNotchEnable());
+
+  CHECK(controller.setNotch(50, 5, true) == 0);
+  CHECK(controller.getNotchEnable());
+  CHECK(controller.getNotchFrequency() == 50);
+  CHECK(controller.getNotchQ() == 5);
+  CHECK(controller.setNotch(500, 2, true) == ERROR_CNTRL_INVALID_NOTCH);
+  CHECK(controller.getNotchEnable());
+  CHECK(controller.getNotchFrequency() == 50);
+  CHECK(controller.getNotchQ() == 5);
+
+  // Delay-state initialization makes a stationary enable bumpless.
+  controller.reset();
+  CHECK(controller.control(.25, 0) == .25);
+
+  controller.reset();
+  const double centreGain = response(&controller, 50, 5000);
+  controller.reset();
+  const double passGain = response(&controller, 10, 5000);
+  CHECK(centreGain < .02);
+  CHECK(passGain > .95);
+
+  // Feedforward is deliberately outside the notch.
+  controller.setKp(0);
+  controller.setKff(1);
+  controller.reset();
+  CHECK(controller.control(1, .37) == .37);
+  CHECK(controller.control(-1, .37) == .37);
+
+  std::cout << "controller notch checks passed\n";
+}

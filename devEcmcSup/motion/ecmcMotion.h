@@ -948,6 +948,13 @@ int getAxisCntrlKd(int     axisIndex,
 int getAxisCntrlKff(int     axisIndex,
                     double *value);
 
+int getAxisCntrlNotchFrequency(int     axisIndex,
+                               double *value);
+int getAxisCntrlNotchQ(int     axisIndex,
+                       double *value);
+int getAxisCntrlNotchEnable(int  axisIndex,
+                            int *value);
+
 int getAxisCntrlResetIAtRmp(int axisIndex,
                             int *value);
 
@@ -2642,6 +2649,15 @@ int setAxisCntrlKd(int    axisIndex,
  */
 int setAxisCntrlKff(int    axisIndex,
                     double value);
+
+/** Configure one optional biquad notch on the PID feedback correction.
+ * The feedforward contribution is added after this filter. A zero enable
+ * disables the filter without changing the standard controller path.
+ */
+int setAxisCntrlNotch(int    axisIndex,
+                      double frequencyHz,
+                      double q,
+                      int    enable);
 
 /** \brief Reset the PID integral part while an internal trajectory is busy.\n
  *

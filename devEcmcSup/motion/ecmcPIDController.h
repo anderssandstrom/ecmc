@@ -15,6 +15,8 @@
 
 #define ERROR_BASE_PID 0x14500
 
+#include <atomic>
+
 #include "ecmcError.h"
 #include "ecmcAxisData.h"
 #include "ecmcDefinitions.h"
@@ -55,6 +57,9 @@ public:
   void   setKi(double ki);
   void   setKd(double kd);
   void   setKff(double kff);
+  int    setNotch(double frequencyHz,
+                  double q,
+                  bool   enable);
   void   setResetIAtTrajBusy(bool enable);
   void   setFreezeIAtTrajBusy(bool enable);
   bool   getResetIAtTrajBusy();
@@ -69,6 +74,9 @@ public:
   double getKi();
   double getKd();
   double getKff();
+  double getNotchFrequency();
+  double getNotchQ();
+  bool   getNotchEnable();
   double getIOutMax();
   double getIOutMin();
   double getOutMax();
@@ -111,6 +119,9 @@ private:
   bool       warnRuntimeKpZero(const char *name,
                                double      value);
   bool       axisUsesEcmcPositionController() const;
+  double     applyNotch(double input);
+  void       applyPendingNotchConfig();
+  void       resetNotchState();
   int    initAsyn();
   double kp_, ki_, kd_, kff_;
 
@@ -134,6 +145,23 @@ private:
   bool settingMade_;
   bool resetIAtTrajBusy_;
   bool freezeIAtTrajBusy_;
+
+  // Optional biquad notch on PID feedback correction, before feedforward.
+  bool   notchEnabled_;
+  bool   notchStateValid_;
+  double notchFrequencyHz_;
+  double notchQ_;
+  double notchB0_, notchB1_, notchB2_;
+  double notchA1_, notchA2_;
+  double notchX1_, notchX2_, notchY1_, notchY2_;
+
+  // Runtime commands publish a coherent config without writing live RT state.
+  std::atomic<unsigned int> notchConfigSequence_;
+  unsigned int notchAppliedSequence_;
+  std::atomic<bool>   notchRequestedEnable_;
+  std::atomic<double> notchRequestedFrequencyHz_, notchRequestedQ_;
+  std::atomic<double> notchRequestedB0_, notchRequestedB1_, notchRequestedB2_;
+  std::atomic<double> notchRequestedA1_, notchRequestedA2_;
 
   // Asyn
   ecmcAsynPortDriver *asynPortDriver_;

@@ -2616,6 +2616,28 @@ int setAxisCntrlKff(int axisIndex, double value) {
   return axes[axisIndex]->setCntrlKff(value);
 }
 
+int setAxisCntrlNotch(int    axisIndex,
+                      double frequencyHz,
+                      double q,
+                      int    enable) {
+  LOGINFO4("%s/%s:%d axisIndex=%d frequencyHz=%f q=%f enable=%d\n",
+           __FILE__, __FUNCTION__, __LINE__, axisIndex,
+           frequencyHz, q, enable);
+
+  CHECK_AXIS_RETURN_IF_ERROR_AND_BLOCK_COM(axisIndex);
+  CHECK_AXIS_CONTROLLER_RETURN_IF_ERROR(axisIndex);
+
+  const int error = axes[axisIndex]->getCntrl()->setNotch(
+    frequencyHz, q, enable != 0);
+  if (!error && axes[axisIndex]->getRealTimeStarted()) {
+    logRuntimeAxisDoubleChange(axisIndex, "controller.notchFrequencyHz",
+                               frequencyHz);
+    logRuntimeAxisDoubleChange(axisIndex, "controller.notchQ", q);
+    logRuntimeAxisIntChange(axisIndex, "controller.notchEnable", enable != 0);
+  }
+  return error;
+}
+
 int setAxisCntrlResetIAtRmp(int axisIndex, int enable) {
   LOGINFO4("%s/%s:%d axisIndex=%d enable=%d\n",
            __FILE__,
@@ -2925,6 +2947,24 @@ int getAxisCntrlKff(int axisIndex, double *value) {
   CHECK_AXIS_CONTROLLER_RETURN_IF_ERROR(axisIndex);
 
   *value = axes[axisIndex]->getCntrl()->getKff();
+  return 0;
+}
+
+int getAxisCntrlNotchFrequency(int axisIndex, double *value) {
+  CHECK_AXIS_CONTROLLER_RETURN_IF_ERROR(axisIndex);
+  *value = axes[axisIndex]->getCntrl()->getNotchFrequency();
+  return 0;
+}
+
+int getAxisCntrlNotchQ(int axisIndex, double *value) {
+  CHECK_AXIS_CONTROLLER_RETURN_IF_ERROR(axisIndex);
+  *value = axes[axisIndex]->getCntrl()->getNotchQ();
+  return 0;
+}
+
+int getAxisCntrlNotchEnable(int axisIndex, int *value) {
+  CHECK_AXIS_CONTROLLER_RETURN_IF_ERROR(axisIndex);
+  *value = axes[axisIndex]->getCntrl()->getNotchEnable();
   return 0;
 }
 

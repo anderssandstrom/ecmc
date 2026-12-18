@@ -1310,6 +1310,11 @@ const char * ecmcError::convertErrorIdToString(int errorId) {
     return "ERROR_CNTRL_INVALID_SAMPLE_TIME";
 
     break;
+
+  case 0x15001:
+    return "ERROR_CNTRL_INVALID_NOTCH";
+
+    break;
   
   case 0x16000:    // Axis group
     return "ERROR_AXISGRP_ADD_GROUP_FAIL";

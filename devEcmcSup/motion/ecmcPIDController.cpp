@@ -13,6 +13,7 @@
 #include "ecmcPIDController.h"
 #include "ecmcErrorsList.h"
 #include "ecmcRtLogger.h"
+#include <cmath>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@ ecmcPIDController::ecmcPIDController(ecmcAsynPortDriver *asynPortDriver,
   data_ = &axisData;
   setExternalPtrs(&(data_->status_.errorCode), &(data_->status_.warningCode));
   initVars();
+  sampleTime_ = sampleTime;
   asynPortDriver_ = asynPortDriver;
   int errorCode = initAsyn();
   if (errorCode) {
@@ -95,6 +97,29 @@ void ecmcPIDController::initVars() {
   innerTol_           = 0;
   resetIAtTrajBusy_   = false;
   freezeIAtTrajBusy_  = false;
+  notchEnabled_       = false;
+  notchStateValid_    = false;
+  notchFrequencyHz_   = 0;
+  notchQ_             = 0;
+  notchB0_            = 1;
+  notchB1_            = 0;
+  notchB2_            = 0;
+  notchA1_            = 0;
+  notchA2_            = 0;
+  notchX1_            = 0;
+  notchX2_            = 0;
+  notchY1_            = 0;
+  notchY2_            = 0;
+  notchConfigSequence_.store(0, std::memory_order_relaxed);
+  notchAppliedSequence_ = 0;
+  notchRequestedEnable_.store(false, std::memory_order_relaxed);
+  notchRequestedFrequencyHz_.store(0, std::memory_order_relaxed);
+  notchRequestedQ_.store(0, std::memory_order_relaxed);
+  notchRequestedB0_.store(1, std::memory_order_relaxed);
+  notchRequestedB1_.store(0, std::memory_order_relaxed);
+  notchRequestedB2_.store(0, std::memory_order_relaxed);
+  notchRequestedA1_.store(0, std::memory_order_relaxed);
+  notchRequestedA2_.store(0, std::memory_order_relaxed);
 }
 
 ecmcPIDController::~ecmcPIDController() {}
@@ -106,6 +131,7 @@ void ecmcPIDController::reset() {
   ff_                        = 0;
   controllerErrorOld_        = 0;
   data_->status_.cntrlOutput = 0;
+  resetNotchState();
 }
 
 void ecmcPIDController::resetI() {
@@ -160,6 +186,107 @@ void ecmcPIDController::setKff(double kff) {
   if (kff != 0)settingMade_ = true;
   kff_ = kff;
   asynKff_->refreshParam(1);
+}
+
+int ecmcPIDController::setNotch(double frequencyHz,
+                                double q,
+                                bool   enable) {
+  if (!enable) {
+    notchConfigSequence_.fetch_add(1, std::memory_order_acq_rel);
+    notchRequestedEnable_.store(false, std::memory_order_relaxed);
+    notchConfigSequence_.fetch_add(1, std::memory_order_release);
+    return 0;
+  }
+
+  const double sampleTime =
+    data_ && data_->status_.sampleTime > 0 ? data_->status_.sampleTime : sampleTime_;
+  if (!std::isfinite(frequencyHz) || !std::isfinite(q) ||
+      !std::isfinite(sampleTime) || frequencyHz <= 0 || q <= 0 ||
+      sampleTime <= 0 || frequencyHz >= 0.5 / sampleTime) {
+    return ERROR_CNTRL_INVALID_NOTCH;
+  }
+
+  const double pi = 3.14159265358979323846;
+  const double omega = 2.0 * pi * frequencyHz * sampleTime;
+  const double alpha = std::sin(omega) / (2.0 * q);
+  const double a0 = 1.0 + alpha;
+  if (!std::isfinite(alpha) || !std::isfinite(a0) || a0 <= 0) {
+    return ERROR_CNTRL_INVALID_NOTCH;
+  }
+
+  const double b0 = 1.0 / a0;
+  const double b1 = -2.0 * std::cos(omega) / a0;
+  const double a2 = (1.0 - alpha) / a0;
+  notchConfigSequence_.fetch_add(1, std::memory_order_acq_rel);
+  notchRequestedFrequencyHz_.store(frequencyHz, std::memory_order_relaxed);
+  notchRequestedQ_.store(q, std::memory_order_relaxed);
+  notchRequestedB0_.store(b0, std::memory_order_relaxed);
+  notchRequestedB1_.store(b1, std::memory_order_relaxed);
+  notchRequestedB2_.store(b0, std::memory_order_relaxed);
+  notchRequestedA1_.store(b1, std::memory_order_relaxed);
+  notchRequestedA2_.store(a2, std::memory_order_relaxed);
+  notchRequestedEnable_.store(true, std::memory_order_relaxed);
+  notchConfigSequence_.fetch_add(1, std::memory_order_release);
+  settingMade_ = true;
+  return 0;
+}
+
+void ecmcPIDController::applyPendingNotchConfig() {
+  const unsigned int before =
+    notchConfigSequence_.load(std::memory_order_acquire);
+  if ((before & 1U) || before == notchAppliedSequence_) {
+    return;
+  }
+
+  const bool enabled = notchRequestedEnable_.load(std::memory_order_relaxed);
+  const double frequency =
+    notchRequestedFrequencyHz_.load(std::memory_order_relaxed);
+  const double q = notchRequestedQ_.load(std::memory_order_relaxed);
+  const double b0 = notchRequestedB0_.load(std::memory_order_relaxed);
+  const double b1 = notchRequestedB1_.load(std::memory_order_relaxed);
+  const double b2 = notchRequestedB2_.load(std::memory_order_relaxed);
+  const double a1 = notchRequestedA1_.load(std::memory_order_relaxed);
+  const double a2 = notchRequestedA2_.load(std::memory_order_relaxed);
+  if (notchConfigSequence_.load(std::memory_order_acquire) != before) {
+    return;
+  }
+
+  notchEnabled_ = enabled;
+  notchFrequencyHz_ = frequency;
+  notchQ_ = q;
+  notchB0_ = b0;
+  notchB1_ = b1;
+  notchB2_ = b2;
+  notchA1_ = a1;
+  notchA2_ = a2;
+  notchAppliedSequence_ = before;
+  resetNotchState();
+}
+
+void ecmcPIDController::resetNotchState() {
+  notchStateValid_ = false;
+  notchX1_ = notchX2_ = 0;
+  notchY1_ = notchY2_ = 0;
+}
+
+double ecmcPIDController::applyNotch(double input) {
+  if (!notchStateValid_) {
+    // The notch has unity DC gain. Initializing every delay to the current
+    // value makes enable/reset bumpless for a stationary axis.
+    notchX1_ = notchX2_ = input;
+    notchY1_ = notchY2_ = input;
+    notchStateValid_ = true;
+    return input;
+  }
+
+  const double output = notchB0_ * input + notchB1_ * notchX1_ +
+                        notchB2_ * notchX2_ - notchA1_ * notchY1_ -
+                        notchA2_ * notchY2_;
+  notchX2_ = notchX1_;
+  notchX1_ = input;
+  notchY2_ = notchY1_;
+  notchY1_ = output;
+  return output;
 }
 
 bool ecmcPIDController::axisUsesEcmcPositionController() const {
@@ -303,6 +430,7 @@ double ecmcPIDController::control(double posError, double ff) {
   }
 
   // Default control params
+  applyPendingNotchConfig();
   kp_use_ = kp_;
   ki_use_ = ki_;
   kd_use_ = kd_;
@@ -340,7 +468,11 @@ double ecmcPIDController::control(double posError, double ff) {
   }
   outputD_ =
     (posError - controllerErrorOld_) * kd_use_;
-  data_->status_.cntrlOutput = outputP_ + outputI_ + outputD_ + ff_;
+  double feedbackOutput = outputP_ + outputI_ + outputD_;
+  if (notchEnabled_) {
+    feedbackOutput = applyNotch(feedbackOutput);
+  }
+  data_->status_.cntrlOutput = feedbackOutput + ff_;
 
   // Enabled only when limits differ and max>min
   if ((outputMax_ != outputMin_) && (outputMax_ > outputMin_)) {
@@ -393,6 +525,18 @@ double ecmcPIDController::getKd() {
 
 double ecmcPIDController::getKff() {
   return kff_;
+}
+
+double ecmcPIDController::getNotchFrequency() {
+  return notchRequestedFrequencyHz_.load(std::memory_order_acquire);
+}
+
+double ecmcPIDController::getNotchQ() {
+  return notchRequestedQ_.load(std::memory_order_acquire);
+}
+
+bool ecmcPIDController::getNotchEnable() {
+  return notchRequestedEnable_.load(std::memory_order_acquire);
 }
 
 double ecmcPIDController::getIOutMax() {

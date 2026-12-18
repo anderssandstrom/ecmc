@@ -172,6 +172,7 @@
 //--------------------------------------------------
 // CONTROLLER ERRORS
 #define ERROR_CNTRL_INVALID_SAMPLE_TIME 0x15000
+#define ERROR_CNTRL_INVALID_NOTCH 0x15001
 
 //--------------------------------------------------
 // SEQUENCER ERRORS

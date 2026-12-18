@@ -3414,6 +3414,18 @@ parse_cfg_setaxiscntrl:
       return setAxisCntrlKff(iValue, dValue);
     }
 
+    /*int Cfg.SetAxisCntrlNotch(axis_no, frequency_hz, q, enable);*/
+    nvals = sscanf(myarg_1,
+                   "SetAxisCntrlNotch(%d,%lf,%lf,%d)",
+                   &iValue,
+                   &dValue,
+                   &dValue2,
+                   &iValue2);
+
+    if (nvals == 4) {
+      return setAxisCntrlNotch(iValue, dValue, dValue2, iValue2);
+    }
+
     /*int Cfg.SetAxisCntrlResetIAtRmp(int axis_no, int enable);*/
     nvals = sscanf(myarg_1,
                    "SetAxisCntrlResetIAtRmp(%d,%d)",
@@ -5638,6 +5650,30 @@ parse_getaxiscntrl:
     if (nvals == 1) {
       SEND_RESULT_OR_ERROR_AND_RETURN_DOUBLE(getAxisCntrlKff(motor_axis_no,
                                                              &fValue));
+    }
+
+    /*GetAxisCntrlNotchFrequency(int nAxis)*/
+    nvals = sscanf(myarg_1, "GetAxisCntrlNotchFrequency(%d)", &motor_axis_no);
+
+    if (nvals == 1) {
+      SEND_RESULT_OR_ERROR_AND_RETURN_DOUBLE(
+        getAxisCntrlNotchFrequency(motor_axis_no, &fValue));
+    }
+
+    /*GetAxisCntrlNotchQ(int nAxis)*/
+    nvals = sscanf(myarg_1, "GetAxisCntrlNotchQ(%d)", &motor_axis_no);
+
+    if (nvals == 1) {
+      SEND_RESULT_OR_ERROR_AND_RETURN_DOUBLE(
+        getAxisCntrlNotchQ(motor_axis_no, &fValue));
+    }
+
+    /*GetAxisCntrlNotchEnable(int nAxis)*/
+    nvals = sscanf(myarg_1, "GetAxisCntrlNotchEnable(%d)", &motor_axis_no);
+
+    if (nvals == 1) {
+      SEND_RESULT_OR_ERROR_AND_RETURN_INT(
+        getAxisCntrlNotchEnable(motor_axis_no, &iValue));
     }
 
     /*GetAxisCntrlResetIAtRmp(int nAxis)*/
