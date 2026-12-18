@@ -30,6 +30,7 @@ fixture = r'''
 #include <cmath>
 #include <initializer_list>
 constexpr int ERROR_AXIS_STARTUP_COMMANDS_HELD = 0x14332, ERROR_MAIN_TRAJ_SOURCE_NOT_INTERNAL = 2, ECMC_CMD_HOMING = 2,
+  ERROR_AXIS_BUSY = 0x1431c,
   ECMC_CMD_MOVEABS = 3, ECMC_DATA_SOURCE_INTERNAL = 0,
   ECMC_SEQ_HOME_USE_ENC_CFGS = 0, ECMC_SEQ_HOME_SET_POS = 15,
   ECMC_SEQ_HOME_SET_POS_2 = 25,
@@ -56,7 +57,8 @@ struct ecmcAxisBase {
   struct {
     struct { int command = ECMC_CMD_HOMING, cmdData = 15;
       struct { int executeCmd = 1; } controlWord_; } control_;
-    struct { bool startupFinsished = true; } status_;
+    struct { bool startupFinsished = true;
+      struct { bool execute = false; } statusWord_; } status_;
     struct { bool etherCatMasterInterlock = false; } interlocks_;
     Param *axAsynParams_[1];
   } data_;
@@ -64,7 +66,9 @@ struct ecmcAxisBase {
   Seq seq;
   bool inStartup = false, enable = false, enabled = false, busy = false,
     powerReady = true, autoEnableRequest_ = false, motionStartPending_ = false,
-    homed = false;
+    homed = false, excEnabled_ = false;
+  int excState_ = 0, excAbortReason_ = 0;
+  Param *excStatusParams_[6] = {&param, &param, &param, &param, &param, &param};
   int trajSource = 0, encSource = 0, allowHome = 1, error = 0, executed = 0;
   double actual = 0;
   ecmcAxisBase() { data_.axAsynParams_[0] = &param; }
@@ -86,6 +90,8 @@ struct ecmcAxisBase {
   int setExecute(bool);
   int setExecute(bool, bool);
   bool motionCommandDisabled(int) { return false; }
+  bool positionExcitationActive() { return false; }
+  void abortPositionExcitation() {}
   void ignoreMotionCommand(int) {}
   int setCommand(int command) { data_.control_.command = command; return 0; }
   int setCmdData(int data) { data_.control_.cmdData = data; return 0; }
