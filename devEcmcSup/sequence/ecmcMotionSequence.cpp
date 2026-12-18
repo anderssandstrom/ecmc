@@ -2386,6 +2386,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     return;
   }
   evalTriggersRT(cycleTimeS);
+  if (!statRunning_) return;
 
   auto &step = activePlan_[planStepIndex_];
   const bool entering = !rtStepEntered_;
@@ -2754,7 +2755,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
   case ECMC_SEQ_ACTION_ARM_POS_TRIGGER:
   case ECMC_SEQ_ACTION_ARM_TIME_TRIGGER:
     armPosTriggerRT(step);
-    advanceStepRT();
+    if (statRunning_) advanceStepRT();
     break;
   case ECMC_SEQ_ACTION_WAIT_TRIGGER_DONE:
     if (std::any_of(rtTriggers_.begin(), rtTriggers_.end(), [&step](const ecmcSeqPosTrigger &trig) {
@@ -3114,6 +3115,7 @@ void ecmcMotionSequence::evalTriggersRT(double cycleTimeS) {
       continue;
     }
 
+    const bool pulseWasActive = trig.pulseActive;
     if (trig.pulseActive) {
       trig.pulseElapsedMs += cycleTimeS * 1000.0;
       if (trig.pulseMs > 0.0 && trig.pulseElapsedMs >= trig.pulseMs) {
@@ -3146,6 +3148,20 @@ void ecmcMotionSequence::evalTriggersRT(double cycleTimeS) {
     }
 
     if (crossed) {
+      if (!trig.soft && pulseWasActive) {
+        failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Trigger pulse overlap.");
+        return;
+      }
+      if (trig.count == -1 || trig.fired < trig.count - 1) {
+        const double next = trig.count == -1 ? trig.nextTimeMs + trig.period
+            : trig.startPos + trig.period * (trig.fired + 1);
+        const bool missed = trig.timeBased ? trig.elapsedMs >= next
+            : (trig.period > 0.0 ? pos >= next : pos <= next);
+        if (missed) {
+          failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Trigger overrun: multiple crossings in one cycle.");
+          return;
+        }
+      }
       writeTriggerOutputRT(trig, trig.value, 1);
       if (trig.count == -1) {
         // Endless time triggers do not depend on a bounded pulse counter.
@@ -3199,6 +3215,10 @@ void ecmcMotionSequence::armPosTriggerRT(const ecmcSeqStep &step) {
     }
   }
 
+  if (rtTriggers_.size() >= rtTriggers_.capacity()) {
+    failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Trigger capacity exceeded.");
+    return;
+  }
   ecmcSeqPosTrigger trig;
   trig.id = step.cmdData;
   trig.axis = step.axis;
