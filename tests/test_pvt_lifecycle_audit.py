@@ -82,7 +82,7 @@ struct ecmcAxisBase {
     bool getAtTarget() { return true; }
   } mon;
   ecmcAxisPVTSequence pvt;
-  bool enabled = true, enable = true, moving = false;
+  bool enabled = true, enable = true, moving = false, interlocked = false;
   int fault = 0, startError = 0, pvtError = 0, enableError = 0;
   int stops = 0, moves = 0, pvtStarts = 0;
   int stopDelay = 0;
@@ -93,7 +93,7 @@ struct ecmcAxisBase {
   Mon *getMon() { return &mon; }
   int getErrorID() { return fault; }
   bool getError() { return fault != 0; }
-  bool getSumInterlockOrStop() { return false; }
+  bool getSumInterlockOrStop() { return interlocked; }
   bool getEnable() { return enable; }
   bool getEnabled() { return enabled; }
   int setEnable(bool value) {
@@ -317,6 +317,56 @@ int main() {
             second.getPVTObject() == &second.pvt &&
             controller.containsAxis(&first) && !controller.containsAxis(&second);
     std::cout << (pass ? "PASS " : "FAIL ") << "independent binding restoration" << std::endl;
+    failures += !pass;
+  }
+  // Axis STOP/interlock during positioning must never launch interpolation.
+  {
+    ecmcAxisBase first, second;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.addAxis(&second);
+    bool pass = controller.startBoundProfile() == 0;
+    controller.execute();
+    controller.execute();
+    pass &= controller.getSMState() == ECMC_PVT_WAIT_FOR_AXES_TO_REACH_START;
+    first.interlocked = true;
+    first.moving = false;
+    controller.execute();
+    controller.execute();
+    pass &= first.pvtStarts == 0 && second.pvtStarts == 0 &&
+            first.stops == 1 && second.stops == 1 &&
+            !controller.getBusy() && controller.getErrorID() != 0;
+    std::cout << (pass ? "PASS " : "FAIL ") << "positioning interlock prevents PVT start" << std::endl;
+    failures += !pass;
+  }
+  // Repeat independent binding/abort, then start the original group again.
+  {
+    ecmcAxisBase first, second;
+    ecmcAxisPVTSequence independent;
+    ecmcPVTController controller(nullptr, .001);
+    controller.addAxis(&first);
+    controller.prepareIndependentBindings();
+    ecmcPVTController::ProfileBinding group[] = {{&second, &independent}};
+    bool pass = true;
+    for (int run = 0; run < 3; ++run) {
+      pass &= controller.bindIndependentProfile(group, 1) == 0;
+      pass &= controller.startIndependentBoundProfile() == 0;
+      controller.execute();
+      controller.execute();
+      controller.abortPVT();
+      controller.execute();
+      pass &= !controller.getBusy() && !controller.independentBindingsActive() &&
+              second.getPVTObject() == &second.pvt &&
+              controller.containsAxis(&first) && !controller.containsAxis(&second);
+    }
+    pass &= controller.startBoundProfile() == 0;
+    controller.execute();
+    controller.execute();
+    pass &= first.moves == 1 && second.moves == 3;
+    controller.abortPVT();
+    controller.execute();
+    pass &= !controller.getBusy();
+    std::cout << (pass ? "PASS " : "FAIL ") << "repeated independent abort and original group restart" << std::endl;
     failures += !pass;
   }
   // Non-RT reservation excludes sequence ownership without RT locking.
