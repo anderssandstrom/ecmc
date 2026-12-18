@@ -19,9 +19,10 @@ arguments are then ignored. Readback commands are
 
 The implementation is a unity-DC-gain biquad. Enabling or resetting initializes
 its delay state to the current feedback correction, avoiding a step for a
-stationary axis. The disabled real-time path retains the original calculation
-and adds only one predictable branch. Runtime reconfiguration uses a coherent
-lock-free handoff: the RT loop never observes a partly updated coefficient set.
+stationary axis. When the notch is disabled, the numerical controller path is
+unchanged; the enabled-axis loop adds a configuration-generation check and an
+enable check. Runtime reconfiguration uses a coherent lock-free handoff, so the
+RT loop never observes a partly updated coefficient set.
 
 Use the notch only after measuring a repeatable resonance. Recheck loop
 stability, following error, output limits and the complete operating range on
