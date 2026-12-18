@@ -116,6 +116,9 @@ struct ecmcSeqStep {
   ecmcDataItem *item = nullptr;
   ecmcMotionSequence *childSeq = nullptr;
   int32_t triggerSoft = 0;
+  int32_t itemBit = -1;
+  bool useAxisDefaults = false;
+  bool reverseDefaultVelocity = false;
   double itemValue = 0.0;
 };
 
@@ -137,6 +140,7 @@ struct ecmcSeqPosTrigger {
   double nextTimeMs = 0.0;
   int32_t timeBased = 0;
   int32_t soft = 0;
+  int32_t itemBit = -1;
   ecmcDataItem *item = nullptr;
 };
 
@@ -253,6 +257,7 @@ private:
   bool writeItemScalarRT(ecmcSeqStep &step);
   bool readItemScalarRT(ecmcSeqStep &step, double *value);
   bool compareItemValue(double actual, const ecmcSeqStep &step) const;
+  bool snapshotMotionDefaultsRT();
   bool startFromActivePlanRT();
   void stopRT();
   int preparePosTriggerStep(int stepIndex, ecmcSeqStep &step);

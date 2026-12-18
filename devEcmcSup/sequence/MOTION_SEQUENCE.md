@@ -413,7 +413,43 @@ Cfg.SeqWaitTriggerDone(0,2,0,1000)
 This fires first after 10 ms, then every 5 ms, for 100 pulses. Each pulse writes
 `1` for 1 ms.
 
-Time trigger periods must be positive.
+Time trigger periods must be positive. Trigger ID 0 is valid. Set count to
+`-1` for continuous time triggers, cleared at sequence stop, reset, error or
+completion. For continuous hardware triggers use a positive pulse duration
+shorter than the period. Choose a period and pulse duration suitable for
+the IOC real-time cycle. Arm once before a backward goto loop; do not use
+WaitTriggerDone for a continuous trigger.
+
+Single-bit (B1–B4) EtherCAT entries are supported directly. An integer data
+item may also select a zero-based bit with a decimal suffix, e.g.:
+
+```text
+Cfg.SeqArmTimeTrigger(0,0,0,ec0.s2.value.0,0,250,-1,1,125)
+```
+
+This pulses bit 0 only; bit 3 would be `ec0.s2.value.3`. The other bits are
+preserved when setting and clearing the selected bit. Bit selectors support
+signed and unsigned 8/16/32/64-bit integers and B1–B4 fields, not floating
+point items. The same syntax works for SetItem, WaitItem, ExitItem and
+BranchItem. Bit writes accept only 0 or 1. The underlying item must be
+writable for a trigger or SetItem. Avoid independently writing the same bit
+from another sequence, PLC or client while it is controlled by a trigger.
+
+### Motion defaults
+
+For MoveAbsolute, MoveRelative and MoveVelocity, use `defaults=1` in the step
+Args to capture the current axis target velocity magnitude, acceleration
+and deceleration when the sequence starts. These values are reused throughout
+that run, including loops. Explicit motion parameters remain unchanged when
+the option is absent. For negative MoveVelocity using defaults, also set
+`reverse=1`.
+
+```text
+Cfg.SetMotionSeqStep(0,1,1,4,12,2.0,0,0,0,5000)
+Cfg.SetMotionSeqStepText(0,1,Move absolute,Done,Abort,defaults=1)
+```
+
+All three captured motion parameters must be finite and positive.
 
 ## Soft Triggers
 
