@@ -566,7 +566,8 @@ int ecmcPVTController::startBoundProfile() {
   // Re-arm the existing execute edge without rebuilding or allocating.
   setExecute(false);
   setExecute(true);
-  return busy_ ? 0 : getErrorID();
+  if (busy_) return 0;
+  return getErrorID() ? getErrorID() : ERROR_AXIS_BUSY;
 }
 
 int ecmcPVTController::startTriggeredBoundProfile(double start, double period,
