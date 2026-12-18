@@ -49,6 +49,12 @@ bool ownerCurrent(int id) {
          owner.axis->getTrajDataSourceType() == ECMC_DATA_SOURCE_INTERNAL;
 }
 
+bool sequenceAxisMotionBusy(ecmcAxisBase *axis) {
+  // A just-accepted move can be pending or have started its trajectory
+  // before LocalBusy is published. Preserve ownership in both windows.
+  return axis->getBusy() || axis->getMotionStartPending() || axis->getTrajBusy();
+}
+
 bool isSequenceMotion(int action) {
   return action == ECMC_SEQ_ACTION_MC_HOME ||
          action == ECMC_SEQ_ACTION_MC_MOVE_ABSOLUTE ||
@@ -67,7 +73,7 @@ void releaseSequenceMotion(ecmcMotionSequence *sequence, bool stop) {
   for (int id = 0; id < ECMC_MAX_AXES; ++id) {
     auto &owner = motionOwners[id];
     if (owner.sequence != sequence) continue;
-    if (stop && ownerCurrent(id) && owner.axis->getBusy()) {
+    if (stop && ownerCurrent(id) && sequenceAxisMotionBusy(owner.axis)) {
       owner.axis->stopMotion(0);
     }
     owner = SequenceMotionOwner();
@@ -2289,7 +2295,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     }
     auto &owner = motionOwners[step.axis];
     if (owner.sequence && !ownerCurrent(step.axis)) owner = SequenceMotionOwner();
-    if (owner.sequence && owner.sequence != this && owner.axis->getBusy()) {
+    if (owner.sequence && owner.sequence != this && sequenceAxisMotionBusy(owner.axis)) {
       failStepRT(ERROR_AXIS_BUSY, "Axis motion owned by another sequence.");
       return;
     }
@@ -2299,7 +2305,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
         failStepRT(ERROR_AXIS_BUSY, "Sequence motion command replaced.");
         return;
       }
-      if (entering && motionAxis->getBusy() && owner.sequence != this) {
+      if (entering && sequenceAxisMotionBusy(motionAxis) && owner.sequence != this) {
         failStepRT(ERROR_AXIS_BUSY, "Axis already moving.");
         return;
       }
@@ -2483,6 +2489,9 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
       failStepRT(static_cast<int>(rtMoveVelocity_.ErrorID), "MC_MoveVelocity failed.");
     } else if (rtMoveVelocity_.CommandAborted) {
       failStepRT(ERROR_AXIS_BUSY, "MC_MoveVelocity aborted.");
+    } else if (step.waitForDone && !rtMoveVelocity_.Active) {
+      // Pending auto-enable/group preparation is not yet velocity motion.
+      break;
     } else if (step.waitForDone) {
       double actualVelocity = 0.0;
       if (!axes[step.axis] ||

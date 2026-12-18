@@ -19,6 +19,8 @@
 
 #include <stdint.h>
 
+class ecmcAxisBase;
+
 struct ecmcMcAxisRef {
   int axisIndex = -1;
 };
@@ -41,6 +43,17 @@ protected:
   bool risingEdge(bool execute);
   void setError(uint32_t errorId);
   void clearError();
+
+  // Track accepted deferred starts without reissuing the request every cycle.
+  void capturePendingStart(ecmcAxisBase *axis);
+  bool handlePendingStart(ecmcAxisBase *axis);
+  void clearPendingStart() { pendingAxis_ = nullptr; }
+
+private:
+  ecmcAxisBase *pendingAxis_ = nullptr;
+  int pendingCommand_ = 0;
+  unsigned int pendingRequest_ = 0;
+  unsigned int pendingMotorRequest_ = 0;
 };
 
 class ecmcMcPower : public ecmcMcFBBase {
