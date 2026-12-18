@@ -91,6 +91,11 @@ public:
     motionStartPermissive_ = permissive;
     motionStartDisableRequest_ = cancelOnDisable;
   }
+  // RT-only: a motion request is accepted but Execute has not started yet.
+  // Do not use global Busy alone (it also has other owners).
+  bool getMotionStartPending() const {
+    return autoEnableRequest_ || motionStartPending_;
+  }
   int getActiveInterlock() const { return data_.interlocks_.interlockStatus; }
   bool                       getExecute();
   int                        getAxisHomed(bool *homed);

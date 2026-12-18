@@ -44,13 +44,13 @@ ecmcAxisBase *resolveAxis(const ecmcMcAxisRef &axisRef, int *errorCode) {
 bool isMoveAbsoluteActive(ecmcAxisBase *axis) {
   return axis->getExecute() &&
          axis->getCommand() == ECMC_CMD_MOVEABS &&
-         axis->getLocalBusy();
+         (axis->getLocalBusy() || axis->getTrajBusy());
 }
 
 bool isMoveRelativeActive(ecmcAxisBase *axis) {
   return axis->getExecute() &&
          axis->getCommand() == ECMC_CMD_MOVEREL &&
-         axis->getLocalBusy();
+         (axis->getLocalBusy() || axis->getTrajBusy());
 }
 
 bool isHomingActive(ecmcAxisBase *axis) {
@@ -62,7 +62,7 @@ bool isHomingActive(ecmcAxisBase *axis) {
 bool isMoveVelocityActive(ecmcAxisBase *axis) {
   return axis->getExecute() &&
          axis->getCommand() == ECMC_CMD_MOVEVEL &&
-         axis->getLocalBusy();
+         (axis->getLocalBusy() || axis->getTrajBusy());
 }
 
 bool isAxisAtTarget(ecmcAxisBase *axis) {
@@ -114,6 +114,40 @@ void ecmcMcFBBase::setError(uint32_t errorId) {
 void ecmcMcFBBase::clearError() {
   Error   = false;
   ErrorID = 0;
+}
+
+void ecmcMcFBBase::capturePendingStart(ecmcAxisBase *axis) {
+  pendingAxis_ = axis->getMotionStartPending() ? axis : nullptr;
+  if (pendingAxis_) {
+    pendingCommand_ = axis->getCommand();
+    pendingRequest_ = axis->getMotionCommandRequestCounter();
+    pendingMotorRequest_ = axis->getMotionCommandMotorRecordRequestCounter();
+  }
+}
+
+bool ecmcMcFBBase::handlePendingStart(ecmcAxisBase *axis) {
+  if (!pendingAxis_) return false;
+
+  // A stop/disable clears the pending flags, and a replacement can have
+  // the very same command type. Neither should be reported as Done.
+  if (pendingAxis_ != axis ||
+      pendingCommand_ != axis->getCommand() ||
+      pendingRequest_ != axis->getMotionCommandRequestCounter() ||
+      pendingMotorRequest_ != axis->getMotionCommandMotorRecordRequestCounter() ||
+      axis->getTrajDataSourceType() != ECMC_DATA_SOURCE_INTERNAL ||
+      (!axis->getMotionStartPending() && !axis->getExecute())) {
+    clearPendingStart();
+    Busy = false;
+    CommandAborted = true;
+    return true;
+  }
+  if (axis->getMotionStartPending()) {
+    Busy = true;
+    // Accepted but not yet executing: Active and InVelocity stay false.
+    return true;
+  }
+  clearPendingStart();
+  return false;
 }
 
 int ecmcMcPower::run(ecmcMcAxisRef axisRef, bool enable) {
@@ -214,6 +248,7 @@ int ecmcMcMoveAbsolute::run(ecmcMcAxisRef axisRef,
   int errorCode = 0;
   auto *axis    = resolveAxis(axisRef, &errorCode);
   if (!axis) {
+    clearPendingStart();
     issuedCommand_      = false;
     awaitingStandstill_ = false;
     executeOld_         = execute;
@@ -222,6 +257,7 @@ int ecmcMcMoveAbsolute::run(ecmcMcAxisRef axisRef,
   }
 
   if (axis->getErrorID()) {
+    clearPendingStart();
     issuedCommand_      = false;
     awaitingStandstill_ = false;
     setError(axis->getErrorID());
@@ -234,6 +270,7 @@ int ecmcMcMoveAbsolute::run(ecmcMcAxisRef axisRef,
   const bool trigger = risingEdge(execute);
 
   if (!execute) {
+    clearPendingStart();
     issuedCommand_      = false;
     awaitingStandstill_ = false;
     Busy                = false;
@@ -241,7 +278,13 @@ int ecmcMcMoveAbsolute::run(ecmcMcAxisRef axisRef,
     return 0;
   }
 
+  if (!trigger && handlePendingStart(axis)) {
+    if (CommandAborted) issuedCommand_ = false;
+    return 0;
+  }
+
   if (trigger) {
+    clearPendingStart();
     errorCode = axis->moveAbsolutePosition(position,
                                            velocity,
                                            acceleration,
@@ -254,7 +297,12 @@ int ecmcMcMoveAbsolute::run(ecmcMcAxisRef axisRef,
     }
     issuedCommand_      = true;
     awaitingStandstill_ = false;
-  } else if (issuedCommand_ && isMoveAbsoluteActive(axis)) {
+    capturePendingStart(axis);
+    if (handlePendingStart(axis)) {
+      if (CommandAborted) issuedCommand_ = false;
+      return 0;
+    }
+  } else if (issuedCommand_ && axis->getLocalBusy() && isMoveAbsoluteActive(axis)) {
     errorCode = axis->moveAbsolutePosition(position,
                                            velocity,
                                            acceleration,
@@ -307,6 +355,7 @@ int ecmcMcMoveRelative::run(ecmcMcAxisRef axisRef,
   int errorCode = 0;
   auto *axis    = resolveAxis(axisRef, &errorCode);
   if (!axis) {
+    clearPendingStart();
     issuedCommand_      = false;
     awaitingStandstill_ = false;
     executeOld_         = execute;
@@ -315,6 +364,7 @@ int ecmcMcMoveRelative::run(ecmcMcAxisRef axisRef,
   }
 
   if (axis->getErrorID()) {
+    clearPendingStart();
     issuedCommand_      = false;
     awaitingStandstill_ = false;
     setError(axis->getErrorID());
@@ -327,6 +377,7 @@ int ecmcMcMoveRelative::run(ecmcMcAxisRef axisRef,
   const bool trigger = risingEdge(execute);
 
   if (!execute) {
+    clearPendingStart();
     issuedCommand_      = false;
     awaitingStandstill_ = false;
     Busy                = false;
@@ -334,7 +385,13 @@ int ecmcMcMoveRelative::run(ecmcMcAxisRef axisRef,
     return 0;
   }
 
+  if (!trigger && handlePendingStart(axis)) {
+    if (CommandAborted) issuedCommand_ = false;
+    return 0;
+  }
+
   if (trigger) {
+    clearPendingStart();
     errorCode = axis->moveRelativePosition(distance,
                                            velocity,
                                            acceleration,
@@ -347,6 +404,11 @@ int ecmcMcMoveRelative::run(ecmcMcAxisRef axisRef,
     }
     issuedCommand_      = true;
     awaitingStandstill_ = false;
+    capturePendingStart(axis);
+    if (handlePendingStart(axis)) {
+      if (CommandAborted) issuedCommand_ = false;
+      return 0;
+    }
   }
 
   const bool moveRelActive = isMoveRelativeActive(axis);
@@ -391,6 +453,7 @@ int ecmcMcHome::run(ecmcMcAxisRef axisRef,
   int errorCode = 0;
   auto *axis    = resolveAxis(axisRef, &errorCode);
   if (!axis) {
+    clearPendingStart();
     issuedCommand_ = false;
     executeOld_    = execute;
     setError(errorCode);
@@ -398,6 +461,7 @@ int ecmcMcHome::run(ecmcMcAxisRef axisRef,
   }
 
   if (axis->getErrorID()) {
+    clearPendingStart();
     issuedCommand_ = false;
     setError(axis->getErrorID());
     executeOld_ = execute;
@@ -409,13 +473,20 @@ int ecmcMcHome::run(ecmcMcAxisRef axisRef,
   const bool trigger = risingEdge(execute);
 
   if (!execute) {
+    clearPendingStart();
     issuedCommand_ = false;
     Busy           = false;
     Active         = false;
     return 0;
   }
 
+  if (!trigger && handlePendingStart(axis)) {
+    if (CommandAborted) issuedCommand_ = false;
+    return 0;
+  }
+
   if (trigger) {
+    clearPendingStart();
     errorCode = axis->moveHome(seqId,
                                homePosition,
                                velocityTowardsCam,
@@ -428,6 +499,11 @@ int ecmcMcHome::run(ecmcMcAxisRef axisRef,
       return errorCode;
     }
     issuedCommand_ = true;
+    capturePendingStart(axis);
+    if (handlePendingStart(axis)) {
+      if (CommandAborted) issuedCommand_ = false;
+      return 0;
+    }
   }
 
   const bool homingActive = isHomingActive(axis);
@@ -457,6 +533,7 @@ int ecmcMcMoveVelocity::run(ecmcMcAxisRef axisRef,
   int errorCode = 0;
   auto *axis    = resolveAxis(axisRef, &errorCode);
   if (!axis) {
+    clearPendingStart();
     issuedCommand_ = false;
     executeOld_    = execute;
     InVelocity     = false;
@@ -465,6 +542,7 @@ int ecmcMcMoveVelocity::run(ecmcMcAxisRef axisRef,
   }
 
   if (axis->getErrorID()) {
+    clearPendingStart();
     issuedCommand_ = false;
     InVelocity     = false;
     setError(axis->getErrorID());
@@ -477,6 +555,7 @@ int ecmcMcMoveVelocity::run(ecmcMcAxisRef axisRef,
   const bool trigger = risingEdge(execute);
 
   if (!execute) {
+    clearPendingStart();
     issuedCommand_ = false;
     InVelocity     = false;
     Busy           = false;
@@ -484,7 +563,14 @@ int ecmcMcMoveVelocity::run(ecmcMcAxisRef axisRef,
     return 0;
   }
 
+  if (!trigger && handlePendingStart(axis)) {
+    if (CommandAborted) issuedCommand_ = false;
+    InVelocity = false;
+    return 0;
+  }
+
   if (trigger) {
+    clearPendingStart();
     errorCode = axis->moveVelocity(velocity, acceleration, deceleration);
     if (errorCode) {
       issuedCommand_ = false;
@@ -493,7 +579,13 @@ int ecmcMcMoveVelocity::run(ecmcMcAxisRef axisRef,
       return errorCode;
     }
     issuedCommand_ = true;
-  } else if (issuedCommand_ && isMoveVelocityActive(axis)) {
+    capturePendingStart(axis);
+    if (handlePendingStart(axis)) {
+      if (CommandAborted) issuedCommand_ = false;
+      InVelocity = false;
+      return 0;
+    }
+  } else if (issuedCommand_ && axis->getLocalBusy() && isMoveVelocityActive(axis)) {
     errorCode = axis->moveVelocity(velocity, acceleration, deceleration);
     if (errorCode) {
       issuedCommand_ = false;

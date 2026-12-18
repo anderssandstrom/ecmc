@@ -980,6 +980,25 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
     return setSamplePeriodMs(dValue);
   }
 
+  if (strcmp(myarg_1, "EnablePVTReadback()") == 0) {
+    RETURN_ERROR_IF_RUNTIME_CFG_CMD("EnablePVTReadback");
+    return enablePVTReadback();
+  }
+
+  /// Independent PVT drafts: non-RT edits and idle profile replacement.
+  if (sscanf(myarg_1, "CreatePVTProfile(%d)", &iValue) == 1) {
+    return createPVTProfile(iValue);
+  }
+  if (sscanf(myarg_1, "AddPVTProfileAxis(%d,%d,%d,%d)", &iValue, &iValue2, &iValue3, &iValue4) == 4) {
+    return addPVTProfileAxis(iValue, iValue2, iValue3, iValue4);
+  }
+  if (sscanf(myarg_1, "AddPVTProfilePoint(%d,%d,%lf,%lf,%lf)", &iValue, &iValue2, &dValue, &dValue2, &dValue3) == 5) {
+    return addPVTProfilePoint(iValue, iValue2, dValue, dValue2, dValue3);
+  }
+  if (sscanf(myarg_1, "CompilePVTProfile(%d)", &iValue) == 1) {
+    return compilePVTProfile(iValue);
+  }
+
   /// "Cfg.SetPVTControllerTrgDurMs(double durationMs)"
   nvals = sscanf(myarg_1, "SetPVTControllerTrgDurMs(%lf)", &dValue);
 
@@ -1964,6 +1983,24 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
   if (nvals == 1) {
     RETURN_ERROR_IF_RUNTIME_CFG_CMD("EcSetMaster");
     return ecSetMaster(iValue);
+  }
+
+  // Cfg.EcSetSendIntervalUs(positive decimal integer)
+  if (strncmp(myarg_1, "EcSetSendIntervalUs(", 20) == 0) {
+    RETURN_ERROR_IF_RUNTIME_CFG_CMD("EcSetSendIntervalUs");
+    const char *start = myarg_1 + 20;
+    char *end = NULL;
+    while (isspace((unsigned char)*start)) ++start;
+    if (*start < '0' || *start > '9')
+      return ERROR_MAIN_PARSER_INVALID_FORMAT;
+    errno = 0;
+    long interval = strtol(start, &end, 10);
+    if (errno == ERANGE || interval <= 0 || interval > INT_MAX)
+      return ERROR_MAIN_PARSER_INVALID_FORMAT;
+    while (isspace((unsigned char)*end)) ++end;
+    if (*end != ')' || end[1] != '\0')
+      return ERROR_MAIN_PARSER_INVALID_FORMAT;
+    return ecSetSendIntervalUs((int)interval);
   }
 
   /// "Cfg.EcResetMaster(masterIndex)"
@@ -5532,6 +5569,10 @@ parse_get_axis_commands:
 
   if (nvals == 1) {
     SEND_RESULT_OR_ERROR_AND_RETURN_INT(getAxisGroupIndexByName(cIdBuffer, &iValue));
+  }
+
+  if (strcmp(myarg_1, "GetMotionSeqCount()") == 0) {
+    SEND_RESULT_OR_ERROR_AND_RETURN_INT(getMotionSeqCount(&iValue));
   }
 
   /*GetAxisGroupIndexByName()*/

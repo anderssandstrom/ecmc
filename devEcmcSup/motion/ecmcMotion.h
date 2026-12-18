@@ -4342,6 +4342,13 @@ int linkEcEntryToPVTController(int   slaveIndex,
  */
 int setPVTControllerTrgDurMs(double durationMs);
 
+int createPVTProfile(int id);
+int addPVTProfileAxis(int id, int axis, int relative, int samples);
+int addPVTProfilePoint(int id, int axis, double timeMs, double position, double velocity);
+int compilePVTProfile(int id);
+int enablePVTReadback(void);
+int loadPVTProfile(const double *data, size_t count);
+
    
 /** \brief Links an EtherCAT entry to an axis object for \n
  *   reading actual drive mode\n

@@ -134,6 +134,8 @@ int ecmcEc::init(int nMasterIndex) {
     return 0;
   }
 
+  // A new hardware master selection must not inherit another master's setting.
+  sendIntervalUs_ = 0;
   master_ = ecrt_request_master(nMasterIndex);
 
   if (!master_) {
@@ -505,6 +507,13 @@ int ecmcEc::validateStartupSdoU32Sums() {
   return 0;
 }
 
+int ecmcEc::setSendIntervalUs(int intervalUs) {
+  if (intervalUs <= 0) return ERROR_MAIN_PARSER_INVALID_FORMAT;
+  if (!master_ || masterIndex_ < 0) return ERROR_MAIN_EC_MASTER_NULL;
+  sendIntervalUs_ = static_cast<unsigned int>(intervalUs);
+  return 0;
+}
+
 int ecmcEc::activate() {
   // Check the effective configuration before appending restored writes.
   const int sumError = validateStartupSdoU32Sums();
@@ -539,6 +548,18 @@ int ecmcEc::activate() {
       slaveArray_[i]->discoverSmTiming();
       pendingTimingReads |= slaveArray_[i]->hasPendingTimingReads();
     }
+  }
+
+  if (sendIntervalUs_) {
+    const int result = ecrt_master_set_send_interval(master_, sendIntervalUs_);
+    if (result) {
+      ecmcRtLoggerLogError("EtherCAT master %d: ecrt_master_set_send_interval(%u us) failed (%d).\n",
+                           masterIndex_, sendIntervalUs_, result);
+      return setErrorID(__FILE__, __FUNCTION__, __LINE__,
+                        ERROR_EC_MAIN_MASTER_ACTIVATE_FAILED);
+    }
+    ecmcRtLoggerLogInfo("EtherCAT master %d: configured IgH send interval %u us.\n",
+                        masterIndex_, sendIntervalUs_);
   }
 
   if (ecrt_master_activate(master_)) {
@@ -1630,6 +1651,7 @@ int ecmcEc::statusOK() {
 }
 
 int ecmcEc::setDomainFailedCyclesLimitInterlock(int cycles) {
+  if (cycles < 0) return ERROR_MAIN_PARSER_INVALID_FORMAT;
   domainFailCyclesLimit_ = cycles;
 
   if (domainCounter_ == 0) {
@@ -3097,6 +3119,7 @@ int ecmcEc::addSDOAsync(uint16_t       slaveBusPosition,
 }
 
 int ecmcEc::addDomain(int exeCycles, int offsetCycles) {
+  if (exeCycles < 0) return ERROR_MAIN_PARSER_INVALID_FORMAT;
   try {
     ecmcEcDomain *domain = new ecmcEcDomain(asynPortDriver_,
                                             master_,
@@ -3184,7 +3207,7 @@ int ecmcEc::getEcAllowOffline() {
 }
 
 int ecmcEc::getDomState(int domId) {
-  if (domId >= domainCounter_) {
+  if (domId < 0 || domId >= domainCounter_) {
     return -ERROR_EC_MAIN_DOMAIN_NULL;
   }
 

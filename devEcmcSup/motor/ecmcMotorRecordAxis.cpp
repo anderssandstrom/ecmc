@@ -1,3 +1,4 @@
+#include "ecmcPVTScanBuilder.h"
 #include "ecmcAxisDiagnosticText.h"
 /*
   FILENAME... ecmcMotorRecordAxis.cpp
@@ -3302,109 +3303,15 @@ asynStatus ecmcMotorRecordAxis::buildProfile()
     }
   }
 
-  double preVelo = 0;
-  double postVelo = 0;
-  double currTime = accTime;  // Start at this time since first segment takes the acceleration
-
-  if(timeMode == PROFILE_TIME_MODE_FIXED) {      
-    preVelo = (profilePositions_[1]-profilePositions_[0]) / time;
-  } else { // Time array
-    preVelo = (profilePositions_[1]-profilePositions_[0]) / pC->profileTimes_[0];
-  }
-
-  // Add pre-point for acceleration
-  double distAcc = preVelo * accTime / 2; 
-  pvtPrepare_->addPoint(new ecmcPvtPoint(profilePositions_[0] - distAcc,0,0));
-
-  if(drvlocal.axisPrintDbg) {
-    LOGINFO("%s/%s:%d: INFO: Axis[%d]: Added PVT pre-point for acceleration: pos=%lf, vel=%lf, time=%lf.\n",
-            __FILE__,
-            __FUNCTION__,
-            __LINE__,
-            axisNo_,
-            profilePositions_[0] - distAcc,
-            preVelo,
-            0.0);
-  }
-
-  // First point
-  pvtPrepare_->addPoint(new ecmcPvtPoint(profilePositions_[0], preVelo, currTime));
-  
-  if(drvlocal.axisPrintDbg) {
-    LOGINFO("%s/%s:%d: INFO: Axis[%d]: Added PVT point: pos=%lf, vel=%lf, time=%lf.\n",
-            __FILE__,
-            __FUNCTION__,
-            __LINE__,
-            axisNo_,
-            profilePositions_[0],
-            preVelo,
-            currTime);
-  }
-
-  if(timeMode == PROFILE_TIME_MODE_FIXED) {
-    currTime += time;
-  } else { // Time array
-    currTime += pC->profileTimes_[0];
-  }
-
-  // Add center points
-  double velo = preVelo;
-  for (int i = 1; i < (pointsCount-1); i++) {
-    if(timeMode == PROFILE_TIME_MODE_FIXED) {      
-      postVelo = (profilePositions_[i+1]-profilePositions_[i]) / time;
-    } else { // Time array
-      postVelo = (profilePositions_[i+1]-profilePositions_[i]) / pC->profileTimes_[i];
-    }
-
-    velo = (preVelo + postVelo)/2;
-    pvtPrepare_->addPoint(new ecmcPvtPoint(profilePositions_[i],velo, currTime));
-    if(drvlocal.axisPrintDbg) {
-      LOGINFO("%s/%s:%d: INFO: Axis[%d]: Added PVT point: pos=%lf, vel=%lf, time=%lf.\n",
-              __FILE__,
-              __FUNCTION__,
-              __LINE__,
-              axisNo_,
-              profilePositions_[i],
-              velo,
-              currTime);
-    }
-    if(timeMode == PROFILE_TIME_MODE_FIXED) {
-      currTime += time;
-    } else { // Time array
-      currTime += pC->profileTimes_[i];
-    }
-    preVelo   = postVelo;
-  }
-  
-  // Add last point. same velo as prev point    
-  pvtPrepare_->addPoint(new ecmcPvtPoint(profilePositions_[pointsCount-1], postVelo, currTime));  
-  if(drvlocal.axisPrintDbg) {
-    LOGINFO("%s/%s:%d: INFO: Axis[%d]: Added PVT point: pos=%lf, vel=%lf, time=%lf.\n",
-            __FILE__,
-            __FUNCTION__,
-            __LINE__,
-            axisNo_,
-            profilePositions_[pointsCount - 1],
-            postVelo,
-            currTime);
-  }
-
-  currTime +=accTime;
-
-  // Add post-point for deceleration
-  distAcc = postVelo * accTime / 2;
-  pvtPrepare_->addPoint(new ecmcPvtPoint(profilePositions_[pointsCount-1] + distAcc, 0.0, currTime));
- 
-  if(drvlocal.axisPrintDbg) {
-    LOGINFO("%s/%s:%d: INFO: Axis[%d]: Added PVT post-point for deceleration: pos=%lf, vel=%lf, time=%lf.\n",
-            __FILE__,
-            __FUNCTION__,
-            __LINE__,
-            axisNo_,
-            profilePositions_[pointsCount - 1] + distAcc,
-            preVelo,
-            currTime);
-  }
+  std::vector<ecmcPVTScan::Point> generated;
+  if (pointsCount < 2 ||
+      !ecmcPVTScan::build(profilePositions_,
+                         timeMode == PROFILE_TIME_MODE_FIXED ? nullptr : pC->profileTimes_,
+                         static_cast<size_t>(pointsCount), time, accTime, generated))
+    return asynError;
+  for (const auto &point : generated)
+    pvtPrepare_->addPoint(new ecmcPvtPoint(point.position, point.velocity, point.time));
+  if (pvtPrepare_->getSegCount() != generated.size() - 1) return asynError;
 
   // Dump what we have
   pvtPrepare_->print();

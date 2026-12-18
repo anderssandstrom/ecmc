@@ -37,7 +37,12 @@ enum ecmcSeqAction {
   ECMC_SEQ_ACTION_EXIT_ITEM = 16,
   ECMC_SEQ_ACTION_SET_ENC_HOMED = 17,
   ECMC_SEQ_ACTION_BRANCH_ITEM = 18,
-  ECMC_SEQ_ACTION_GOTO_STEP = 19
+  ECMC_SEQ_ACTION_GOTO_STEP = 19,
+  ECMC_SEQ_ACTION_MOVE_PVT = 20,
+  ECMC_SEQ_ACTION_ARM_PVT_TRIGGER = 21,
+  ECMC_SEQ_ACTION_WAIT_PVT_DONE = 22,
+  ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE = 23,
+  ECMC_SEQ_ACTION_ABORT_PVT = 24
 };
 
 enum ecmcSeqCompareOp {
@@ -63,6 +68,7 @@ extern "C" {
 #endif
 
 int createMotionSeq(int index, int maxSteps, const char *portName);
+int getMotionSeqCount(int *count);
 
 #ifdef __cplusplus
 }
@@ -96,6 +102,7 @@ struct ecmcSeqStep {
   double deceleration = 0.0;
   double timeoutMs = 0.0;
   int32_t cmdData = 0;
+  int32_t pvtProfileId = -1;
   int32_t enable = 1;
   int32_t waitForDone = 1;
   int32_t compareOp = ECMC_SEQ_CMP_EQ;
@@ -109,6 +116,9 @@ struct ecmcSeqStep {
   ecmcDataItem *item = nullptr;
   ecmcMotionSequence *childSeq = nullptr;
   int32_t triggerSoft = 0;
+  int32_t itemBit = -1;
+  bool useAxisDefaults = false;
+  bool reverseDefaultVelocity = false;
   double itemValue = 0.0;
 };
 
@@ -130,6 +140,7 @@ struct ecmcSeqPosTrigger {
   double nextTimeMs = 0.0;
   int32_t timeBased = 0;
   int32_t soft = 0;
+  int32_t itemBit = -1;
   ecmcDataItem *item = nullptr;
 };
 
@@ -178,7 +189,8 @@ public:
   int getArmed() const { return statArmed_; }
   int getRunning() const { return statRunning_; }
   int getCompileBusy() const { return statCompileBusy_; }
-  int getStepIndex() const { return statStepIndex_; }
+  // Legacy compact execution index; getStepId() and the status PV use configured IDs.
+  int getStepIndex() const { return planStepIndex_; }
   int getStepId() const;
   int getAction() const { return statAction_; }
   int getErrorId() const { return statErrorId_; }
@@ -194,6 +206,7 @@ private:
   static asynStatus asynWriteDelete(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteCompile(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteArm(void *data, size_t bytes, asynParamType type, void *userObj);
+  static asynStatus asynWriteStepSet(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteStart(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteStop(void *data, size_t bytes, asynParamType type, void *userObj);
   static asynStatus asynWriteReset(void *data, size_t bytes, asynParamType type, void *userObj);
@@ -230,6 +243,7 @@ private:
   int prepareStep(int stepIndex, ecmcSeqStep &step);
   int prepareItemStep(int stepIndex, ecmcSeqStep &step);
   int prepareBranchStep(int stepIndex, ecmcSeqStep &step);
+  void setPlanStepIndex(int index);
   bool jumpToConfiguredStepRT(int configuredStepIndex);
   int runCompile();
   void compileLoop();
@@ -243,6 +257,7 @@ private:
   bool writeItemScalarRT(ecmcSeqStep &step);
   bool readItemScalarRT(ecmcSeqStep &step, double *value);
   bool compareItemValue(double actual, const ecmcSeqStep &step) const;
+  bool snapshotMotionDefaultsRT();
   bool startFromActivePlanRT();
   void stopRT();
   int preparePosTriggerStep(int stepIndex, ecmcSeqStep &step);
@@ -277,6 +292,7 @@ private:
   int32_t cmdReadToCmdLine_ = 0;
   int32_t cmdCompile_ = 0;
   int32_t cmdArm_ = 0;
+  int32_t cmdStepSet_ = 0;
   int32_t cmdStart_ = 0;
   int32_t cmdStop_ = 0;
   int32_t cmdReset_ = 0;
@@ -318,10 +334,14 @@ private:
   int32_t statArmed_ = 0;
   int32_t statRunning_ = 0;
   int32_t statCompileBusy_ = 0;
-  int32_t statStepIndex_ = -1;
+  int32_t planStepIndex_ = -1;  // Compact execution cursor.
+  int32_t statStepIndex_ = -1;  // Configured step ID exposed via asyn.
   int32_t statAction_ = ECMC_SEQ_ACTION_NOP;
   int32_t statErrorId_ = 0;
   int32_t statStepCount_ = 0;
+  int32_t statMaxSteps_ = 0;
+  // Configuration-only counter; polled by the sequence asyn port.
+  std::atomic<int32_t> cfgRevision_{0};
   double statElapsedMs_ = 0.0;
   char statStepName_[ECMC_SEQ_TEXT_LEN] = {0};
   char statErrorText_[ECMC_SEQ_TEXT_LEN] = {0};
@@ -367,6 +387,12 @@ private:
   std::atomic<int> requestReset_ {0};
   std::atomic<int> requestStepSetPending_ {0};
   std::atomic<int> requestStepSetConfigured_ {-1};
+  unsigned int rtPvtAbortGeneration_ = 0;
+  unsigned int rtPvtRunGeneration_ = 0;
+  size_t rtPvtExpectedTriggers_ = 0;
+  bool rtPvtTriggerArmed_ = false;
+  double rtPvtTriggerStart_ = 0, rtPvtTriggerPeriod_ = 0, rtPvtTriggerPulse_ = 0;
+  size_t rtPvtTriggerCount_ = 0;
   bool rtStepEntered_ = false;
   double rtStepElapsedMs_ = 0.0;
   ecmcMotionSequence *rtChildSeq_ = nullptr;

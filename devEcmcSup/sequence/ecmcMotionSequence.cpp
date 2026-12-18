@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <new>
+#include <limits>
 #include <stdio.h>
 #include <string.h>
 
@@ -29,8 +30,60 @@ namespace {
 constexpr int kDefaultMaxSteps = 32;
 constexpr int kHardMaxSteps = 256;
 
+// RT-only ownership of issued motion, not of configured sequence axes.
+// No axis-side cyclic processing or synchronization is required.
+struct SequenceMotionOwner {
+  ecmcMotionSequence *sequence = nullptr;
+  ecmcAxisBase *axis = nullptr;
+  unsigned int request = 0;
+  unsigned int motorRequest = 0;
+};
+SequenceMotionOwner motionOwners[ECMC_MAX_AXES];
+// Only the RT sequence runner accesses this owner.
+ecmcMotionSequence *pvtSequenceOwner = nullptr;
+
+bool ownerCurrent(int id) {
+  const auto &owner = motionOwners[id];
+  return owner.sequence && owner.axis && axes[id] == owner.axis &&
+         owner.request == owner.axis->getMotionCommandRequestCounter() &&
+         owner.motorRequest == owner.axis->getMotionCommandMotorRecordRequestCounter() &&
+         owner.axis->getTrajDataSourceType() == ECMC_DATA_SOURCE_INTERNAL;
+}
+
+bool sequenceAxisMotionBusy(ecmcAxisBase *axis) {
+  // A just-accepted move can be pending or have started its trajectory
+  // before LocalBusy is published. Preserve ownership in both windows.
+  return axis->getBusy() || axis->getMotionStartPending() || axis->getTrajBusy();
+}
+
+bool isSequenceMotion(int action) {
+  return action == ECMC_SEQ_ACTION_MC_HOME ||
+         action == ECMC_SEQ_ACTION_MC_MOVE_ABSOLUTE ||
+         action == ECMC_SEQ_ACTION_MC_MOVE_RELATIVE ||
+         action == ECMC_SEQ_ACTION_MC_MOVE_VELOCITY;
+}
+
+void releaseSequenceMotion(ecmcMotionSequence *sequence, bool stop) {
+  if (pvtSequenceOwner == sequence) {
+    if (pvtCtrl_) {
+      if (stop && pvtCtrl_->sequenceOwned() && pvtCtrl_->getBusy()) pvtCtrl_->abortPVT();
+      pvtCtrl_->setSequenceOwned(false);
+    }
+    pvtSequenceOwner = nullptr;
+  }
+  for (int id = 0; id < ECMC_MAX_AXES; ++id) {
+    auto &owner = motionOwners[id];
+    if (owner.sequence != sequence) continue;
+    if (stop && ownerCurrent(id) && sequenceAxisMotionBusy(owner.axis)) {
+      owner.axis->stopMotion(0);
+    }
+    owner = SequenceMotionOwner();
+  }
+}
+
 enum class SeqParamKind {
   Int32,
+  AtomicInt32,
   Float64,
   String
 };
@@ -75,7 +128,7 @@ bool actionNeedsAxis(int action) {
 }
 
 bool validAction(int action) {
-  return action >= ECMC_SEQ_ACTION_NOP && action <= ECMC_SEQ_ACTION_GOTO_STEP;
+  return action >= ECMC_SEQ_ACTION_NOP && action <= ECMC_SEQ_ACTION_ABORT_PVT;
 }
 
 std::string getArgValue(const char *args, const char *key) {
@@ -101,6 +154,10 @@ std::string getArgValue(const char *args, const char *key) {
 
 bool isScalarNumericType(ecmcEcDataType type) {
   switch (type) {
+  case ECMC_EC_B1:
+  case ECMC_EC_B2:
+  case ECMC_EC_B3:
+  case ECMC_EC_B4:
   case ECMC_EC_U8:
   case ECMC_EC_S8:
   case ECMC_EC_U16:
@@ -229,8 +286,11 @@ bool calcTriggerCountFromRange(double start,
       (span < 0.0 && interval > 0.0)) {
     return false;
   }
-  *count = static_cast<int32_t>(std::floor(std::fabs(span / interval))) + 1;
-  return *count > 0;
+  const double points = std::floor(std::fabs(span / interval)) + 1;
+  if (!std::isfinite(points) || points < 1 ||
+      points > std::numeric_limits<int32_t>::max()) return false;
+  *count = static_cast<int32_t>(points);
+  return true;
 }
 
 std::string valueForKey(const std::vector<std::string> &tokens,
@@ -383,6 +443,11 @@ bool rewriteBranchTargets(ecmcSeqStep *step,
 
 int actionFromText(const std::string &action) {
   const std::string text = lowerText(action);
+  if (text == "arm_pvt_trigger") return ECMC_SEQ_ACTION_ARM_PVT_TRIGGER;
+  if (text == "wait_pvt_done") return ECMC_SEQ_ACTION_WAIT_PVT_DONE;
+  if (text == "wait_pvt_trigger_done") return ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE;
+  if (text == "abort_pvt") return ECMC_SEQ_ACTION_ABORT_PVT;
+  if (text == "move_pvt") return ECMC_SEQ_ACTION_MOVE_PVT;
   if (text == "nop") return ECMC_SEQ_ACTION_NOP;
   if (text == "reset" || text == "mc_reset") return ECMC_SEQ_ACTION_MC_RESET;
   if (text == "power" || text == "mc_power") return ECMC_SEQ_ACTION_MC_POWER;
@@ -408,6 +473,10 @@ int actionFromText(const std::string &action) {
 
 size_t scalarTypeSize(ecmcEcDataType type) {
   switch (type) {
+  case ECMC_EC_B1:
+  case ECMC_EC_B2:
+  case ECMC_EC_B3:
+  case ECMC_EC_B4:
   case ECMC_EC_U8:
   case ECMC_EC_S8:
     return 1;
@@ -425,6 +494,71 @@ size_t scalarTypeSize(ecmcEcDataType type) {
   default:
     return 0;
   }
+}
+
+
+int integerBitWidth(ecmcEcDataType type) {
+  switch (type) {
+  case ECMC_EC_B1: return 1;
+  case ECMC_EC_B2: return 2;
+  case ECMC_EC_B3: return 3;
+  case ECMC_EC_B4: return 4;
+  case ECMC_EC_U8: case ECMC_EC_S8: return 8;
+  case ECMC_EC_U16: case ECMC_EC_S16: return 16;
+  case ECMC_EC_U32: case ECMC_EC_S32: return 32;
+  case ECMC_EC_U64: case ECMC_EC_S64: return 64;
+  default: return 0;
+  }
+}
+
+// Exact names take precedence. Only a final decimal component can be a
+// bit selector, and it is resolved once at Compile, never in RT.
+ecmcDataItem *resolveSequenceItem(ecmcAsynPortDriver *port, const std::string &name,
+                                  int32_t &bit) {
+  bit = -1;
+  if (!port) return nullptr;
+  if (auto *item = port->findAvailDataItem(name.c_str())) return item;
+  const size_t dot = name.rfind('.');
+  if (dot == std::string::npos || dot + 1 == name.size()) return nullptr;
+  const std::string suffix = name.substr(dot + 1);
+  if (!std::all_of(suffix.begin(), suffix.end(), [](char c) { return c >= '0' && c <= '9'; }))
+    return nullptr;
+  const long parsed = strtol(suffix.c_str(), nullptr, 10);
+  bit = parsed >= 0 && parsed < 64 ? static_cast<int32_t>(parsed) : -2;
+  return port->findAvailDataItem(name.substr(0, dot).c_str());
+}
+
+bool validSequenceBit(ecmcEcDataType type, int32_t bit) {
+  return bit == -1 || (bit >= 0 && bit < integerBitWidth(type));
+}
+
+bool validSequenceBitValue(ecmcEcDataType type, int32_t bit, double value) {
+  const int width = bit >= 0 ? 1 : integerBitWidth(type);
+  if (width < 1 || width > 4) return true; // Ordinary numeric item.
+  return std::isfinite(value) && value >= 0 &&
+         value <= (1u << width) - 1 && std::floor(value) == value;
+}
+
+template<class T>
+bool readSequenceBit(ecmcDataItem *item, int bit, double *value) {
+  T word = 0;
+  if (item->read(reinterpret_cast<uint8_t *>(&word), sizeof(word))) return false;
+  *value = (word >> bit) & T(1);
+  return true;
+}
+
+template<class T>
+bool writeSequenceBit(ecmcDataItem *item, int bit, double value) {
+  T word = 0;
+  if (item->read(reinterpret_cast<uint8_t *>(&word), sizeof(word))) return false;
+  const T mask = static_cast<T>(T(1) << bit);
+  word = value != 0 ? static_cast<T>(word | mask) : static_cast<T>(word & ~mask);
+  return item->write(reinterpret_cast<uint8_t *>(&word), sizeof(word)) == 0;
+}
+
+void incrementTriggerCounter(int32_t &count) {
+  // EPICS counters remain nonnegative and wrap explicitly for endless runs.
+  count = count == std::numeric_limits<int32_t>::max() ? 0 : count + 1;
 }
 
 }  // namespace
@@ -450,6 +584,16 @@ public:
     }
     bindings_.push_back({reason, SeqParamKind::Int32, value, sizeof(*value), writable, nullptr, nullptr});
     if (paramOut) *paramOut = reason;
+    refreshParam(reason);
+    return 0;
+  }
+
+  int addAtomicIntParam(const char *name, std::atomic<int32_t> *value) {
+    int reason = -1;
+    if (createParam(name, asynParamInt32, &reason) != asynSuccess) {
+      return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
+    }
+    bindings_.push_back({reason, SeqParamKind::AtomicInt32, value, sizeof(*value), false, nullptr, nullptr});
     refreshParam(reason);
     return 0;
   }
@@ -493,6 +637,9 @@ public:
     case SeqParamKind::Int32:
       setIntegerParam(reason, *static_cast<int32_t *>(binding->data));
       break;
+    case SeqParamKind::AtomicInt32:
+      setIntegerParam(reason, static_cast<std::atomic<int32_t> *>(binding->data)->load());
+      break;
     case SeqParamKind::Float64:
       setDoubleParam(reason, *static_cast<double *>(binding->data));
       break;
@@ -516,7 +663,12 @@ public:
 
   asynStatus readInt32(asynUser *pasynUser, epicsInt32 *value) override {
     auto *binding = bindingForReason(pasynUser ? pasynUser->reason : -1);
-    if (!binding || !value || binding->kind != SeqParamKind::Int32) return asynError;
+    if (!binding || !value) return asynError;
+    if (binding->kind == SeqParamKind::AtomicInt32) {
+      *value = static_cast<std::atomic<int32_t> *>(binding->data)->load();
+      return asynSuccess;
+    }
+    if (binding->kind != SeqParamKind::Int32) return asynError;
     *value = *static_cast<int32_t *>(binding->data);
     return asynSuccess;
   }
@@ -575,6 +727,7 @@ ecmcMotionSequence *motionSeqs[ECMC_MAX_MOTION_SEQUENCES] = {nullptr};
 
 ecmcMotionSequence::ecmcMotionSequence(int index, int maxSteps, const char *portName)
   : index_(index), maxSteps_(maxSteps), steps_(maxSteps) {
+  statMaxSteps_ = maxSteps;
   rtTriggers_.reserve(maxSteps > 0 ? maxSteps : 1);
   copyText(portName_, sizeof(portName_), portName);
   copyText(edit_.name, sizeof(edit_.name), "Step");
@@ -686,6 +839,8 @@ int ecmcMotionSequence::createAsynParams(ecmcMotionSequencePort *port) {
   port->setWriteCallback(cmdParam, asynWriteCompile, this);
   ADD_PARAM(addIntParam(port, "cmd.arm", &cmdArm_, true, &cmdParam));
   port->setWriteCallback(cmdParam, asynWriteArm, this);
+  ADD_PARAM(addIntParam(port, "cmd.step_set", &cmdStepSet_, true, &cmdParam));
+  port->setWriteCallback(cmdParam, asynWriteStepSet, this);
   ADD_PARAM(addIntParam(port, "cmd.start", &cmdStart_, true, &cmdParam));
   port->setWriteCallback(cmdParam, asynWriteStart, this);
   ADD_PARAM(addIntParam(port, "cmd.stop", &cmdStop_, true, &cmdParam));
@@ -702,6 +857,8 @@ int ecmcMotionSequence::createAsynParams(ecmcMotionSequencePort *port) {
   ADD_PARAM(addIntParam(port, "stat.action", &statAction_, false, &statActionParam_));
   ADD_PARAM(addIntParam(port, "stat.error_id", &statErrorId_, false, &statErrorIdParam_));
   ADD_PARAM(addIntParam(port, "stat.step_count", &statStepCount_, false, &statStepCountParam_));
+  ADD_PARAM(addIntParam(port, "stat.max_steps", &statMaxSteps_, false, nullptr));
+  ADD_PARAM(port->addAtomicIntParam("stat.cfg_revision", &cfgRevision_));
   ADD_PARAM(addDoubleParam(port, "stat.elapsed_ms", &statElapsedMs_, false, &statElapsedMsParam_));
   ADD_PARAM(addStringParam(port, "stat.step_name", statStepName_, sizeof(statStepName_), false, &statStepNameParam_));
   ADD_PARAM(addStringParam(port, "stat.error_text", statErrorText_, sizeof(statErrorText_), false, &statErrorTextParam_));
@@ -833,6 +990,23 @@ int ecmcMotionSequence::parseCommandLine(const char *line) {
   if (!onError.empty()) copyText(parsed.onError, sizeof(parsed.onError), onError.c_str());
 
   switch (action) {
+  case ECMC_SEQ_ACTION_ARM_PVT_TRIGGER:
+    if (readDoubleKey(argsTokens, "start", &doubleValue)) parsed.position = doubleValue;
+    if (readDoubleKey(argsTokens, "period", &doubleValue)) parsed.velocity = doubleValue;
+    if (readDoubleKey(argsTokens, "count", &doubleValue)) parsed.acceleration = doubleValue;
+    if (readDoubleKey(argsTokens, "pulse", &doubleValue)) parsed.deceleration = doubleValue;
+    break;
+  case ECMC_SEQ_ACTION_MOVE_PVT: {
+    const auto profile = valueForKey(argsTokens, "profile");
+    if (!profile.empty()) {
+      if (!argText.empty()) argText += ";";
+      argText += "profile=" + profile;
+    }
+    break;
+  }
+  case ECMC_SEQ_ACTION_WAIT_PVT_DONE:
+  case ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE:
+  case ECMC_SEQ_ACTION_ABORT_PVT:
   case ECMC_SEQ_ACTION_NOP:
     break;
   case ECMC_SEQ_ACTION_MC_RESET:
@@ -1017,6 +1191,18 @@ int ecmcMotionSequence::parseCommandLine(const char *line) {
     return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   }
 
+  if (action == ECMC_SEQ_ACTION_MC_MOVE_ABSOLUTE ||
+      action == ECMC_SEQ_ACTION_MC_MOVE_RELATIVE ||
+      action == ECMC_SEQ_ACTION_MC_MOVE_VELOCITY) {
+    for (const char *key : {"defaults", "reverse", "tol"}) {
+      const auto option = valueForKey(argsTokens, key);
+      if (!option.empty()) {
+        if (!argText.empty()) argText += ";";
+        argText += std::string(key) + "=" + option;
+      }
+    }
+  }
+
   if (action != ECMC_SEQ_ACTION_SET_ITEM &&
       action != ECMC_SEQ_ACTION_WAIT_ITEM &&
       action != ECMC_SEQ_ACTION_EXIT_ITEM &&
@@ -1074,6 +1260,11 @@ void ecmcMotionSequence::formatStepCommandLine(int stepIndex,
   case ECMC_SEQ_ACTION_SET_ENC_HOMED: action = "set_enc_homed"; break;
   case ECMC_SEQ_ACTION_BRANCH_ITEM: action = "branch_item"; break;
   case ECMC_SEQ_ACTION_GOTO_STEP: action = "goto_step"; break;
+  case ECMC_SEQ_ACTION_MOVE_PVT: action = "move_pvt"; break;
+  case ECMC_SEQ_ACTION_WAIT_PVT_DONE: action = "wait_pvt_done"; break;
+  case ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE: action = "wait_pvt_trigger_done"; break;
+  case ECMC_SEQ_ACTION_ABORT_PVT: action = "abort_pvt"; break;
+  case ECMC_SEQ_ACTION_ARM_PVT_TRIGGER: action = "arm_pvt_trigger"; break;
   case ECMC_SEQ_ACTION_ARM_POS_TRIGGER: action = "arm_pos_trigger"; break;
   case ECMC_SEQ_ACTION_WAIT_TRIGGER_DONE: action = "wait_trigger_done"; break;
   case ECMC_SEQ_ACTION_ARM_TIME_TRIGGER: action = "arm_time_trigger"; break;
@@ -1097,6 +1288,15 @@ void ecmcMotionSequence::formatStepCommandLine(int stepIndex,
   const std::string falseText = falseTarget.empty() ? std::to_string(step.branchFalseStep) : falseTarget;
 
   switch (step.action) {
+  case ECMC_SEQ_ACTION_ARM_PVT_TRIGGER:
+    snprintf(buffer, bytes, "%d: arm_pvt_trigger start=%g period=%g count=%g pulse=%g", stepIndex, step.position, step.velocity, step.acceleration, step.deceleration);
+    break;
+  case ECMC_SEQ_ACTION_MOVE_PVT:
+    snprintf(buffer, bytes, "%d: move_pvt timeout=%g%s%s%s%s", stepIndex, step.timeoutMs,
+             wait.empty() ? "" : " wait=", wait.c_str(),
+             getArgValue(step.args, "profile").empty() ? "" : " profile=",
+             getArgValue(step.args, "profile").c_str());
+    break;
   case ECMC_SEQ_ACTION_MC_RESET:
   case ECMC_SEQ_ACTION_MC_HOME:
   case ECMC_SEQ_ACTION_MC_HALT:
@@ -1180,6 +1380,18 @@ void ecmcMotionSequence::formatStepCommandLine(int stepIndex,
     break;
   }
 
+  if (step.action == ECMC_SEQ_ACTION_MC_MOVE_ABSOLUTE ||
+      step.action == ECMC_SEQ_ACTION_MC_MOVE_RELATIVE ||
+      step.action == ECMC_SEQ_ACTION_MC_MOVE_VELOCITY) {
+    for (const char *key : {"defaults", "reverse", "tol"}) {
+      const auto option = getArgValue(step.args, key);
+      if (!option.empty()) {
+        const size_t used = strlen(buffer);
+        snprintf(buffer + used, bytes > used ? bytes - used : 0, " %s=%s", key, option.c_str());
+      }
+    }
+  }
+
   if (!step.enabled) {
     const size_t used = strlen(buffer);
     snprintf(buffer + used, bytes > used ? bytes - used : 0, " enabled=0");
@@ -1242,6 +1454,40 @@ int ecmcMotionSequence::prepareStep(int stepIndex, ecmcSeqStep &step) {
     step.waitForDone = atoi(waitText.c_str()) ? 1 : 0;
   }
 
+  if (step.action == ECMC_SEQ_ACTION_MC_MOVE_ABSOLUTE ||
+      step.action == ECMC_SEQ_ACTION_MC_MOVE_RELATIVE ||
+      step.action == ECMC_SEQ_ACTION_MC_MOVE_VELOCITY) {
+    const auto defaults = getArgValue(step.args, "defaults");
+    const auto reverse = getArgValue(step.args, "reverse");
+    if ((!defaults.empty() && defaults != "0" && defaults != "1") ||
+        (!reverse.empty() && reverse != "0" && reverse != "1")) {
+      return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Invalid motion defaults/reverse option.");
+    }
+    step.useAxisDefaults = defaults == "1";
+    step.reverseDefaultVelocity = reverse == "1";
+  }
+
+  if (step.action == ECMC_SEQ_ACTION_MOVE_PVT) {
+    const auto profile = getArgValue(step.args, "profile");
+    step.pvtProfileId = -1;
+    if (!profile.empty()) {
+      char *end = nullptr;
+      const long id = std::strtol(profile.c_str(), &end, 10);
+      if (!end || *end || end == profile.c_str() || id < 0 ||
+          id >= static_cast<long>(ecmcPVTProfileStore::Capacity)) {
+        return setError(ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE, "Invalid PVT profile ID.");
+      }
+      step.pvtProfileId = static_cast<int32_t>(id);
+    }
+  }
+  if (step.action == ECMC_SEQ_ACTION_ARM_PVT_TRIGGER &&
+      (!std::isfinite(step.position) || !std::isfinite(step.velocity) ||
+       !std::isfinite(step.acceleration) || !std::isfinite(step.deceleration) ||
+       step.position < 0 || step.velocity <= 0 || step.deceleration <= 0 ||
+       step.acceleration < 1 || step.acceleration > 1000000 ||
+       std::floor(step.acceleration) != step.acceleration)) {
+    return setError(ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE, "Invalid PVT trigger timing/count.");
+  }
   if (step.action == ECMC_SEQ_ACTION_SET_ITEM ||
       step.action == ECMC_SEQ_ACTION_WAIT_ITEM ||
       step.action == ECMC_SEQ_ACTION_EXIT_ITEM) {
@@ -1274,7 +1520,8 @@ int ecmcMotionSequence::prepareStep(int stepIndex, ecmcSeqStep &step) {
     }
     char *end = nullptr;
     const long triggerId = strtol(idText.c_str(), &end, 10);
-    if (end == idText.c_str() || triggerId < 0) {
+    if (end == idText.c_str() || *end || triggerId < 0 ||
+        triggerId > std::numeric_limits<int32_t>::max()) {
       char msg[ECMC_SEQ_TEXT_LEN] = {0};
       snprintf(msg, sizeof(msg), "Step %d trigger id parse failed.", stepIndex);
       return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, msg);
@@ -1340,9 +1587,11 @@ int ecmcMotionSequence::preparePosTriggerStep(int stepIndex, ecmcSeqStep &step) 
     snprintf(msg, sizeof(msg), "Step %d missing trigger id/item/value args.", stepIndex);
     return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, msg);
   }
-  if (step.velocity == 0.0) {
+  if (!std::isfinite(step.velocity) || !std::isfinite(step.position) ||
+      !std::isfinite(step.acceleration) || !std::isfinite(step.deceleration) ||
+      step.velocity == 0.0) {
     char msg[ECMC_SEQ_TEXT_LEN] = {0};
-    snprintf(msg, sizeof(msg), "Step %d trigger interval is zero.", stepIndex);
+    snprintf(msg, sizeof(msg), "Step %d trigger timing or count is invalid.", stepIndex);
     return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, msg);
   }
   if (step.action == ECMC_SEQ_ACTION_ARM_TIME_TRIGGER &&
@@ -1369,7 +1618,11 @@ int ecmcMotionSequence::preparePosTriggerStep(int stepIndex, ecmcSeqStep &step) 
     }
     step.acceleration = static_cast<double>(count);
   }
-  if (step.acceleration <= 0.0) {
+  const bool continuous = step.action == ECMC_SEQ_ACTION_ARM_TIME_TRIGGER &&
+                          step.acceleration == -1.0;
+  if (!continuous && (step.acceleration <= 0.0 ||
+                       step.acceleration > std::numeric_limits<int32_t>::max() ||
+                       std::floor(step.acceleration) != step.acceleration)) {
     char msg[ECMC_SEQ_TEXT_LEN] = {0};
     snprintf(msg, sizeof(msg), "Step %d trigger count is invalid.", stepIndex);
     return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, msg);
@@ -1379,13 +1632,19 @@ int ecmcMotionSequence::preparePosTriggerStep(int stepIndex, ecmcSeqStep &step) 
     snprintf(msg, sizeof(msg), "Step %d trigger pulse time is negative.", stepIndex);
     return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, msg);
   }
+  if (continuous && ((!softTrigger && step.deceleration <= 0.0) ||
+                     step.deceleration >= step.velocity)) {
+    return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL,
+                    "Continuous trigger requires pulse shorter than period (positive for hardware).");
+  }
   if (!softTrigger && !asynPort) {
     return setError(ERROR_MAIN_ASYN_PORT_DRIVER_NULL, "Asyn port unavailable.");
   }
 
   char *end = nullptr;
   const long triggerId = strtol(idText.c_str(), &end, 10);
-  if (end == idText.c_str() || triggerId < 0) {
+  if (end == idText.c_str() || *end || triggerId < 0 ||
+        triggerId > std::numeric_limits<int32_t>::max()) {
     char msg[ECMC_SEQ_TEXT_LEN] = {0};
     snprintf(msg, sizeof(msg), "Step %d trigger id parse failed.", stepIndex);
     return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, msg);
@@ -1393,7 +1652,7 @@ int ecmcMotionSequence::preparePosTriggerStep(int stepIndex, ecmcSeqStep &step) 
 
   end = nullptr;
   const double value = strtod(valueText.c_str(), &end);
-  if (end == valueText.c_str()) {
+  if (end == valueText.c_str() || *end || !std::isfinite(value)) {
     char msg[ECMC_SEQ_TEXT_LEN] = {0};
     snprintf(msg, sizeof(msg), "Step %d trigger value parse failed.", stepIndex);
     return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, msg);
@@ -1408,7 +1667,7 @@ int ecmcMotionSequence::preparePosTriggerStep(int stepIndex, ecmcSeqStep &step) 
     return 0;
   }
 
-  ecmcDataItem *item = asynPort->findAvailDataItem(itemName.c_str());
+  ecmcDataItem *item = resolveSequenceItem(asynPort, itemName, step.itemBit);
   if (!item || !item->getDataItemInfo() || !item->getDataItemInfo()->dataPointerValid) {
     char msg[ECMC_SEQ_TEXT_LEN] = {0};
     snprintf(msg, sizeof(msg), "Step %d trigger item not found.", stepIndex);
@@ -1419,6 +1678,10 @@ int ecmcMotionSequence::preparePosTriggerStep(int stepIndex, ecmcSeqStep &step) 
     char msg[ECMC_SEQ_TEXT_LEN] = {0};
     snprintf(msg, sizeof(msg), "Step %d trigger item type unsupported.", stepIndex);
     return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, msg);
+  }
+  if (!validSequenceBit(item->getEcmcDataType(), step.itemBit) ||
+      !validSequenceBitValue(item->getEcmcDataType(), step.itemBit, value)) {
+    return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Trigger bit index or value invalid.");
   }
   if (!item->getAllowWriteToEcmc()) {
     char msg[ECMC_SEQ_TEXT_LEN] = {0};
@@ -1476,7 +1739,7 @@ int ecmcMotionSequence::prepareItemStep(int stepIndex, ecmcSeqStep &step) {
     return setError(ERROR_MAIN_ASYN_PORT_DRIVER_NULL, "Asyn port unavailable.");
   }
 
-  ecmcDataItem *item = asynPort->findAvailDataItem(itemName.c_str());
+  ecmcDataItem *item = resolveSequenceItem(asynPort, itemName, step.itemBit);
   if (!item || !item->getDataItemInfo() || !item->getDataItemInfo()->dataPointerValid) {
     char msg[ECMC_SEQ_TEXT_LEN] = {0};
     snprintf(msg, sizeof(msg), "Step %d item not found.", stepIndex);
@@ -1500,12 +1763,17 @@ int ecmcMotionSequence::prepareItemStep(int stepIndex, ecmcSeqStep &step) {
 
   char *end = nullptr;
   const double value = strtod(valueText.c_str(), &end);
-  if (end == valueText.c_str()) {
+  if (end == valueText.c_str() || *end || !std::isfinite(value)) {
     char msg[ECMC_SEQ_TEXT_LEN] = {0};
     snprintf(msg, sizeof(msg), "Step %d value parse failed.", stepIndex);
     return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, msg);
   }
 
+  if (!validSequenceBit(item->getEcmcDataType(), step.itemBit) ||
+      (step.action == ECMC_SEQ_ACTION_SET_ITEM &&
+       !validSequenceBitValue(item->getEcmcDataType(), step.itemBit, value))) {
+    return setError(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Item bit index or value invalid.");
+  }
   step.item = item;
   step.itemValue = value;
   step.compareOp = ECMC_SEQ_CMP_EQ;
@@ -1558,7 +1826,7 @@ int ecmcMotionSequence::insertStep(int stepIndex) {
     if (steps_[maxSteps_ - 1].enabled) {
       return setError(ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE, "Cannot insert: last step is enabled.");
     }
-    for (auto &step : steps_) {
+    for (auto step : steps_) {
       bool deletedTarget = false;
       rewriteBranchTargets(&step, stepIndex, 1, false, &deletedTarget);
       if ((step.action == ECMC_SEQ_ACTION_BRANCH_ITEM ||
@@ -1573,10 +1841,15 @@ int ecmcMotionSequence::insertStep(int stepIndex) {
                         "Cannot insert: branch false target would exceed max steps.");
       }
     }
+    for (auto &step : steps_) {
+      bool deletedTarget = false;
+      rewriteBranchTargets(&step, stepIndex, 1, false, &deletedTarget);
+    }
     for (int i = maxSteps_ - 1; i > stepIndex; --i) {
       steps_[i] = steps_[i - 1];
     }
     steps_[stepIndex] = ecmcSeqStep();
+    cfgRevision_.fetch_add(1);
   }
 
   statValid_ = 0;
@@ -1627,6 +1900,7 @@ int ecmcMotionSequence::deleteStep(int stepIndex) {
       steps_[i] = steps_[i + 1];
     }
     steps_[maxSteps_ - 1] = ecmcSeqStep();
+    cfgRevision_.fetch_add(1);
   }
 
   statValid_ = 0;
@@ -1667,6 +1941,7 @@ int ecmcMotionSequence::setStep(int stepIndex,
     step.acceleration = acceleration;
     step.deceleration = deceleration;
     step.timeoutMs = timeoutMs;
+    cfgRevision_.fetch_add(1);
   }
   statValid_ = 0;
   statArmed_ = 0;
@@ -1696,6 +1971,7 @@ int ecmcMotionSequence::setStepText(int stepIndex,
     copyText(step.transition, sizeof(step.transition), transition);
     copyText(step.onError, sizeof(step.onError), onError);
     copyText(step.args, sizeof(step.args), args);
+    cfgRevision_.fetch_add(1);
   }
   statValid_ = 0;
   statArmed_ = 0;
@@ -1862,6 +2138,7 @@ int ecmcMotionSequence::runCompile() {
     std::lock_guard<std::mutex> guard(planMutex_);
     compiledPlan_ = compiledPlan;
     activePlan_ = compiledPlan_;
+    setPlanStepIndex(-1);
   }
   statStepCount_ = enabledCount;
   statValid_ = 1;
@@ -1934,7 +2211,7 @@ int ecmcMotionSequence::arm() {
   }
   statArmed_ = 1;
   statState_ = ECMC_SEQ_STATE_ARMED;
-  statStepIndex_ = -1;
+  setPlanStepIndex(-1);
   statAction_ = ECMC_SEQ_ACTION_NOP;
   statElapsedMs_ = 0.0;
   copyText(statStepName_, sizeof(statStepName_), "");
@@ -1977,7 +2254,7 @@ int ecmcMotionSequence::reset() {
   }
   statRunning_ = 0;
   statArmed_ = 0;
-  statStepIndex_ = -1;
+  setPlanStepIndex(-1);
   statAction_ = ECMC_SEQ_ACTION_NOP;
   statElapsedMs_ = 0.0;
   copyText(statStepName_, sizeof(statStepName_), "");
@@ -2017,16 +2294,22 @@ int ecmcMotionSequence::requestCurrentStepRTSafe(int configuredStepIndex) {
   return 0;
 }
 
+void ecmcMotionSequence::setPlanStepIndex(int index) {
+  planStepIndex_ = index;
+  statStepIndex_ = index >= 0 && index < static_cast<int32_t>(activePlan_.size())
+    ? activePlan_[index].sourceStepIndex : -1;
+}
+
 int ecmcMotionSequence::getStepId() const {
-  if (statStepIndex_ < 0 ||
-      statStepIndex_ >= static_cast<int32_t>(activePlan_.size())) {
-    return -1;
-  }
-  return activePlan_[statStepIndex_].sourceStepIndex;
+  return statStepIndex_;
 }
 
 void ecmcMotionSequence::executeRT(double cycleTimeS) {
   if (requestReset_.exchange(0, std::memory_order_acq_rel)) {
+    releaseSequenceMotion(this, true);
+    requestStart_.store(0, std::memory_order_release);
+    requestArm_.store(0, std::memory_order_release);
+    requestStepSetPending_.store(0, std::memory_order_release);
     if (rtChildSeq_) {
       rtChildSeq_->stopRT();
       rtChildSeq_ = nullptr;
@@ -2034,7 +2317,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     clearTriggersRT();
     statRunning_ = 0;
     statArmed_ = 0;
-    statStepIndex_ = -1;
+    setPlanStepIndex(-1);
     statAction_ = ECMC_SEQ_ACTION_NOP;
     statElapsedMs_ = 0.0;
     copyText(statStepName_, sizeof(statStepName_), "");
@@ -2046,15 +2329,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
   }
 
   if (requestStop_.exchange(0, std::memory_order_acq_rel)) {
-    if (rtChildSeq_) {
-      rtChildSeq_->stopRT();
-      rtChildSeq_ = nullptr;
-    }
-    clearTriggersRT();
-    statRunning_ = 0;
-    statArmed_ = 0;
-    statState_ = ECMC_SEQ_STATE_STOPPED;
-    resetStepRuntimeRT();
+    stopRT();
     return;
   }
 
@@ -2062,7 +2337,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     if (!statRunning_ && statValid_) {
       statArmed_ = 1;
       statState_ = ECMC_SEQ_STATE_ARMED;
-      statStepIndex_ = -1;
+      setPlanStepIndex(-1);
       statAction_ = ECMC_SEQ_ACTION_NOP;
       statElapsedMs_ = 0.0;
       copyText(statStepName_, sizeof(statStepName_), "");
@@ -2074,11 +2349,12 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     if (statArmed_) {
       statRunning_ = 1;
       statState_ = ECMC_SEQ_STATE_RUNNING;
-      if (statStepIndex_ < 0) {
-        statStepIndex_ = 0;
+      if (planStepIndex_ < 0) {
+        setPlanStepIndex(0);
       }
       clearTriggersRT();
       resetStepRuntimeRT();
+      if (!snapshotMotionDefaultsRT()) return;
     }
   }
 
@@ -2097,15 +2373,23 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     return;
   }
 
-  if (statStepIndex_ < 0 ||
-      statStepIndex_ >= static_cast<int32_t>(activePlan_.size())) {
+  if (planStepIndex_ < 0 ||
+      planStepIndex_ >= static_cast<int32_t>(activePlan_.size())) {
     finishSequenceRT();
     return;
   }
 
+  if (pvtSequenceOwner == this &&
+      (!pvtCtrl_ || pvtCtrl_->runGeneration() != rtPvtRunGeneration_ ||
+       pvtCtrl_->abortGeneration() != rtPvtAbortGeneration_ || pvtCtrl_->getErrorID())) {
+    failStepRT(ERROR_AXIS_BUSY, "Owned PVT failed, aborted or replaced.");
+    return;
+  }
   evalTriggersRT(cycleTimeS);
+  if (!statRunning_) return;
 
-  auto &step = activePlan_[statStepIndex_];
+  auto &step = activePlan_[planStepIndex_];
+  const bool entering = !rtStepEntered_;
   if (!rtStepEntered_) {
     rtStepEntered_ = true;
     rtStepElapsedMs_ = 0.0;
@@ -2126,7 +2410,143 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
   ecmcMcAxisRef axisRef;
   axisRef.axisIndex = step.axis;
 
+  // Reject overlapping commands before calling a motion FB. In particular,
+  // an absolute/velocity FB can otherwise overwrite another owner's target.
+  const bool motion = isSequenceMotion(step.action);
+  const bool axisWrite = motion || step.action == ECMC_SEQ_ACTION_MC_HALT ||
+    step.action == ECMC_SEQ_ACTION_MC_POWER || step.action == ECMC_SEQ_ACTION_MC_RESET ||
+    step.action == ECMC_SEQ_ACTION_SET_ENC_HOMED;
+  ecmcAxisBase *motionAxis = nullptr;
+  unsigned int requestBefore = 0;
+  if (axisWrite && step.axis >= 0 && step.axis < ECMC_MAX_AXES && axes[step.axis]) {
+    if (pvtCtrl_ && pvtCtrl_->getBusy() && pvtCtrl_->containsAxis(axes[step.axis])) {
+      if (step.action == ECMC_SEQ_ACTION_MC_HALT) {
+        if (pvtSequenceOwner && pvtSequenceOwner != this) {
+          failStepRT(ERROR_AXIS_BUSY, "PVT group owned by another sequence.");
+          return;
+        }
+        pvtCtrl_->abortPVT();
+        return;
+      }
+      failStepRT(ERROR_AXIS_BUSY, "Axis belongs to an active PVT group.");
+      return;
+    }
+    auto &owner = motionOwners[step.axis];
+    if (owner.sequence && !ownerCurrent(step.axis)) owner = SequenceMotionOwner();
+    if (owner.sequence && owner.sequence != this && sequenceAxisMotionBusy(owner.axis)) {
+      failStepRT(ERROR_AXIS_BUSY, "Axis motion owned by another sequence.");
+      return;
+    }
+    if (motion) {
+      motionAxis = axes[step.axis];
+      if (!entering && owner.sequence != this) {
+        failStepRT(ERROR_AXIS_BUSY, "Sequence motion command replaced.");
+        return;
+      }
+      if (entering && sequenceAxisMotionBusy(motionAxis) && owner.sequence != this) {
+        failStepRT(ERROR_AXIS_BUSY, "Axis already moving.");
+        return;
+      }
+      requestBefore = motionAxis->getMotionCommandRequestCounter();
+    }
+  }
+
+  // Called immediately after each FB invocation, before it can advance or fail.
+  const auto recordMotion = [&](const ecmcMcFBBase &fb) {
+    if (!motionAxis || fb.Error || fb.CommandAborted) return;
+    const auto request = motionAxis->getMotionCommandRequestCounter();
+    if (request != requestBefore || (!entering && motionOwners[step.axis].sequence == this)) {
+      auto &owner = motionOwners[step.axis];
+      owner.sequence = this;
+      owner.axis = motionAxis;
+      owner.request = request;
+      owner.motorRequest = motionAxis->getMotionCommandMotorRecordRequestCounter();
+    }
+  };
+
   switch (step.action) {
+  case ECMC_SEQ_ACTION_ARM_PVT_TRIGGER:
+    rtPvtTriggerStart_ = step.position / 1000.0;
+    rtPvtTriggerPeriod_ = step.velocity / 1000.0;
+    rtPvtTriggerCount_ = static_cast<size_t>(step.acceleration);
+    rtPvtTriggerPulse_ = step.deceleration / 1000.0;
+    rtPvtTriggerArmed_ = true;
+    advanceStepRT();
+    break;
+  case ECMC_SEQ_ACTION_MOVE_PVT:
+    if (entering) {
+      if (!pvtCtrl_ || pvtSequenceOwner || pvtCtrl_->asynReserved()) {
+        failStepRT(ERROR_AXIS_BUSY, "PVT controller unavailable or owned.");
+        break;
+      }
+      if (step.pvtProfileId >= 0) {
+        const int bindError = pvtCtrl_->selectProfile(step.pvtProfileId, axes, ECMC_MAX_AXES);
+        if (bindError) {
+          failStepRT(bindError, "PVT profile selection failed.");
+          break;
+        }
+      }
+      rtPvtExpectedTriggers_ = rtPvtTriggerArmed_ ? rtPvtTriggerCount_ : 0;
+      const int error = rtPvtTriggerArmed_ ?
+        pvtCtrl_->startTriggeredBoundProfile(rtPvtTriggerStart_, rtPvtTriggerPeriod_,
+                                             rtPvtTriggerCount_, rtPvtTriggerPulse_) :
+        (step.pvtProfileId >= 0 ? pvtCtrl_->startIndependentBoundProfile() : pvtCtrl_->startBoundProfile());
+      rtPvtTriggerArmed_ = false;
+      if (error) {
+        if (step.pvtProfileId >= 0) pvtCtrl_->restoreIndependentBindings();
+        failStepRT(error, "PVT start failed.");
+        break;
+      }
+      pvtSequenceOwner = this;
+      pvtCtrl_->setSequenceOwned(true);
+      rtPvtAbortGeneration_ = pvtCtrl_->abortGeneration();
+      rtPvtRunGeneration_ = pvtCtrl_->runGeneration();
+      if (!step.waitForDone) advanceStepRT();
+    } else if (!pvtCtrl_ || pvtSequenceOwner != this) {
+      failStepRT(ERROR_AXIS_BUSY, "PVT ownership lost.");
+    } else if (pvtCtrl_->getErrorID() ||
+               pvtCtrl_->abortGeneration() != rtPvtAbortGeneration_) {
+      failStepRT(pvtCtrl_->getErrorID() ? pvtCtrl_->getErrorID() : ERROR_AXIS_BUSY,
+                 "PVT failed or aborted.");
+    } else if (!pvtCtrl_->getBusy()) {
+      pvtCtrl_->setSequenceOwned(false);
+      pvtSequenceOwner = nullptr;
+      advanceStepRT();
+    }
+    break;
+  case ECMC_SEQ_ACTION_WAIT_PVT_DONE:
+    if (!pvtCtrl_ || pvtSequenceOwner != this) {
+      failStepRT(ERROR_AXIS_BUSY, "No owned PVT to wait for.");
+    } else if (!pvtCtrl_->getBusy()) {
+      pvtCtrl_->setSequenceOwned(false);
+      pvtSequenceOwner = nullptr;
+      advanceStepRT();
+    }
+    break;
+  case ECMC_SEQ_ACTION_WAIT_PVT_TRIGGER_DONE:
+    if (!pvtCtrl_ || pvtSequenceOwner != this || !rtPvtExpectedTriggers_) {
+      failStepRT(ERROR_AXIS_BUSY, "No owned PVT trigger to wait for.");
+    } else if (pvtCtrl_->triggersDone(rtPvtExpectedTriggers_)) {
+      advanceStepRT();
+    } else if (!pvtCtrl_->getBusy()) {
+      failStepRT(ERROR_AXIS_BUSY, "PVT ended before all triggers completed.");
+    }
+    break;
+  case ECMC_SEQ_ACTION_ABORT_PVT:
+    if (!pvtCtrl_ || pvtSequenceOwner != this) {
+      failStepRT(ERROR_AXIS_BUSY, "No owned PVT to abort.");
+      break;
+    }
+    if (entering && pvtCtrl_->getBusy()) {
+      pvtCtrl_->abortPVT();
+      rtPvtAbortGeneration_ = pvtCtrl_->abortGeneration();
+    }
+    if (!pvtCtrl_->getBusy()) {
+      pvtCtrl_->setSequenceOwned(false);
+      pvtSequenceOwner = nullptr;
+      advanceStepRT();
+    }
+    break;
   case ECMC_SEQ_ACTION_NOP:
     advanceStepRT();
     break;
@@ -2155,6 +2575,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
                 step.acceleration,
                 step.deceleration,
                 step.itemValue);
+    recordMotion(rtHome_);
     if (rtHome_.Error) {
       failStepRT(static_cast<int>(rtHome_.ErrorID), "MC_Home failed.");
     } else if (rtHome_.CommandAborted) {
@@ -2170,6 +2591,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
                         step.velocity,
                         step.acceleration,
                         step.deceleration);
+    recordMotion(rtMoveAbsolute_);
     if (rtMoveAbsolute_.Error) {
       failStepRT(static_cast<int>(rtMoveAbsolute_.ErrorID), "MC_MoveAbsolute failed.");
     } else if (rtMoveAbsolute_.CommandAborted) {
@@ -2185,6 +2607,7 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
                         step.velocity,
                         step.acceleration,
                         step.deceleration);
+    recordMotion(rtMoveRelative_);
     if (rtMoveRelative_.Error) {
       failStepRT(static_cast<int>(rtMoveRelative_.ErrorID), "MC_MoveRelative failed.");
     } else if (rtMoveRelative_.CommandAborted) {
@@ -2199,8 +2622,14 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
                         step.velocity,
                         step.acceleration,
                         step.deceleration);
+    recordMotion(rtMoveVelocity_);
     if (rtMoveVelocity_.Error) {
       failStepRT(static_cast<int>(rtMoveVelocity_.ErrorID), "MC_MoveVelocity failed.");
+    } else if (rtMoveVelocity_.CommandAborted) {
+      failStepRT(ERROR_AXIS_BUSY, "MC_MoveVelocity aborted.");
+    } else if (step.waitForDone && !rtMoveVelocity_.Active) {
+      // Pending auto-enable/group preparation is not yet velocity motion.
+      break;
     } else if (step.waitForDone) {
       double actualVelocity = 0.0;
       if (!axes[step.axis] ||
@@ -2312,6 +2741,12 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
     } else if (step.childSeq->statState_ == ECMC_SEQ_STATE_STOPPED) {
       failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "RunSequence child stopped.");
     } else if (step.childSeq->statState_ == ECMC_SEQ_STATE_DONE) {
+      // Adopt outstanding nonblocking child motion so a later parent STOP
+      // still reaches it. No action on axes subsequently taken by others.
+      for (int id = 0; id < ECMC_MAX_AXES; ++id) {
+        if (motionOwners[id].sequence == step.childSeq && ownerCurrent(id))
+          motionOwners[id].sequence = this;
+      }
       advanceStepRT();
     } else if (!step.childSeq->statRunning_) {
       failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "RunSequence child not running.");
@@ -2320,10 +2755,14 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
   case ECMC_SEQ_ACTION_ARM_POS_TRIGGER:
   case ECMC_SEQ_ACTION_ARM_TIME_TRIGGER:
     armPosTriggerRT(step);
-    advanceStepRT();
+    if (statRunning_) advanceStepRT();
     break;
   case ECMC_SEQ_ACTION_WAIT_TRIGGER_DONE:
-    if (waitTriggerDoneRT(step.cmdData)) {
+    if (std::any_of(rtTriggers_.begin(), rtTriggers_.end(), [&step](const ecmcSeqPosTrigger &trig) {
+          return trig.id == step.cmdData && trig.count == -1;
+        })) {
+      failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Cannot wait for a continuous trigger to finish.");
+    } else if (waitTriggerDoneRT(step.cmdData)) {
       advanceStepRT();
     }
     break;
@@ -2337,15 +2776,17 @@ void ecmcMotionSequence::executeRT(double cycleTimeS) {
 void ecmcMotionSequence::advanceStepRT() {
   rtChildSeq_ = nullptr;
   resetStepRuntimeRT();
-  statStepIndex_++;
+  setPlanStepIndex(planStepIndex_ + 1);
 }
 
 bool ecmcMotionSequence::jumpToConfiguredStepRT(int configuredStepIndex) {
   for (size_t i = 0; i < activePlan_.size(); ++i) {
     if (activePlan_[i].sourceStepIndex == configuredStepIndex) {
+      if (pvtSequenceOwner == this) return false;
+      if (rtChildSeq_) rtChildSeq_->stopRT();
       rtChildSeq_ = nullptr;
       resetStepRuntimeRT();
-      statStepIndex_ = static_cast<int32_t>(i);
+      setPlanStepIndex(static_cast<int32_t>(i));
       return true;
     }
   }
@@ -2353,6 +2794,16 @@ bool ecmcMotionSequence::jumpToConfiguredStepRT(int configuredStepIndex) {
 }
 
 void ecmcMotionSequence::finishSequenceRT() {
+  if (pvtSequenceOwner == this) {
+    if (!pvtCtrl_ || pvtCtrl_->getBusy() ||
+        pvtCtrl_->runGeneration() != rtPvtRunGeneration_ ||
+        pvtCtrl_->abortGeneration() != rtPvtAbortGeneration_ || pvtCtrl_->getErrorID()) {
+      failStepRT(ERROR_AXIS_BUSY, "Sequence exited during PVT or PVT failed.");
+      return;
+    }
+    pvtCtrl_->setSequenceOwned(false);
+    pvtSequenceOwner = nullptr;
+  }
   if (rtChildSeq_) {
     rtChildSeq_->stopRT();
     rtChildSeq_ = nullptr;
@@ -2360,7 +2811,7 @@ void ecmcMotionSequence::finishSequenceRT() {
   statRunning_ = 0;
   statArmed_ = 0;
   statState_ = ECMC_SEQ_STATE_DONE;
-  statStepIndex_ = -1;
+  setPlanStepIndex(-1);
   statAction_ = ECMC_SEQ_ACTION_NOP;
   statElapsedMs_ = 0.0;
   copyText(statStepName_, sizeof(statStepName_), "");
@@ -2369,6 +2820,7 @@ void ecmcMotionSequence::finishSequenceRT() {
 }
 
 void ecmcMotionSequence::failStepRT(int errorId, const char *message) {
+  releaseSequenceMotion(this, true);
   if (rtChildSeq_) {
     rtChildSeq_->stopRT();
     rtChildSeq_ = nullptr;
@@ -2411,7 +2863,24 @@ bool ecmcMotionSequence::writeItemScalarRT(ecmcSeqStep &step) {
     return false;
   }
 
+  if (step.itemBit >= 0) {
+    const auto type = step.item->getEcmcDataType();
+    if (!validSequenceBit(type, step.itemBit) || !validSequenceBitValue(type, step.itemBit, step.itemValue)) return false;
+    switch (scalarTypeSize(type)) {
+    case 1: return writeSequenceBit<uint8_t>(step.item, step.itemBit, step.itemValue);
+    case 2: return writeSequenceBit<uint16_t>(step.item, step.itemBit, step.itemValue);
+    case 4: return writeSequenceBit<uint32_t>(step.item, step.itemBit, step.itemValue);
+    case 8: return writeSequenceBit<uint64_t>(step.item, step.itemBit, step.itemValue);
+    default: return false;
+    }
+  }
+
   switch (step.item->getEcmcDataType()) {
+  case ECMC_EC_B1: case ECMC_EC_B2: case ECMC_EC_B3: case ECMC_EC_B4: {
+    if (!validSequenceBitValue(step.item->getEcmcDataType(), -1, step.itemValue)) return false;
+    uint8_t value = static_cast<uint8_t>(step.itemValue);
+    return step.item->write(&value, sizeof(value)) == 0;
+  }
   case ECMC_EC_U8: {
     uint8_t value = static_cast<uint8_t>(step.itemValue);
     return step.item->write(reinterpret_cast<uint8_t *>(&value), sizeof(value)) == 0;
@@ -2462,7 +2931,25 @@ bool ecmcMotionSequence::readItemScalarRT(ecmcSeqStep &step, double *value) {
     return false;
   }
 
+  if (step.itemBit >= 0) {
+    const auto type = step.item->getEcmcDataType();
+    if (!validSequenceBit(type, step.itemBit)) return false;
+    switch (scalarTypeSize(type)) {
+    case 1: return readSequenceBit<uint8_t>(step.item, step.itemBit, value);
+    case 2: return readSequenceBit<uint16_t>(step.item, step.itemBit, value);
+    case 4: return readSequenceBit<uint32_t>(step.item, step.itemBit, value);
+    case 8: return readSequenceBit<uint64_t>(step.item, step.itemBit, value);
+    default: return false;
+    }
+  }
+
   switch (step.item->getEcmcDataType()) {
+  case ECMC_EC_B1: case ECMC_EC_B2: case ECMC_EC_B3: case ECMC_EC_B4: {
+    uint8_t tmp = 0;
+    if (step.item->read(&tmp, sizeof(tmp))) return false;
+    *value = tmp & ((1u << integerBitWidth(step.item->getEcmcDataType())) - 1);
+    return true;
+  }
   case ECMC_EC_U8: {
     uint8_t tmp = 0;
     if (step.item->read(reinterpret_cast<uint8_t *>(&tmp), sizeof(tmp))) return false;
@@ -2548,6 +3035,34 @@ bool ecmcMotionSequence::compareItemValue(double actual, const ecmcSeqStep &step
   }
 }
 
+bool ecmcMotionSequence::snapshotMotionDefaultsRT() {
+  for (size_t i = 0; i < activePlan_.size(); ++i) {
+    auto &step = activePlan_[i];
+    if (!step.useAxisDefaults) continue;
+    auto *axis = axes[step.axis]; // Axis index validated at Compile.
+    if (!axis) {
+      setPlanStepIndex(static_cast<int32_t>(i));
+      failStepRT(ERROR_MAIN_AXIS_OBJECT_NULL, "Axis defaults unavailable.");
+      return false;
+    }
+    const double velocity = std::abs(axis->getSeq()->getTargetVel());
+    const double acceleration = axis->getTraj()->getAcc();
+    const double deceleration = axis->getTraj()->getDec();
+    if (!std::isfinite(velocity) || velocity <= 0 ||
+        !std::isfinite(acceleration) || acceleration <= 0 ||
+        !std::isfinite(deceleration) || deceleration <= 0) {
+      setPlanStepIndex(static_cast<int32_t>(i));
+      failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Axis defaults must be finite and positive.");
+      return false;
+    }
+    step.velocity = step.action == ECMC_SEQ_ACTION_MC_MOVE_VELOCITY &&
+                    step.reverseDefaultVelocity ? -velocity : velocity;
+    step.acceleration = acceleration;
+    step.deceleration = deceleration;
+  }
+  return true;
+}
+
 bool ecmcMotionSequence::startFromActivePlanRT() {
   if (statRunning_) {
     return false;
@@ -2557,7 +3072,7 @@ bool ecmcMotionSequence::startFromActivePlanRT() {
   }
   statRunning_ = 1;
   statState_ = ECMC_SEQ_STATE_RUNNING;
-  statStepIndex_ = 0;
+  setPlanStepIndex(0);
   statAction_ = ECMC_SEQ_ACTION_NOP;
   statElapsedMs_ = 0.0;
   statErrorId_ = 0;
@@ -2565,10 +3080,14 @@ bool ecmcMotionSequence::startFromActivePlanRT() {
   copyText(statErrorText_, sizeof(statErrorText_), "");
   clearTriggersRT();
   resetStepRuntimeRT();
-  return true;
+  return snapshotMotionDefaultsRT();
 }
 
 void ecmcMotionSequence::stopRT() {
+  releaseSequenceMotion(this, true);
+  requestStart_.store(0, std::memory_order_release);
+  requestArm_.store(0, std::memory_order_release);
+  requestStepSetPending_.store(0, std::memory_order_release);
   statRunning_ = 0;
   statArmed_ = 0;
   statState_ = ECMC_SEQ_STATE_STOPPED;
@@ -2581,6 +3100,7 @@ void ecmcMotionSequence::stopRT() {
 }
 
 void ecmcMotionSequence::clearTriggersRT() {
+  rtPvtTriggerArmed_ = false;
   for (auto &trig : rtTriggers_) {
     if (trig.pulseActive) {
       writeTriggerOutputRT(trig, 0.0, 0);
@@ -2595,6 +3115,7 @@ void ecmcMotionSequence::evalTriggersRT(double cycleTimeS) {
       continue;
     }
 
+    const bool pulseWasActive = trig.pulseActive;
     if (trig.pulseActive) {
       trig.pulseElapsedMs += cycleTimeS * 1000.0;
       if (trig.pulseMs > 0.0 && trig.pulseElapsedMs >= trig.pulseMs) {
@@ -2627,15 +3148,35 @@ void ecmcMotionSequence::evalTriggersRT(double cycleTimeS) {
     }
 
     if (crossed) {
+      if (!trig.soft && pulseWasActive) {
+        failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Trigger pulse overlap.");
+        return;
+      }
+      if (trig.count == -1 || trig.fired < trig.count - 1) {
+        const double next = trig.count == -1 ? trig.nextTimeMs + trig.period
+            : trig.startPos + trig.period * (trig.fired + 1);
+        const bool missed = trig.timeBased ? trig.elapsedMs >= next
+            : (trig.period > 0.0 ? pos >= next : pos <= next);
+        if (missed) {
+          failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Trigger overrun: multiple crossings in one cycle.");
+          return;
+        }
+      }
       writeTriggerOutputRT(trig, trig.value, 1);
-      trig.fired++;
-      trig.nextPos = trig.startPos + trig.period * trig.fired;
-      trig.nextTimeMs = trig.startPos + trig.period * trig.fired;
+      if (trig.count == -1) {
+        // Endless time triggers do not depend on a bounded pulse counter.
+        trig.nextTimeMs += trig.period;
+        if (trig.fired < std::numeric_limits<int32_t>::max()) ++trig.fired;
+      } else {
+        ++trig.fired;
+        trig.nextPos = trig.startPos + trig.period * trig.fired;
+        trig.nextTimeMs = trig.startPos + trig.period * trig.fired;
+      }
       if (trig.pulseMs > 0.0) {
         trig.pulseActive = 1;
         trig.pulseElapsedMs = 0.0;
       }
-      if (trig.fired >= trig.count) {
+      if (trig.count >= 0 && trig.fired >= trig.count) {
         trig.active = 0;
       }
     }
@@ -2653,6 +3194,7 @@ void ecmcMotionSequence::armPosTriggerRT(const ecmcSeqStep &step) {
 
   for (auto &trig : rtTriggers_) {
     if (trig.id == step.cmdData) {
+      if (trig.pulseActive) writeTriggerOutputRT(trig, 0.0, 0);
       trig = ecmcSeqPosTrigger();
       trig.id = step.cmdData;
       trig.axis = step.axis;
@@ -2667,11 +3209,16 @@ void ecmcMotionSequence::armPosTriggerRT(const ecmcSeqStep &step) {
       trig.timeBased = step.action == ECMC_SEQ_ACTION_ARM_TIME_TRIGGER ? 1 : 0;
       trig.soft = step.triggerSoft;
       trig.item = step.item;
+      trig.itemBit = step.itemBit;
       trig.active = 1;
       return;
     }
   }
 
+  if (rtTriggers_.size() >= rtTriggers_.capacity()) {
+    failStepRT(ERROR_MAIN_SEQUENCE_OBJECT_NULL, "Trigger capacity exceeded.");
+    return;
+  }
   ecmcSeqPosTrigger trig;
   trig.id = step.cmdData;
   trig.axis = step.axis;
@@ -2686,6 +3233,7 @@ void ecmcMotionSequence::armPosTriggerRT(const ecmcSeqStep &step) {
   trig.timeBased = step.action == ECMC_SEQ_ACTION_ARM_TIME_TRIGGER ? 1 : 0;
   trig.soft = step.triggerSoft;
   trig.item = step.item;
+  trig.itemBit = step.itemBit;
   trig.active = 1;
   rtTriggers_.push_back(trig);
 }
@@ -2704,9 +3252,9 @@ void ecmcMotionSequence::writeTriggerOutputRT(ecmcSeqPosTrigger &trig,
                                               int pulseActive) {
   if (pulseActive) {
     statTriggerId_ = trig.id;
-    statTriggerCount_++;
+    incrementTriggerCounter(statTriggerCount_);
     if (trig.id >= 0 && trig.id < ECMC_SEQ_SOFT_TRIGGER_COUNT) {
-      statSoftTriggerCounts_[trig.id]++;
+      incrementTriggerCounter(statSoftTriggerCounts_[trig.id]);
       statSoftTriggerPulses_[trig.id] = trig.pulseMs > 0.0 ? 1 : 0;
     }
   } else if (trig.id >= 0 && trig.id < ECMC_SEQ_SOFT_TRIGGER_COUNT) {
@@ -2716,13 +3264,14 @@ void ecmcMotionSequence::writeTriggerOutputRT(ecmcSeqPosTrigger &trig,
   if (trig.soft) {
     if (pulseActive) {
       statSoftTriggerId_ = trig.id;
-      statSoftTriggerCount_++;
+      incrementTriggerCounter(statSoftTriggerCount_);
     }
     return;
   }
 
   ecmcSeqStep pulseStep;
   pulseStep.item = trig.item;
+  pulseStep.itemBit = trig.itemBit;
   pulseStep.itemValue = value;
   writeItemScalarRT(pulseStep);
 }
@@ -2838,6 +3387,11 @@ asynStatus ecmcMotionSequence::asynWriteArm(void *data, size_t bytes, asynParamT
   return static_cast<ecmcMotionSequence *>(userObj)->arm() ? asynError : asynSuccess;
 }
 
+asynStatus ecmcMotionSequence::asynWriteStepSet(void *data, size_t bytes, asynParamType type, void *userObj) {
+  if (type != asynParamInt32 || !data || bytes < sizeof(epicsInt32)) return asynError;
+  return static_cast<ecmcMotionSequence *>(userObj)->setCurrentStep(*static_cast<epicsInt32 *>(data)) ? asynError : asynSuccess;
+}
+
 asynStatus ecmcMotionSequence::asynWriteStart(void *data, size_t bytes, asynParamType type, void *userObj) {
   if (!commandWriteAsserted(data, bytes, type)) return asynSuccess;
   return static_cast<ecmcMotionSequence *>(userObj)->start() ? asynError : asynSuccess;
@@ -2875,6 +3429,16 @@ asynStatus ecmcMotionSequence::asynWriteReadToCommandLine(void *data, size_t byt
 
 void ecmcMotionSequence::compileThreadEntry(void *userObj) {
   static_cast<ecmcMotionSequence *>(userObj)->compileLoop();
+}
+
+int getMotionSeqCount(int *count) {
+  *count = 0;
+  for (int i = 0; i < ECMC_MAX_MOTION_SEQUENCES; ++i) {
+    if (motionSeqs[i]) {
+      ++*count;
+    }
+  }
+  return 0;
 }
 
 int createMotionSeq(int index, int maxSteps, const char *portName) {

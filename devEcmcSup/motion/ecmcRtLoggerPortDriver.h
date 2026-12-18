@@ -44,6 +44,7 @@ void ecmcRtLoggerPortDriverSetMcuError(int error);
 void ecmcRtLoggerPortDriverSetMcuThreadStatus(int status);
 void ecmcRtLoggerPortDriverSetPlcWriteEnabled(bool enabled);
 int         ecmcRtLoggerPortDriverStart();
+int         ecmcRtLoggerPortDriverEnablePVTReadback();
 void        ecmcRtLoggerPortDriverPublishMessage(int level,
                                                  int sourceType,
                                                  int sourceIndex,

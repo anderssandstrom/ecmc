@@ -63,7 +63,7 @@ class ecmcPvtSegment {
     // Calc coeffs
     bool build() {
       timeSpan_ = endPnt_->time_ - startPnt_->time_;
-      if (timeSpan_ < 0) {
+      if (!std::isfinite(timeSpan_) || timeSpan_ <= 0) {
         return false;
       }
       range_    = endPnt_->position_ - startPnt_->position_;
@@ -204,6 +204,9 @@ class ecmcAxisPVTSequence {
     double *getResultPosActDataPrt();
     double *getResultPosErrDataPrt();
     size_t getResultBufferSize();
+    size_t getResultCapacity() const;
+    void reserveResultCapacity(size_t count); // non-RT only
+    bool resultOverflow() const { return resultOverflow_; }
     bool   getRelMode();
     void   setRelMode(bool relative);
     void   setTrgDAQMode(trgMode mode);
@@ -220,6 +223,8 @@ class ecmcAxisPVTSequence {
     double positionOffset_;  // For relative motion
     bool execute_;
     bool executeOld_;
+    bool resultOverflow_ = false;
+    void captureResultRT();
     std::vector<double> resultPosActArray_;
     std::vector<double> resultPosErrArray_;
     ecmcAxisData *data_;

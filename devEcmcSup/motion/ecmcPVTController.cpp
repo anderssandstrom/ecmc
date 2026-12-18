@@ -13,6 +13,7 @@
 #include "ecmcPVTController.h"
 #include "ecmcEcEntry.h"
 #include "ecmcRtLogger.h"
+#include <cmath>
 
 #define ecmcRtLoggerLogDebug(...) \
   ECMC_RT_LOG_AXIS_PVT_DEBUG(-1, __VA_ARGS__)
@@ -85,6 +86,8 @@ ecmcPVTController::~ecmcPVTController() {
 void ecmcPVTController::addAxis(ecmcAxisBase* axis) {
   axes_.push_back(axis);
   pvtObjs_.push_back(axis ? axis->getPVTObject() : NULL);
+  // Allocate start-position storage during configuration, not during RT startup.
+  startPositions_.push_back(0.0);
   axesBusyStateValid_ = false;
   if(axis) {
     ECMC_RT_LOG_AXIS_PVT_DEBUG(axis->getAxisID(),
@@ -102,6 +105,8 @@ void ecmcPVTController::addAxis(ecmcAxisBase* axis) {
 }
 
 void ecmcPVTController::clearPVTAxes() {
+  // The abort state needs its bindings until all trajectories are idle.
+  if (busy_) return;
   // make sure global PVT busy is not high
   setAxesBusy(false);
   axes_.clear();
@@ -119,6 +124,8 @@ double ecmcPVTController::getCurrentTime() {
 }
 
 void ecmcPVTController::setExecute(bool execute) {
+  // A new execute edge must not replace an active or decelerating group.
+  if (execute && busy_) return;
   executeOld_ = execute_;
   execute_ = execute;
   triggerCurrentId_ = 0;
@@ -134,6 +141,14 @@ void ecmcPVTController::setExecute(bool execute) {
       execute_ = 0;
       executeOld_ = 0;
       return;
+    }
+    ++runGeneration_;
+    if (activeProfile_) {
+      activeProfile_->triggerTimes.clear();
+      activeProfile_->acquisitionRun = runGeneration_;
+      activeProfile_->expectedTriggers = triggerCount_;
+      activeProfile_->acquisitionDone = false;
+      activeProfile_->acquisitionValid = false;
     }
     state_ = ECMC_PVT_ENABLE_AXES;
     busy_ = 1;
@@ -336,6 +351,9 @@ void ecmcPVTController::execute() {
   //#### triggering below (soft and hw) #####
   if(!busy_) {
     setTriggerOutput(false);
+    finishProfileAcquisition(!getErrorID());
+    restoreSequenceTrigger();
+    restoreIndependentBindings();
     return;
   }
 
@@ -363,7 +381,9 @@ void ecmcPVTController::execute() {
     // here we want to also latch data
     setTriggerOutput(true);
 
-    if(newTrg_) { // new pulse: Trigger DAQ in PVTSequence
+    if(newTrg_ && static_cast<size_t>(softTrigger_) < triggerCount_) { // new pulse: Trigger DAQ in PVTSequence
+      if (activeProfile_ && activeProfile_->triggerTimes.size() < activeProfile_->triggerCapacity)
+        activeProfile_->triggerTimes.push_back(nextTime_ - sampleTime_);
       softTrigger_++;
       refreshAsyn();
       for(size_t i = 0; i < axisCount; i++ ) {
@@ -388,13 +408,215 @@ void ecmcPVTController::execute() {
   }
 }
 
+bool ecmcPVTController::containsAxis(ecmcAxisBase *axis) const {
+  for (auto *bound : axes_) if (bound == axis) return true;
+  return false;
+}
+
+void ecmcPVTController::prepareIndependentBindings() {
+  if (!profiles_) profiles_.reset(new ecmcPVTProfileStore);
+  if (independent_) return;
+  auto storage = std::unique_ptr<IndependentBindings>(new IndependentBindings);
+  storage->savedAxes.reserve(ECMC_MAX_AXES);
+  storage->savedObjects.reserve(ECMC_MAX_AXES);
+  storage->savedStartPositions.reserve(ECMC_MAX_AXES);
+  storage->previous.reserve(ECMC_MAX_AXES);
+  independent_ = std::move(storage);
+}
+
+bool ecmcPVTController::registerProfile(unsigned int id,
+    std::unique_ptr<ecmcPVTProfileStore::Profile> profile) {
+  if (busy_ || independentBindingsActive() || !profile || id >= ecmcPVTProfileStore::Capacity ||
+      profile->axes.empty() || profile->axes.size() > ECMC_MAX_AXES) return false;
+  for (const auto &entry : profile->axes)
+    if (entry.axis < 0 || entry.axis >= ECMC_MAX_AXES || !entry.trajectory) return false;
+  prepareIndependentBindings();
+  if (!profiles_) profiles_.reset(new ecmcPVTProfileStore);
+  return profiles_->publish(id, std::move(profile));
+}
+
+bool ecmcPVTController::exchangeProfile(unsigned int id,
+    std::unique_ptr<ecmcPVTProfileStore::Profile> &profile) {
+  // No allocation or destruction: both objects are already compiled.
+  if (!profiles_ || busy_ || sequenceOwned() || asynReserved() ||
+      independentBindingsActive()) return false;
+  return profiles_->exchange(id, profile);
+}
+
+bool ecmcPVTController::hasProfile(unsigned int id) const {
+  return profiles_ && profiles_->get(id);
+}
+
+int ecmcPVTController::selectProfile(unsigned int id,
+    ecmcAxisBase *const *axisTable, size_t axisCount) {
+  if (!hasProfile(id) || !axisTable) return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  const auto *profile = profiles_->get(id);
+  if (profile->axes.size() > ECMC_MAX_AXES) return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  ProfileBinding bindings[ECMC_MAX_AXES];
+  size_t n = 0;
+  for (const auto &entry : profile->axes) {
+    if (entry.axis < 0 || static_cast<size_t>(entry.axis) >= axisCount)
+      return ERROR_PVT_CTRL_AXIS_NULL;
+    bindings[n++] = {axisTable[entry.axis], entry.trajectory.get()};
+  }
+  const int error = bindIndependentProfile(bindings, n);
+  if (!error) activeProfile_ = profiles_->getMutable(id);
+  return error;
+}
+
+int ecmcPVTController::startIndependentBoundProfile() {
+  if (!independentBindingsActive() || busy_ || sequenceTriggerActive_)
+    return ERROR_AXIS_BUSY;
+  savedTriggerStart_ = triggerStartTime_;
+  savedTriggerEnd_ = triggerEndTime_;
+  savedTriggerPeriod_ = triggerTimeBetween_;
+  savedTriggerDuration_ = triggerDuration_;
+  savedTriggerCount_ = triggerCount_;
+  sequenceTriggerActive_ = true;
+  setTriggerInfo(-1, -1, -1, 0);
+  const int error = startBoundProfile();
+  if (error) {
+    restoreSequenceTrigger();
+    restoreIndependentBindings();
+  }
+  return error;
+}
+
+bool ecmcPVTController::independentBindingsActive() const {
+  return independent_ && independent_->active;
+}
+
+int ecmcPVTController::bindIndependentProfile(const ProfileBinding *bindings, size_t count) {
+  if (busy_ || state_ != ECMC_PVT_IDLE || independentBindingsActive()) return ERROR_AXIS_BUSY;
+  if (!independent_ || !bindings || !count || count > ECMC_MAX_AXES)
+    return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  if (getErrorID()) return getErrorID();
+  for (size_t i = 0; i < count; ++i) {
+    auto *axis = bindings[i].axis;
+    auto *trajectory = bindings[i].trajectory;
+    if (!axis || !trajectory) return ERROR_PVT_CTRL_AXIS_NULL;
+    if (axis->getErrorID()) return axis->getErrorID();
+    if (axis->getTrajBusy() || axis->getGlobalBusy() || trajectory->getBusy() ||
+        (axis->getPVTObject() && axis->getPVTObject()->getBusy())) return ERROR_AXIS_BUSY;
+    for (size_t j = 0; j < i; ++j)
+      if (bindings[j].axis == axis) return ERROR_AXIS_BUSY;
+  }
+  auto &saved = *independent_;
+  setAxesBusy(false);
+  saved.savedAxes.swap(axes_);
+  saved.savedObjects.swap(pvtObjs_);
+  saved.savedStartPositions.swap(startPositions_);
+  saved.active = true;
+  axesBusyStateValid_ = false;
+  for (size_t i = 0; i < count; ++i) {
+    auto *axis = bindings[i].axis;
+    saved.previous.push_back({axis, axis->getPVTObject()});
+    const int error = axis->getSeq()->setPVTObject(bindings[i].trajectory);
+    if (error) {
+      restoreIndependentBindings();
+      return error;
+    }
+    addAxis(axis);
+  }
+  return 0;
+}
+
+void ecmcPVTController::finishProfileAcquisition(bool valid) {
+  if (!activeProfile_ || activeProfile_->acquisitionDone ||
+      activeProfile_->acquisitionRun != runGeneration_) return;
+  const size_t count = activeProfile_->triggerTimes.size();
+  if (activeProfile_->expectedTriggers) {
+    valid = valid && count == activeProfile_->expectedTriggers;
+    for (const auto &axis : activeProfile_->axes)
+      valid = valid && !axis.trajectory->resultOverflow() &&
+              axis.trajectory->getResultBufferSize() == count;
+  } else valid = false; // no external acquisition requested
+  activeProfile_->acquisitionValid = valid;
+  activeProfile_->acquisitionDone = true;
+}
+
+void ecmcPVTController::restoreIndependentBindings() {
+  if (!independentBindingsActive() || busy_) return;
+  auto &saved = *independent_;
+  setAxesBusy(false);
+  for (const auto &entry : saved.previous)
+    entry.axis->getSeq()->setPVTObject(entry.trajectory);
+  saved.previous.clear();
+  axes_.clear();
+  pvtObjs_.clear();
+  startPositions_.clear();
+  saved.savedAxes.swap(axes_);
+  saved.savedObjects.swap(pvtObjs_);
+  saved.savedStartPositions.swap(startPositions_);
+  saved.active = false;
+  activeProfile_ = nullptr;
+  axesBusyStateValid_ = false;
+}
+
+int ecmcPVTController::startBoundProfile() {
+  if (busy_ || state_ != ECMC_PVT_IDLE) return ERROR_AXIS_BUSY;
+  if (getErrorID()) return getErrorID();
+  if (axes_.empty()) return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  const int error = validateAxisBindings();
+  if (error) return error;
+  for (auto *axis : axes_) {
+    if (axis->getTrajBusy()) return ERROR_AXIS_BUSY;
+    if (axis->getErrorID()) return axis->getErrorID();
+  }
+  // Re-arm the existing execute edge without rebuilding or allocating.
+  setExecute(false);
+  setExecute(true);
+  if (busy_) return 0;
+  return getErrorID() ? getErrorID() : ERROR_AXIS_BUSY;
+}
+
+int ecmcPVTController::startTriggeredBoundProfile(double start, double period,
+                                                   size_t count, double pulse) {
+  if (busy_ || state_ != ECMC_PVT_IDLE || sequenceTriggerActive_) return ERROR_AXIS_BUSY;
+  if (!std::isfinite(start) || !std::isfinite(period) || !std::isfinite(pulse) ||
+      start < 0 || period <= sampleTime_ || pulse < sampleTime_ ||
+      pulse + sampleTime_ >= period || count == 0)
+    return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  const double end = start + (count - 1) * period;
+  if (!std::isfinite(end) || pvtObjs_.empty() || !pvtObjs_[0] ||
+      end + pulse + sampleTime_ >= pvtObjs_[0]->endTime())
+    return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  if (activeProfile_ && count > activeProfile_->triggerCapacity)
+    return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  for (auto *trajectory : pvtObjs_) {
+    if (!trajectory || count > trajectory->getResultCapacity())
+      return ERROR_PVT_CTRL_AXIS_COUNT_ZERO;
+  }
+  savedTriggerStart_ = triggerStartTime_;
+  savedTriggerEnd_ = triggerEndTime_;
+  savedTriggerPeriod_ = triggerTimeBetween_;
+  savedTriggerDuration_ = triggerDuration_;
+  savedTriggerCount_ = triggerCount_;
+  sequenceTriggerActive_ = true;
+  setTriggerInfo(start, period, end, count);
+  setTriggerDuration(pulse);
+  const int error = startBoundProfile();
+  if (error) restoreSequenceTrigger();
+  return error;
+}
+
+void ecmcPVTController::restoreSequenceTrigger() {
+  if (!sequenceTriggerActive_) return;
+  setTriggerOutput(false);
+  triggerStartTime_ = savedTriggerStart_;
+  triggerEndTime_ = savedTriggerEnd_;
+  triggerTimeBetween_ = savedTriggerPeriod_;
+  triggerDuration_ = savedTriggerDuration_;
+  triggerCount_ = savedTriggerCount_;
+  sequenceTriggerActive_ = false;
+}
+
 bool  ecmcPVTController::getBusy() {
   return busy_;
 }
 
 int ecmcPVTController::triggMoveAxesToStart() {
   const size_t axisCount = axes_.size();
-  startPositions_.resize(axisCount);
   double startPosition = 0;
   int error = 0;
   for(size_t i = 0; i < axisCount; i++ ) {
@@ -550,6 +772,9 @@ int ecmcPVTController::anyAxisInterlocked() {
 }
 
 int ecmcPVTController::abortPVT() {
+  if (state_ == ECMC_PVT_ABORT) return 0;
+  ++abortGeneration_;
+  finishProfileAcquisition(false);
   const size_t axisCount = axes_.size();
   for(size_t i = 0; i < axisCount; i++ ) {
     auto * const axis = axes_[i];

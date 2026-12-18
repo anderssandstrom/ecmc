@@ -31,7 +31,8 @@ ecmcEcDomain::ecmcEcDomain(ecmcAsynPortDriver *asynPortDriver,
   exeCycles_      = exeCycles;
   offsetCycles_   = offsetCycles;
 
-  if (offsetCycles_ > exeCycles_) {
+  // The cycle counter only reaches offsets in [0, exeCycles_ - 1].
+  if (offsetCycles_ < 0 || offsetCycles_ >= exeCycles_) {
     offsetCycles_ = 0;
   }
 

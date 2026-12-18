@@ -1,3 +1,4 @@
+#include "ecmcPVTScanBuilder.h"
 /*************************************************************************\
 * Copyright (c) 2019 European Spallation Source ERIC
 * ecmc is distributed subject to a Software License Agreement found
@@ -16,6 +17,8 @@
 #include <math.h>
 #include <stdio.h>
 #include <string>
+#include <algorithm>
+#include "ecmcRtLoggerPortDriver.h"
 
 #include "ecmcMotion.h"
 #include "ecmcIoConfig.h"
@@ -241,6 +244,166 @@ int getAxisCycleCounter(int axisIndex, int *counter) {
   CHECK_AXIS_RETURN_IF_ERROR(axisIndex);
   *counter = axes[axisIndex]->getCycleCounter();
   return 0;
+}
+
+// Non-RT draft storage. Allocated lazily and released on compile.
+namespace {
+struct PVTConfigAxis {
+  int axis;
+  bool relative;
+  size_t samples;
+  std::vector<ecmcPVTProfileStore::Point> points;
+};
+struct PVTConfigDraft { std::vector<PVTConfigAxis> axes; };
+std::unique_ptr<PVTConfigDraft> pvtDrafts[ecmcPVTProfileStore::Capacity];
+bool validPVTId(int id) {
+  return id >= 0 && id < static_cast<int>(ecmcPVTProfileStore::Capacity);
+}
+PVTConfigAxis *findPVTDraftAxis(int id, int axis) {
+  if (!validPVTId(id) || !pvtDrafts[id]) return nullptr;
+  for (auto &a : pvtDrafts[id]->axes) if (a.axis == axis) return &a;
+  return nullptr;
+}
+}
+
+int createPVTProfile(int id) {
+  if (!validPVTId(id))
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  pvtDrafts[id].reset(new PVTConfigDraft);
+  return 0;
+}
+
+int addPVTProfileAxis(int id, int axis, int relative, int samples) {
+  CHECK_AXIS_RETURN_IF_ERROR(axis);
+  if (!validPVTId(id) || !pvtDrafts[id] || findPVTDraftAxis(id, axis) ||
+      (relative != 0 && relative != 1) || samples < 0 ||
+      samples > static_cast<int>(ecmcPVTProfileStore::MaxSamples))
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  pvtDrafts[id]->axes.push_back({axis, relative != 0, static_cast<size_t>(samples), {}});
+  return 0;
+}
+
+int addPVTProfilePoint(int id, int axis, double timeMs, double position, double velocity) {
+  auto *a = findPVTDraftAxis(id, axis);
+  if (!a || !std::isfinite(timeMs) || !std::isfinite(position) ||
+      !std::isfinite(velocity) || a->points.size() >= ecmcPVTProfileStore::MaxPoints ||
+      (a->points.empty() ? timeMs != 0 : timeMs / 1000.0 <= a->points.back().time))
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  a->points.push_back({timeMs / 1000.0, position, velocity});
+  return 0;
+}
+
+static int preparePVTController() {
+  if (appModeStat != ECMC_MODE_CONFIG) return ERROR_AXIS_BUSY;
+  if (!pvtCtrl_) {
+    if (!asynPort || !std::isfinite(mcuFrequency) || mcuFrequency <= 0) return ERROR_PVT_CTRL_NULL;
+    auto controller = std::unique_ptr<ecmcPVTController>(new ecmcPVTController(asynPort, 1.0 / mcuFrequency));
+    if (controller->getErrorID()) return controller->getErrorID();
+    pvtCtrl_ = controller.release();
+  }
+  pvtCtrl_->prepareIndependentBindings();
+  return 0;
+}
+
+int compilePVTProfile(int id) {
+  if (!validPVTId(id) || !pvtDrafts[id] || pvtDrafts[id]->axes.empty())
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  // Independent profiles do not require asyn motor ProfileMove initialization.
+  if (!pvtCtrl_) {
+    if (appModeStat != ECMC_MODE_CONFIG) return ERROR_AXIS_BUSY;
+    if (!asynPort || !std::isfinite(mcuFrequency) || mcuFrequency <= 0)
+      return ERROR_PVT_CTRL_NULL;
+    auto controller = std::unique_ptr<ecmcPVTController>(new ecmcPVTController(asynPort, 1.0 / mcuFrequency));
+    if (controller->getErrorID()) return controller->getErrorID();
+    pvtCtrl_ = controller.release();
+  }
+  auto profile = std::unique_ptr<ecmcPVTProfileStore::Profile>(new ecmcPVTProfileStore::Profile);
+  for (const auto &a : pvtDrafts[id]->axes) {
+    CHECK_AXIS_RETURN_IF_ERROR(a.axis);
+    if (!ecmcPVTProfileStore::appendAxis(*profile, a.axis, 1.0 / mcuFrequency,
+                                        a.points, a.relative, a.samples))
+      return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  }
+  if (appModeStat == ECMC_MODE_CONFIG) pvtCtrl_->prepareIndependentBindings();
+  if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+  const bool exchanged = pvtCtrl_->exchangeProfile(id, profile);
+  if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+  if (!exchanged) return ERROR_AXIS_BUSY;
+  pvtDrafts[id].reset();
+  return 0;
+}
+
+// A single waveform contains complete axis headers and point triples.
+int loadPVTProfile(const double *data, size_t count) {
+  if (!data || count < 2 || !pvtCtrl_) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  auto integer = [](double v, int max) {
+    return std::isfinite(v) && v >= 0 && v <= max && std::floor(v) == v;
+  };
+  if (!integer(data[0], ecmcPVTProfileStore::Capacity - 1) ||
+      !integer(data[1], ECMC_MAX_AXES) || data[1] == 0)
+    return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  const int id = static_cast<int>(data[0]);
+  const size_t nAxes = static_cast<size_t>(data[1]);
+  auto profile = std::unique_ptr<ecmcPVTProfileStore::Profile>(new ecmcPVTProfileStore::Profile);
+  size_t offset = 2;
+  for (size_t a = 0; a < nAxes; ++a) {
+    if (count - offset < 4) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+    const double *header = data + offset;
+    if (!integer(header[0], ECMC_MAX_AXES - 1) || !integer(header[1], 1) ||
+        !integer(header[2], ecmcPVTProfileStore::MaxSamples) ||
+        !integer(std::abs(header[3]), ecmcPVTProfileStore::MaxPoints) ||
+        std::abs(header[3]) < 2)
+      return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+    const int axis = static_cast<int>(header[0]);
+    const bool scan = header[3] < 0;
+    const size_t points = static_cast<size_t>(std::abs(header[3]));
+    CHECK_AXIS_RETURN_IF_ERROR(axis);
+    offset += 4;
+    std::vector<ecmcPVTProfileStore::Point> trajectory;
+    if (scan) {
+      if (points > ecmcPVTProfileStore::MaxPoints - 2 ||
+          offset >= count || points > (count - offset - 1) / 2)
+        return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+      const double ramp = data[offset++] / 1000.0;
+      std::vector<double> positions, intervals;
+      positions.reserve(points);
+      intervals.reserve(points - 1);
+      double previousTime = 0;
+      for (size_t i = 0; i < points; ++i, offset += 2) {
+        const double t = data[offset] / 1000.0;
+        if (!std::isfinite(t) || (!i && t != 0) || (i && t <= previousTime))
+          return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+        if (i) intervals.push_back(t - previousTime);
+        previousTime = t;
+        positions.push_back(data[offset+1]);
+      }
+      std::vector<ecmcPVTScan::Point> generated;
+      if (!ecmcPVTScan::build(positions.data(), intervals.data(), points, 0, ramp, generated))
+        return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+      trajectory.reserve(generated.size());
+      for (const auto &p : generated)
+        trajectory.push_back({p.time, p.position, p.velocity});
+    } else {
+      if (points > (count - offset) / 3) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+      trajectory.reserve(points);
+      for (size_t i = 0; i < points; ++i, offset += 3)
+        trajectory.push_back({data[offset] / 1000.0, data[offset+1], data[offset+2]});
+    }
+    if (!ecmcPVTProfileStore::appendAxis(*profile, axis, 1.0 / mcuFrequency,
+                                        trajectory, header[1] != 0, static_cast<size_t>(header[2])))
+      return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  }
+  if (offset != count) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
+  if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+  const bool exchanged = pvtCtrl_->exchangeProfile(id, profile);
+  if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+  return exchanged ? 0 : ERROR_AXIS_BUSY;
+}
+
+int enablePVTReadback(void) {
+  const int error = preparePVTController();
+  if (error) return error;
+  return ecmcRtLoggerPortDriverEnablePVTReadback();
 }
 
 int setPVTControllerTrgDurMs(double durationMs) {

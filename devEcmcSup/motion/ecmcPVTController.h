@@ -34,6 +34,7 @@ enum ecmcPVTSMType {
 #include "ecmcAxisPVTSequence.h"
 #include "ecmcAxisBase.h"
 #include <vector>
+#include "ecmcPVTProfileStore.h"
 
 class ecmcMotionStateYamlWriter;
 
@@ -51,6 +52,48 @@ class ecmcPVTController: public ecmcDataLink {
     void   execute();
     void   setExecute(bool execute);
     bool   getBusy();
+    // RT-only entry point for a previously bound profile.
+    int    startBoundProfile();
+    struct ProfileBinding {
+      ecmcAxisBase *axis;
+      ecmcAxisPVTSequence *trajectory;
+    };
+    // Non-RT configuration; allocate only when independent profiles are used.
+    void prepareIndependentBindings();
+    // Startup only; ownership transfers to the controller on publication.
+    bool registerProfile(unsigned int id, std::unique_ptr<ecmcPVTProfileStore::Profile> profile);
+    bool hasProfile(unsigned int id) const;
+    // Non-RT readers must exclude profile replacement and RT writes.
+    const ecmcPVTProfileStore::Profile *getProfileResult(unsigned int id) const {
+      return profiles_ ? profiles_->get(id) : nullptr;
+    }
+    bool exchangeProfile(unsigned int id, std::unique_ptr<ecmcPVTProfileStore::Profile> &profile);
+    int selectProfile(unsigned int id, ecmcAxisBase *const *axisTable, size_t axisCount);
+    int startIndependentBoundProfile();
+    // RT-only, caller supplies an already prepared group.
+    int bindIndependentProfile(const ProfileBinding *bindings, size_t count);
+    void restoreIndependentBindings();
+    bool independentBindingsActive() const;
+    // Access under the existing RT exclusion, or from the RT sequence runner.
+    bool sequenceOwned() const { return sequenceOwned_; }
+    void setSequenceOwned(bool owned) { sequenceOwned_ = owned; }
+    bool asynReserved() const { return asynOperationDepth_ || asynRunPending_; }
+    bool beginAsynOperation() {
+      if (sequenceOwned_ || independentBindingsActive()) return false;
+      ++asynOperationDepth_;
+      return true;
+    }
+    void endAsynOperation() { if (asynOperationDepth_) --asynOperationDepth_; }
+    void setAsynRunPending(bool pending) { asynRunPending_ = pending; }
+    // Time arguments are seconds, relative to interpolation start.
+    int    startTriggeredBoundProfile(double start, double period, size_t count, double pulse);
+    void   restoreSequenceTrigger();
+    bool   containsAxis(ecmcAxisBase *axis) const;
+    unsigned int abortGeneration() const { return abortGeneration_; }
+    unsigned int runGeneration() const { return runGeneration_; }
+    bool triggersDone(size_t count) const {
+      return count && static_cast<size_t>(softTrigger_) >= count && (newTrg_ || !busy_);
+    }
     void   errorReset();
     int    abortPVT();
     int    setData(std::shared_ptr<ecmcDataAccess> entry, int entryIndex, int bitIndex);
@@ -85,6 +128,26 @@ class ecmcPVTController: public ecmcDataLink {
     ecmcPVTSMType state_;
     ecmcPVTSMType stateOld_;
     bool busy_;
+    bool sequenceOwned_ = false;
+    unsigned int asynOperationDepth_ = 0;
+    bool asynRunPending_ = false;
+    struct IndependentBindings {
+      std::vector<ecmcAxisBase*> savedAxes;
+      std::vector<ecmcAxisPVTSequence*> savedObjects;
+      std::vector<double> savedStartPositions;
+      std::vector<ProfileBinding> previous;
+      bool active = false;
+    };
+    std::unique_ptr<IndependentBindings> independent_;
+    std::unique_ptr<ecmcPVTProfileStore> profiles_;
+    ecmcPVTProfileStore::Profile *activeProfile_ = nullptr;
+    void finishProfileAcquisition(bool valid);
+    unsigned int abortGeneration_ = 0;
+    unsigned int runGeneration_ = 0;
+    bool sequenceTriggerActive_ = false;
+    double savedTriggerStart_ = 0, savedTriggerEnd_ = 0;
+    double savedTriggerPeriod_ = 0, savedTriggerDuration_ = 0;
+    size_t savedTriggerCount_ = 0;
     bool triggerDefined_;
     bool triggerValidatedOK_;
     size_t triggerEcEntryIndex_;
