@@ -116,6 +116,8 @@ def build(tree, work):
     (work/'bench.cpp').write_text(prefix+MAIN)
     sources=[tree/'tools/plc-test/offline/motion_support.cpp',sup/'main/ecmcError.cpp']
     sources += [sup/'com'/f'{n}.cpp' for n in ('ecmcDataLink','ecmcDataAccess','ecmcDataItem')]
+    if (sup/'motion/ecmcExcitationManager.cpp').exists():
+        sources.append(sup/'motion/ecmcExcitationManager.cpp')
     sources += [sup/'motion'/f'{n}.cpp' for n in (
         'ecmcAxisBase','ecmcAxisVirt','ecmcAxisData','ecmcAxisSequencer','ecmcEncoder',
         'ecmcMonitor','ecmcTrajectoryBase','ecmcTrajectoryTrapetz','ecmcFilter',

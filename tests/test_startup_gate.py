@@ -46,6 +46,7 @@ constants = '\n'.join(re.findall(
 stubs = constants + '\n' + r'''
 #include <atomic>
 #include <cassert>
+struct ExcitationStub { void cycle() {} void shutdown() {} } ecmcExcitation;
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>

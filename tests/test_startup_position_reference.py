@@ -67,6 +67,7 @@ struct ecmcAxisBase {
   bool inStartup = false, enable = false, enabled = false, busy = false,
     powerReady = true, autoEnableRequest_ = false, motionStartPending_ = false,
     homed = false, excEnabled_ = false;
+  ecmcAxisBase *excManager_ = nullptr;
   int excState_ = 0, excAbortReason_ = 0;
   Param *excStatusParams_[6] = {&param, &param, &param, &param, &param, &param};
   int trajSource = 0, encSource = 0, allowHome = 1, error = 0, executed = 0;

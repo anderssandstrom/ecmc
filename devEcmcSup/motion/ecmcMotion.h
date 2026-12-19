@@ -4160,6 +4160,7 @@ int axisTouchProbeArm(int axisIndex, int encoderIndex, int arm);
 int axisPrintTouchProbe(int axisIndex, int encoderIndex);
 
 /** Arm one generic timed position compare. Direction: -1 negative, 0 any, 1 positive. */
+int setExcEnable(int enable);
 int setAxisExcEnable(int axisIndex, int enable);
 int setAxisExcLimits(int axisIndex, double minPos, double maxPos, double maxVel,
                      double maxAcc, double maxLag);

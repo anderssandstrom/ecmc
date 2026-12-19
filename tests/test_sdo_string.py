@@ -39,6 +39,7 @@ struct iocshArgBuf { const char *sval=nullptr; int ival=0; };
 '''
 checks = r'''
 int main() {
+ (void)sdoStringFuncDef;
  iocshArgBuf a[5]; a[0].sval="VALUE";a[1].ival=13;a[2].ival=0x1008;a[3].ival=2;
  sdoStringCallFunc(a);
  assert(env["VALUE"]=="01.23" && env["VALUE_DB_VALUE"]=="01.23");

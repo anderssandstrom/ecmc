@@ -123,7 +123,7 @@ void ecmcTrajectoryBase::setEnable(bool enable) {
 
   if (!enable_) {
     if (positionExcitationActive()) {
-      excitation_.abort();
+      excitation_->abort();
       excitationStopping_ = false;
       setCurrentPosSet(currentPositionSetpoint_);
     }
@@ -449,14 +449,14 @@ int ecmcTrajectoryBase::initStopRamp(double currentPos,
 }
 
 // Internal trajectory primitive. Axis-level commissioning ownership must be
-// established by a future caller before invoking this method.
+// established by the central manager before invoking this method.
 bool ecmcTrajectoryBase::startPositionExcitation(
     double frequency, double amplitude, double duration, double maxOffset,
     double maxVelocity, double maxAcceleration, double rampSeconds,
     bool validateOnly, bool allowDisabled, int waveformMode, double endFrequency) {
   const auto &status = data_->status_;
   const auto &control = data_->control_;
-  if (busy_ || excitation_.active() ||
+  if (!excitation_ || busy_ || excitation_->active() ||
       (!allowDisabled && (!enable_ || !status.statusWord_.enabled || !status.statusWord_.enable)) ||
       !status.statusWord_.homed || status.errorCode ||
       status.statusWord_.trajsource != ECMC_DATA_SOURCE_INTERNAL ||
@@ -482,7 +482,7 @@ bool ecmcTrajectoryBase::startPositionExcitation(
                           maxAcceleration, rampSeconds, waveformMode == 1);
   if (!configured) return false;
   if (validateOnly) return true;
-  excitation_ = candidate;
+  *excitation_ = candidate;
   excitationOrigin_ = currentPositionSetpoint_;
   // Prepare a positive velocity limit before entering excitation. The
   // derived S-curve generator retains this limit when target velocity
@@ -490,7 +490,7 @@ bool ecmcTrajectoryBase::startPositionExcitation(
   setTargetVel(maxVelocity);
   setMotionMode(ECMC_MOVE_MODE_POS);
   setTargetPos(excitationOrigin_);
-  if (!excitation_.start()) return false;
+  if (!excitation_->start()) return false;
   excitationStopping_ = false;
   index_ = 0;
   execute_ = true;
@@ -501,8 +501,8 @@ bool ecmcTrajectoryBase::startPositionExcitation(
 }
 
 void ecmcTrajectoryBase::stopPositionExcitation() {
-  if (!excitation_.active()) return;
-  excitation_.abort();
+  if (!excitation_ || !excitation_->active()) return;
+  excitation_->abort();
   excitationStopping_ = true;
   execute_ = false;
   setMotionMode(ECMC_MOVE_MODE_VEL);
@@ -518,11 +518,11 @@ double ecmcTrajectoryBase::getNextPosSet() {
   // "Main" of trajectory generator. Needs to be called exactly once per cycle.
   // Updates trajectory setpoint
 
-  if (excitation_.active()) {
+  if (excitation_ && excitation_->active()) {
     const auto &status = data_->status_;
     const auto &il = data_->interlocks_;
     if (!enable_ || !status.statusWord_.enabled) {
-      excitation_.abort();
+      excitation_->abort();
       setCurrentPosSet(currentPositionSetpoint_);
       busy_ = false;
       execute_ = false;
@@ -533,16 +533,16 @@ double ecmcTrajectoryBase::getNextPosSet() {
                il.trajSummaryInterlockBWD || il.driveSummaryInterlock) {
       stopPositionExcitation();
     } else {
-      const auto sample = excitation_.nextSample();
+      const auto sample = excitation_->nextSample();
       ++index_;
-      if (!excitation_.active()) {
+      if (!excitation_->active()) {
         setCurrentPosSet(excitationOrigin_);
         setTargetPos(excitationOrigin_);
         execute_ = false;
       }
       return updateSetpoint(excitationOrigin_ + sample.position,
                             sample.velocity, sample.acceleration,
-                            excitation_.active());
+                            excitation_->active());
     }
   }
 

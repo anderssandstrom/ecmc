@@ -1828,6 +1828,12 @@ static int handleCfgCommand(const char *myarg_1, int fromNetwork) {
   // Position-loop commissioning configuration.
   {
     int consumed = 0;
+    nvals = sscanf(myarg_1, "SetExcEnable(%d)%n", &iValue, &consumed);
+    if (nvals == 1 && consumed && !myarg_1[consumed]) {
+      RETURN_ERROR_IF_RUNTIME_CFG_CMD("SetExcEnable");
+      return setExcEnable(iValue);
+    }
+
     nvals = sscanf(myarg_1, "SetAxisExcEnable(%d,%d)%n",
                    &iValue, &iValue2, &consumed);
     if (nvals == 2 && consumed && !myarg_1[consumed]) {

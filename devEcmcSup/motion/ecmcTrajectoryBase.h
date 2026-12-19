@@ -57,6 +57,7 @@ class ecmcMotionStateYamlWriter;
 class ecmcTrajectoryBase : public ecmcError {
   friend class ecmcMotionStateYamlWriter;
   friend class ecmcAxisBase;
+  friend class ecmcExcitationManager;
   friend class ecmcAxisSequencer;
 public:
   explicit ecmcTrajectoryBase(ecmcAxisData &axisData,
@@ -188,9 +189,9 @@ protected:
                                double rampSeconds, bool validateOnly = false, bool allowDisabled = false,
                                int waveformMode = 0, double endFrequency = 0);
   void stopPositionExcitation();
-  bool positionExcitationActive() const { return excitation_.active() || (excitationStopping_ && busy_); }
+  bool positionExcitationActive() const { return excitation_ && (excitation_->active() || (excitationStopping_ && busy_)); }
   bool excitationStopping_ = false;
-  ecmcPositionExcitation excitation_;
+  ecmcPositionExcitation *excitation_ = nullptr;
   double excitationOrigin_ = 0;
   virtual void initTraj();
   void         initVars();

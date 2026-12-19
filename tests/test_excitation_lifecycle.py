@@ -19,11 +19,14 @@ class TestTrajectory : public ecmcTrajectoryTrapetz {
   using ecmcTrajectoryBase::startPositionExcitation;
   using ecmcTrajectoryBase::stopPositionExcitation;
   using ecmcTrajectoryBase::positionExcitationActive;
+  void attach(ecmcPositionExcitation &generator) { excitation_ = &generator; }
 };
 int main() {
   for (int abortCycle : {-1, 25, 125, 175, 925}) {
     ecmcAxisData d;
     TestTrajectory t(d, .001);
+    ecmcPositionExcitation generator;
+    t.attach(generator);
     d.status_.statusWord_.enable = d.status_.statusWord_.enabled = true;
     d.status_.statusWord_.homed = true;
     d.status_.statusWord_.trajsource = ECMC_DATA_SOURCE_INTERNAL;
@@ -84,6 +87,31 @@ int main() {
     t.setEnable(false);
     assert(!t.getBusy());
     assert(!t.positionExcitationActive());
+  }
+
+  // Switch modes repeatedly on the same production trajectory and generator.
+  ecmcAxisData d;
+  TestTrajectory t(d,.001);
+  ecmcPositionExcitation generator;
+  t.attach(generator);
+  d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+  d.status_.statusWord_.homed=true;
+  d.status_.statusWord_.trajsource=d.status_.statusWord_.encsource=ECMC_DATA_SOURCE_INTERNAL;
+  d.control_.controlWord_.enableSoftLimitFwd=d.control_.controlWord_.enableSoftLimitBwd=true;
+  d.control_.softLimitFwd=2; d.control_.softLimitBwd=-2;
+  t.setEnable(true); t.setAcc(100); t.setDec(100); t.setEmergDec(200);
+  for (int mode : {1,2,0,2,1,0}) {
+    for (bool stop : {false,true}) {
+      const double origin=t.ecmcTrajectoryBase::getCurrentPosSet();
+      assert(t.startPositionExcitation(5,.001,2,.001,1,20,.2,false,false,mode,10));
+      for (int i=0;i<2100;++i) {
+        const double p=t.getNextPosSet();
+        assert(std::isfinite(p) && std::abs(p-origin)<.002);
+        if (stop && i==500) t.stopPositionExcitation();
+      }
+      assert(!t.positionExcitationActive());
+      if (!stop) assert(std::abs(t.ecmcTrajectoryBase::getCurrentPosSet()-origin)<1e-12);
+    }
   }
   std::cout << "Production trapezoidal excitation lifecycle checks passed\n";
 }

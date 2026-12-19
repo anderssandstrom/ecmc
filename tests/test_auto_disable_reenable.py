@@ -25,8 +25,8 @@ struct Device {
 };
 class ecmcAxisBase {
 public:
-  bool excEnabled_=false;
-  int excState_=0;
+  struct Exc { int excState_=0; };
+  Exc *excManager_=nullptr;
   bool positionExcitationActive() { return false; }
   struct {
     struct {

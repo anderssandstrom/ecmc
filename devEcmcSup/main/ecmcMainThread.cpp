@@ -1,3 +1,4 @@
+#include "ecmcExcitationManager.h"
 /*************************************************************************\
 * Copyright (c) 2019 European Spallation Source ERIC
 * ecmc is distributed subject to a Software License Agreement found
@@ -774,6 +775,8 @@ void cyclic_task(void *usr) {
       axis->execute(ecStat);
     }
 
+    ecmcExcitation.cycle();
+
     // PVT motion
     if(startup.commandsReleased && pvtCtrl_) {
       pvtCtrl_->execute();
@@ -888,6 +891,8 @@ void cyclic_task(void *usr) {
                             startTime,sendTime,endTime);
     }
   }  // enc of RT-loop
+
+  if (heldAsynPort) ecmcExcitation.shutdown();
 
   ecmcAsynRefreshCycle::reference().active=false;
   ecmcThreadTiming::scalarRefreshCounter()=nullptr;

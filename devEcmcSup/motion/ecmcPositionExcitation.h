@@ -105,6 +105,8 @@ class ecmcPositionExcitation {
     const double cycles = frequency * duration;
     if (cycles < 1 || std::abs(cycles - std::round(cycles)) > 1e-9 ||
         std::abs(samples - std::round(samples)) > 1e-9) return false;
+    mode_ = 0;
+    chirpSlope_ = 0;
     count_ = static_cast<std::size_t>(std::round(samples));
     amplitude_ = amplitude;
     phaseStep_ = omega / sampleRate;

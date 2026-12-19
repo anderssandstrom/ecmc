@@ -68,12 +68,12 @@ ecmcPVTController::ecmcPVTController(ecmcAsynPortDriver *asynPortDriver,
   triggerValidatedOK_  = false;
   triggerCurrentId_    = 0;
   setTriggerDuration(0.1);
-  clearPVTAxes();
   newTrg_              = 0;
   triggerOutputHigh_   = false;
   axesBusyState_       = false;
   axesBusyStateValid_  = false;
   softTrigger_         = 0;
+  clearPVTAxes();
   int errorCode        = initAsyn();
   if (errorCode) {
     setErrorID(errorCode);

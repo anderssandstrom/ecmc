@@ -1,3 +1,4 @@
+#include "ecmcExcitationManager.h"
 #include "ecmcPVTScanBuilder.h"
 /*************************************************************************\
 * Copyright (c) 2019 European Spallation Source ERIC
@@ -5579,3 +5580,5 @@ int getMasterSlaveSMMasterAtTargetTimeout(int index, double *timeoutS) {
   *timeoutS = masterSlaveSMs[index]->getMasterAtTargetTimeout();
   return 0;
 }
+
+int setExcEnable(int enable) { return ecmcExcitation.enable(enable); }

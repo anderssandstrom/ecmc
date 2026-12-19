@@ -74,6 +74,7 @@ class ecmcAxisBase : public ecmcError {
 public:
   // Excitation is not enabled in these legacy motion fixtures.
   bool excEnabled_ = false;
+  ecmcAxisBase *excManager_ = nullptr;
   int excState_ = 0, excAbortReason_ = 0;
   double excFreq_ = 0, excAmp_ = 0, excDuration_ = 0, excMaxVel_ = 0,
          excMaxAcc_ = 0, excRampTime_ = 0, excMaxLag_ = 0;

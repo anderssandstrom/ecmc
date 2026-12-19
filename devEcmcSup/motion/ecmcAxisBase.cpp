@@ -1,3 +1,4 @@
+#include "ecmcExcitationManager.h"
 /*************************************************************************\
 * Copyright (c) 2019 European Spallation Source ERIC
 * ecmc is distributed subject to a Software License Agreement found
@@ -338,6 +339,7 @@ ecmcAxisBase::ecmcAxisBase(ecmcAsynPortDriver *asynPortDriver,
 }
 
 ecmcAxisBase::~ecmcAxisBase() {
+  if (excManager_) excManager_->detach(this);
   invalidateDataSources();
   for (int i = 0; i < ECMC_MAX_ENCODERS; i++) {
     delete encArray_[i];
@@ -688,7 +690,7 @@ void ecmcAxisBase::postExecute(bool masterOK) {
   auto &status = data_.status_;
   auto &statusWord = status.statusWord_;
   statusWord.busy = getBusy();
-  if (excEnabled_) refreshExcStatus();
+
   // Track completion even when power control is not configured: it can
   // be enabled later. Only dispatch the power state machine when needed.
   if (data_.statusOld_.statusWord_.localBusy && !statusWord.localBusy)
@@ -1517,7 +1519,7 @@ int ecmcAxisBase::setExecute(bool execute) {
   }
   // Auto enable if needed  (except for homing seq 15)
   //printf("ecmcAxisBase::setExecute(): 1 global busy %d, local busy %d\n", data_.status_.statusWord_.globalBusy, data_.status_.statusWord_.localBusy);
-  if(!getEnable() && execute && enableAutoEnable_ && autoEnableTimoutS_ > 0 && !((data_.control_.cmdData == ECMC_SEQ_HOME_SET_POS) &&
+  if(!getEnable() && execute && enableAutoEnable_ && std::isfinite(autoEnableTimoutS_) && autoEnableTimoutS_ > 0 && !((data_.control_.cmdData == ECMC_SEQ_HOME_SET_POS) &&
           (data_.control_.command == ECMC_CMD_HOMING))) {
 
     getSeq()->setGlobalBusy(true);
@@ -1530,53 +1532,10 @@ int ecmcAxisBase::setExecute(bool execute) {
   return setExecute(execute, false);
 }
 
-namespace {
-template<unsigned Index>
-asynStatus writeAxisExcLimit(void *data, size_t bytes, asynParamType type,
-                            void *userObj) {
-  return userObj ? static_cast<ecmcAxisBase *>(userObj)->writeExcLimit(
-      Index, data, bytes, type) : asynError;
-}
-}
-
-namespace {
-template<unsigned Index>
-asynStatus writeAxisExcWave(void *data, size_t bytes, asynParamType type,
-                           void *userObj) {
-  return userObj ? static_cast<ecmcAxisBase *>(userObj)->writeExcWave(
-      Index, data, bytes, type) : asynError;
-}
-}
-
-namespace {
-template<unsigned Index>
-asynStatus writeAxisExcCommand(void *data, size_t bytes, asynParamType type,
-                               void *userObj) {
-  return userObj ? static_cast<ecmcAxisBase *>(userObj)->writeExcCommand(
-      Index, data, bytes, type) : asynError;
-}
-}
-
-int ecmcAxisBase::createExcCommandParams() {
-  const char *names[] = {"ax%d.exc.execute", "ax%d.exc.stop", "ax%d.exc.validate"};
-  using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
-  const Callback callbacks[] = {writeAxisExcCommand<0>, writeAxisExcCommand<1>, writeAxisExcCommand<2>};
-  for (unsigned i = 0; i < 3; ++i) {
-    if (excCommandParams_[i]) continue;
-    int error = createAsynParam(names[i], asynParamInt32, ECMC_EC_S32,
-        reinterpret_cast<uint8_t *>(&excCommandValues_[i]), sizeof(int32_t),
-        &excCommandParams_[i]);
-    if (error) return error;
-    excCommandParams_[i]->setExeCmdFunctPtr(callbacks[i], this);
-    excCommandParams_[i]->setAllowWriteToEcmc(true);
-  }
-  return 0;
-}
-
 asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
                                         size_t bytes, asynParamType type) {
   if (!data || index >= 3 || bytes != sizeof(int32_t) ||
-      type != asynParamInt32 || !excEnabled_ || !getRealTimeStarted())
+      type != asynParamInt32 || !excManager_ || !excManager_->excEnabled_ || !getRealTimeStarted())
     return asynError;
   int32_t value = 0;
   memcpy(&value, data, sizeof(value));
@@ -1584,243 +1543,82 @@ asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
   bool accepted = true;
   if (value == 1) {
     if (index == 2) {
-      if (excState_ == 7 || positionExcitationActive()) return asynError;
-      excAbortReason_ = 0;
-      startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
-          excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_, true);
-      excStatusParams_[5]->refreshParamRT(1);
+      if (excManager_->excState_ == 7 || positionExcitationActive()) return asynError;
+      excManager_->excAbortReason_ = 0;
+      accepted = startPositionExcitation(excManager_->excFreq_, excManager_->excAmp_, excManager_->excDuration_, excManager_->excAmp_,
+          excManager_->excMaxVel_, excManager_->excMaxAcc_, excManager_->excRampTime_, excManager_->excMaxLag_, true);
+      excManager_->excStatusParams_[5]->refreshParamRT(1);
     } else if (index == 1) {
       // STOP is permitted even when normal motion commands are blocked.
-      if (excState_ == 7) setExecute(false, true);
+      if (excManager_->excState_ == 7) setExecute(false, true);
       else if (positionExcitationActive()) abortPositionExcitation();
     } else {
-      if (excState_ == 7) {
+      if (excManager_->excState_ == 7) {
         accepted = false;
-      } else if (!getEnabled() && enableAutoEnable_ && !getBusy() &&
+      } else if (!getEnabled() && enableAutoEnable_ && std::isfinite(autoEnableTimoutS_) && autoEnableTimoutS_ > 0 && !getBusy() &&
                  !getTrajBusy() && !getBlocked() && !getError() &&
                  !getStartupCommandsHeld() && !motionStartPermissive_ &&
                  !motionStartPending_ && !autoEnableRequest_ &&
                  data_.control_.drvMode == ECMC_DRV_MODE_CSV &&
-                 excMinPos_ < excMaxPos_ && excMaxVel_ > 0 &&
-                 excMaxAcc_ > 0 && excMaxLag_ > 0 && excAmp_ > 0 &&
-                 excFreq_ > 0 && excDuration_ > 0) {
+                 excManager_->excMinPos_ < excManager_->excMaxPos_ && excManager_->excMaxVel_ > 0 &&
+                 excManager_->excMaxAcc_ > 0 && excManager_->excMaxLag_ > 0 && excManager_->excAmp_ > 0 &&
+                 excManager_->excFreq_ > 0 && excManager_->excDuration_ > 0) {
         // A failed preflight must not fall through to a disabled-drive
         // execution attempt, which would overwrite its rejection reason.
         accepted = startPositionExcitation(
-            excFreq_, excAmp_, excDuration_, excAmp_,
-            excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_, true);
+            excManager_->excFreq_, excManager_->excAmp_, excManager_->excDuration_, excManager_->excAmp_,
+            excManager_->excMaxVel_, excManager_->excMaxAcc_, excManager_->excRampTime_, excManager_->excMaxLag_, true);
+        if (accepted) accepted = excManager_->acquire();
         if (accepted) {
-          excState_ = 7; // Waiting for normal auto-enable state machine.
-          excAbortReason_ = 0;
-          excProgress_ = 0;
+          excManager_->excState_ = 7; // Waiting for normal auto-enable state machine.
+          excManager_->excAbortReason_ = 0;
+          excManager_->excProgress_ = 0;
           autoEnableRequest_ = true;
           autoEnableTimeCounter_ = 0;
           getSeq()->setGlobalBusy(true);
-          excStatusParams_[0]->refreshParamRT(1);
-          excStatusParams_[5]->refreshParamRT(1);
+          excManager_->excStatusParams_[0]->refreshParamRT(1);
+          excManager_->excStatusParams_[5]->refreshParamRT(1);
         }
       } else {
         accepted = !positionExcitationActive() && !getBlocked() &&
-          startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
-                                  excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_);
+          startPositionExcitation(excManager_->excFreq_, excManager_->excAmp_, excManager_->excDuration_, excManager_->excAmp_,
+                                  excManager_->excMaxVel_, excManager_->excMaxAcc_, excManager_->excRampTime_, excManager_->excMaxLag_);
       }
-      if (!accepted && excState_ != 7 && !positionExcitationActive()) {
-        if (excAbortReason_ < 10) excAbortReason_ = 6;
-        excStatusParams_[5]->refreshParamRT(1);
+      if (!accepted && excManager_->excState_ != 7 && !positionExcitationActive()) {
+        if (excManager_->excAbortReason_ < 10) excManager_->excAbortReason_ = 6;
+        excManager_->excStatusParams_[5]->refreshParamRT(1);
       }
     }
   }
   // Each write of one is a new request; never latch or replay a command.
-  excCommandValues_[index] = 0;
-  if (excCommandParams_[index]) excCommandParams_[index]->refreshParamRT(1);
+  excManager_->excCommandValues_[index] = 0;
+  if (excManager_->excCommandParams_[index]) excManager_->excCommandParams_[index]->refreshParamRT(1);
   return accepted ? asynSuccess : asynError;
 }
 
-int ecmcAxisBase::bindExcPlc(const char *name, const double **real,
-                             const int **integer) {
-  if (!excEnabled_ || !name || !real || !integer) return -1;
-  const char *names[] = {"minpos", "maxpos", "maxvel", "maxacc", "maxlag",
-                         "amp", "freq", "duration", "ramptime",
-                         "progress", "pos", "vel", "acc"};
-  const double *values[] = {&excMinPos_, &excMaxPos_, &excMaxVel_,
-      &excMaxAcc_, &excMaxLag_, &excAmp_, &excFreq_, &excDuration_,
-      &excRampTime_, &excProgress_, &excPos_, &excVel_, &excAcc_};
-  *real = nullptr;
-  *integer = nullptr;
-  for (int i = 0; i < 13; ++i) {
-    if (strcmp(name, names[i]) == 0) {
-      *real = values[i];
-      return i;
-    }
-  }
-  if (strcmp(name, "state") == 0) {
-    *integer = &excState_;
-    return 13;
-  }
-  if (strcmp(name, "abortreason") == 0) {
-    *integer = &excAbortReason_;
-    return 14;
-  }
-  return -1;
-}
-
-int ecmcAxisBase::writeExcPlc(int index, double value) {
-  // Only settings are writable until motion execution is validated.
-  if (index < 0 || index >= 9) return ERROR_AXIS_BLOCKED;
-  const asynStatus result = index < 5 ?
-      writeExcLimit(index, &value, sizeof(value), asynParamFloat64) :
-      writeExcWave(index - 5, &value, sizeof(value), asynParamFloat64);
-  return result == asynSuccess ? 0 : ERROR_AXIS_BLOCKED;
-}
-
-int ecmcAxisBase::createExcWaveParams() {
-  const char *names[] = {"ax%d.exc.amp", "ax%d.exc.freq",
-                         "ax%d.exc.duration", "ax%d.exc.ramptime",
-                         "ax%d.exc.mode", "ax%d.exc.endfreq"};
-  double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_,
-                      &excWaveformMode_, &excEndFreq_};
-  using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
-  const Callback callbacks[] = {writeAxisExcWave<0>, writeAxisExcWave<1>,
-                                 writeAxisExcWave<2>, writeAxisExcWave<3>,
-                                 writeAxisExcWave<4>, writeAxisExcWave<5>};
-  for (unsigned i = 0; i < 6; ++i) {
-    if (excWaveParams_[i]) continue;
-    int error = createAsynParam(names[i], asynParamFloat64, ECMC_EC_F64,
-        reinterpret_cast<uint8_t *>(values[i]), sizeof(double),
-        &excWaveParams_[i]);
-    if (error) return error;
-    excWaveParams_[i]->setExeCmdFunctPtr(callbacks[i], this);
-    excWaveParams_[i]->setAllowWriteToEcmc(true);
-  }
-  return 0;
-}
-
-asynStatus ecmcAxisBase::writeExcWave(unsigned index, void *data,
-                                     size_t bytes, asynParamType type) {
-  if (!data || index >= 6 || bytes != sizeof(double) ||
-      type != asynParamFloat64 || !excEnabled_ || getBlocked() ||
-      getBusy() || getTrajBusy() || positionExcitationActive())
-    return asynError;
-  double value = 0;
-  memcpy(&value, data, sizeof(value));
-  if (!std::isfinite(value) || value < 0 ||
-      ((index == 1 || index == 2 || index == 5) && value == 0) ||
-      (index == 4 && (value > 2 || value != std::floor(value))))
-    return asynError;
-  double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_,
-                      &excWaveformMode_, &excEndFreq_};
-  *values[index] = value;
-  if (getRealTimeStarted()) excWaveParams_[index]->refreshParamRT(1);
-  else excWaveParams_[index]->refreshParam(1);
-  return asynSuccess;
-}
-
-int ecmcAxisBase::createExcLimitParams() {
-  const char *names[] = {"ax%d.exc.minpos", "ax%d.exc.maxpos",
-                         "ax%d.exc.maxvel", "ax%d.exc.maxacc",
-                         "ax%d.exc.maxlag"};
-  double *values[] = {&excMinPos_, &excMaxPos_, &excMaxVel_,
-                      &excMaxAcc_, &excMaxLag_};
-  using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
-  const Callback callbacks[] = {writeAxisExcLimit<0>, writeAxisExcLimit<1>,
-      writeAxisExcLimit<2>, writeAxisExcLimit<3>, writeAxisExcLimit<4>};
-  for (unsigned i = 0; i < 5; ++i) {
-    if (excLimitParams_[i]) continue;
-    int error = createAsynParam(names[i], asynParamFloat64, ECMC_EC_F64,
-        reinterpret_cast<uint8_t *>(values[i]), sizeof(double),
-        &excLimitParams_[i]);
-    if (error) return error;
-    excLimitParams_[i]->setExeCmdFunctPtr(callbacks[i], this);
-    excLimitParams_[i]->setAllowWriteToEcmc(true);
-  }
-  return 0;
-}
-
-asynStatus ecmcAxisBase::writeExcLimit(unsigned index, void *data,
-                                      size_t bytes, asynParamType type) {
-  if (!data || index >= 5 || bytes != sizeof(double) ||
-      type != asynParamFloat64 || !excEnabled_ || getBlocked() ||
-      getBusy() || getTrajBusy() || positionExcitationActive())
-    return asynError;
-  double value = 0;
-  memcpy(&value, data, sizeof(value));
-  // Allow individual settings to be staged from their invalid startup
-  // defaults. The complete envelope is validated on every start.
-  if (!std::isfinite(value) || (index >= 2 && value <= 0))
-    return asynError;
-  double *values[] = {&excMinPos_, &excMaxPos_, &excMaxVel_,
-                      &excMaxAcc_, &excMaxLag_};
-  *values[index] = value;
-  if (excLimitParams_[index]) {
-    if (getRealTimeStarted()) excLimitParams_[index]->refreshParamRT(1);
-    else excLimitParams_[index]->refreshParam(1);
-  }
-  return asynSuccess;
-}
-
-int ecmcAxisBase::createExcStatusParams() {
-  if (!excStatusParams_[0]) {
-    int error = createAsynParam("ax%d.exc.state", asynParamInt32,
-        ECMC_EC_S32, reinterpret_cast<uint8_t *>(&excState_),
-        sizeof(excState_), &excStatusParams_[0]);
-    if (error) return error;
-    excStatusParams_[0]->setAllowWriteToEcmc(false);
-  }
-  if (!excStatusParams_[5]) {
-    int error = createAsynParam("ax%d.exc.abortreason", asynParamInt32,
-        ECMC_EC_S32, reinterpret_cast<uint8_t *>(&excAbortReason_),
-        sizeof(excAbortReason_), &excStatusParams_[5]);
-    if (error) return error;
-  }
-  const char *names[] = {"ax%d.exc.progress", "ax%d.exc.pos",
-                         "ax%d.exc.vel", "ax%d.exc.acc"};
-  double *values[] = {&excProgress_, &excPos_, &excVel_, &excAcc_};
-  for (unsigned i = 0; i < 4; ++i) {
-    if (excStatusParams_[i+1]) continue;
-    int error = createAsynParam(names[i], asynParamFloat64, ECMC_EC_F64,
-        reinterpret_cast<uint8_t *>(values[i]), sizeof(double),
-        &excStatusParams_[i+1]);
-    if (error) return error;
-    excStatusParams_[i+1]->setAllowWriteToEcmc(false);
-  }
-  const char *clearanceNames[] = {"ax%d.exc.boundvel", "ax%d.exc.boundacc",
-      "ax%d.exc.stopdec", "ax%d.exc.stopjerk", "ax%d.exc.stopmargin",
-      "ax%d.exc.effectivelo", "ax%d.exc.effectivehi", "ax%d.exc.origin"};
-  for (unsigned i=0; i<8; ++i) {
-    if (excClearanceParams_[i]) continue;
-    excClearance_[i] = std::nan("");
-    int error = createAsynParam(clearanceNames[i], asynParamFloat64, ECMC_EC_F64,
-        reinterpret_cast<uint8_t *>(&excClearance_[i]), sizeof(double),
-        &excClearanceParams_[i]);
-    if (error) return error;
-    excClearanceParams_[i]->setAllowWriteToEcmc(false);
-  }
-  return 0;
-}
-
 void ecmcAxisBase::checkExcProtection() {
-  if (!positionExcitationActive()) return;
+  if (!traj_ || !traj_->positionExcitationActive()) return;
   const auto &status = data_.status_;
   const double p = traj_->getCurrentPosSet();
   const double actual = status.currentPositionActual;
-  const double low = std::max(excMinPos_, data_.control_.softLimitBwd);
-  const double high = std::min(excMaxPos_, data_.control_.softLimitFwd);
+  const double low = std::max(excManager_->excMinPos_, data_.control_.softLimitBwd);
+  const double high = std::min(excManager_->excMaxPos_, data_.control_.softLimitFwd);
   if (!encoderPowerFeedbackReady() || !std::isfinite(actual) ||
       !std::isfinite(p)) {
-    excAbortReason_ = 3;
+    excManager_->excAbortReason_ = 3;
     abortPositionExcitation();
     setEnable(false);
     return;
   }
   if (actual < low || actual > high || p < low || p > high) {
-    excAbortReason_ = 2;
+    excManager_->excAbortReason_ = 2;
     abortPositionExcitation();
     setEnable(false);
     return;
   }
-  if (!traj_->excitation_.active()) return; // hard limits still checked on stop
-  if (std::abs(actual-p) > excitationMaxFollowingError_) {
-    excAbortReason_ = 4;
+  if (!traj_->excitation_->active()) return; // hard limits still checked on stop
+  if (std::abs(actual-p) > excManager_->excitationMaxFollowingError_) {
+    excManager_->excAbortReason_ = 4;
     abortPositionExcitation();
     return;
   }
@@ -1830,112 +1628,93 @@ void ecmcAxisBase::checkExcProtection() {
   const double dec = std::min(traj_->getDec(), traj_->getEmergDec());
   const double margin = ecmcPositionExcitation::stoppingMargin(
       std::abs(v), std::abs(a), dec, jerk, traj_->getSampleTime(),
-      excitationMaxFollowingError_);
+      excManager_->excitationMaxFollowingError_);
   if (margin < 0 || (currentTrajType_ == ECMC_S_CURVE && !(jerk > 0)) ||
       p - margin < low || p + margin > high) {
-    excAbortReason_ = 5;
+    excManager_->excAbortReason_ = 5;
     abortPositionExcitation();
   }
 }
 
 void ecmcAxisBase::refreshExcStatus() {
   if (!traj_) return;
-  const int oldState = excState_;
-  if (traj_->excitation_.active()) {
-    excState_ = traj_->excitation_.phase();
-    excProgress_ = traj_->excitation_.progress();
-    excPos_ = traj_->getCurrentPosSet() - traj_->excitationOrigin_;
-    excVel_ = traj_->getNextVel();
-    excAcc_ = traj_->getCurrentAcc();
+  const int oldState = excManager_->excState_;
+  if (oldState == 7 && (!autoEnableRequest_ || getError() || getBlocked())) {
+    setExecute(false, true);
+    excManager_->excState_ = 6;
+    excManager_->excAbortReason_ = 6;
+  }
+  if (traj_->excitation_->active()) {
+    excManager_->excState_ = traj_->excitation_->phase();
+    excManager_->excProgress_ = traj_->excitation_->progress();
+    excManager_->excPos_ = traj_->getCurrentPosSet() - traj_->excitationOrigin_;
+    excManager_->excVel_ = traj_->getNextVel();
+    excManager_->excAcc_ = traj_->getCurrentAcc();
   } else if (oldState >= 1 && oldState <= 3) {
-    excProgress_ = traj_->excitation_.progress();
-    excState_ = traj_->excitation_.completed() ? 4 :
+    excManager_->excProgress_ = traj_->excitation_->progress();
+    excManager_->excState_ = traj_->excitation_->completed() ? 4 :
         (traj_->getBusy() ? 5 : 6);
-    if (excState_ != 4 && !excAbortReason_) excAbortReason_ = 6;
+    if (excManager_->excState_ != 4 && !excManager_->excAbortReason_) excManager_->excAbortReason_ = 6;
     data_.status_.statusWord_.execute = false;
     data_.control_.controlWord_.executeCmd = false;
-    excPos_ = excVel_ = excAcc_ = 0;
+    excManager_->excPos_ = excManager_->excVel_ = excManager_->excAcc_ = 0;
   } else if (oldState == 5 && !traj_->getBusy()) {
-    excState_ = 6;
+    excManager_->excState_ = 6;
   }
   // Continue normal sampled publication even after reaching a terminal
   // state. A one-cycle forced update can be skipped while RT asyn
   // communication is unavailable; stopping publication would latch stale PVs.
-  for (auto *param : excStatusParams_)
-    if (param) param->refreshParamRT(oldState != excState_ ? 1 : 0);
+  for (auto *param : excManager_->excStatusParams_)
+    if (param) param->refreshParamRT(oldState != excManager_->excState_ ? 1 : 0);
   // Sample cached diagnostics only; no clearance calculation here.
-  for (auto *param : excClearanceParams_)
+  for (auto *param : excManager_->excClearanceParams_)
     if (param) param->refreshParamRT(0);
 }
 
 int ecmcAxisBase::setExcEnable(int enable) {
-  if (getRealTimeStarted() || (enable != 0 && enable != 1))
-    return ERROR_AXIS_BLOCKED;
-  if (enable) {
-    int error = createExcLimitParams();
-    if (error) return error;
-    error = createExcWaveParams();
-    if (error) return error;
-    error = createExcStatusParams();
-    if (error) return error;
-    error = createExcCommandParams();
-    if (error) return error;
-  }
-  excEnabled_ = enable != 0;
+  // Old opt-in only controls eligibility; central creation is explicit.
+  if (getRealTimeStarted() || (enable != 0 && enable != 1)) return ERROR_AXIS_BLOCKED;
+  excEligible_ = enable != 0;
   return 0;
 }
-
-int ecmcAxisBase::setExcLimits(double minPos, double maxPos, double maxVel,
-                              double maxAcc, double maxLag) {
-  // Runtime updates permitted between tests, not while moving.
-  if (getRealTimeStarted() && (getBusy() || getTrajBusy())) return ERROR_AXIS_BUSY;
-  if (!std::isfinite(minPos) || !std::isfinite(maxPos) || !std::isfinite(maxVel) ||
-      !std::isfinite(maxAcc) || !std::isfinite(maxLag) ||
-      minPos >= maxPos || maxVel <= 0 || maxAcc <= 0 || maxLag <= 0)
-    return ERROR_SEQ_TARGET_POS_OUT_OF_RANGE;
-  excMinPos_ = minPos;
-  excMaxPos_ = maxPos;
-  excMaxVel_ = maxVel;
-  excMaxAcc_ = maxAcc;
-  excMaxLag_ = maxLag;
-  for (auto *param : excLimitParams_) {
-    if (param) {
-      if (getRealTimeStarted()) param->refreshParamRT(1);
-      else param->refreshParam(1);
-    }
-  }
-  return 0;
+int ecmcAxisBase::setExcLimits(double, double, double, double, double) {
+  // Per-axis envelopes cannot silently retarget central commissioning settings.
+  return ERROR_AXIS_BLOCKED;
 }
+int ecmcAxisBase::bindExcPlc(const char *, const double **, const int **) { return -1; }
+int ecmcAxisBase::writeExcPlc(int, double) { return ERROR_AXIS_BLOCKED; }
 
 bool ecmcAxisBase::positionExcitationActive() {
-  return traj_ && traj_->positionExcitationActive();
+  return excManager_ && (excManager_->excState_ == 7 ||
+      (traj_ && traj_->positionExcitationActive()));
 }
 
 bool ecmcAxisBase::startPositionExcitation(
     double frequency, double amplitude, double duration, double maxOffset,
     double maxVelocity, double maxAcceleration, double rampSeconds,
     double maxFollowingError, bool validateOnly) {
+  if (!excManager_) return false;
   const auto &status = data_.status_;
-  for (auto &value : excClearance_) value = std::nan("");
+  for (auto &value : excManager_->excClearance_) value = std::nan("");
   const auto reject = [this](int reason) {
-    excAbortReason_ = reason;
-    if (excStatusParams_[5]) excStatusParams_[5]->refreshParamRT(1);
+    excManager_->excAbortReason_ = reason;
+    if (excManager_->excStatusParams_[5]) excManager_->excStatusParams_[5]->refreshParamRT(1);
     return false;
   };
-  if (!excEnabled_ || !(excMinPos_ < excMaxPos_) ||
-      !(excMaxVel_ > 0) || !(excMaxAcc_ > 0) || !(excMaxLag_ > 0) ||
+  if (!excManager_ || !excEligible_ || !excManager_->excEnabled_ || !(excManager_->excMinPos_ < excManager_->excMaxPos_) ||
+      !(excManager_->excMaxVel_ > 0) || !(excManager_->excMaxAcc_ > 0) || !(excManager_->excMaxLag_ > 0) ||
       !std::isfinite(maxOffset) || !std::isfinite(amplitude) ||
       amplitude <= 0 || amplitude > maxOffset || !std::isfinite(maxFollowingError) ||
       maxFollowingError <= 0) return reject(10);
   if (!std::isfinite(status.currentPositionActual) ||
       !std::isfinite(status.currentPositionSetpoint) ||
-      status.currentPositionSetpoint - amplitude < excMinPos_ ||
-      status.currentPositionSetpoint + amplitude > excMaxPos_ ||
-      status.currentPositionActual < excMinPos_ ||
-      status.currentPositionActual > excMaxPos_) return reject(11);
-  if (maxVelocity > excMaxVel_ || maxAcceleration > excMaxAcc_ ||
-      maxFollowingError > excMaxLag_) return reject(12);
-  const bool preparing = validateOnly && !getEnabled() && enableAutoEnable_;
+      status.currentPositionSetpoint - amplitude < excManager_->excMinPos_ ||
+      status.currentPositionSetpoint + amplitude > excManager_->excMaxPos_ ||
+      status.currentPositionActual < excManager_->excMinPos_ ||
+      status.currentPositionActual > excManager_->excMaxPos_) return reject(11);
+  if (maxVelocity > excManager_->excMaxVel_ || maxAcceleration > excManager_->excMaxAcc_ ||
+      maxFollowingError > excManager_->excMaxLag_) return reject(12);
+  const bool preparing = validateOnly && !getEnabled() && enableAutoEnable_ && std::isfinite(autoEnableTimoutS_) && autoEnableTimoutS_ > 0;
   if (!traj_ || !getDrv() || !getCntrl() || (!getEnabled() && !preparing)) return reject(13);
   if (!getRealTimeStarted() || getStartupCommandsHeld() ||
       getBlocked() || getBusy() || getTrajBusy() ||
@@ -1958,12 +1737,12 @@ bool ecmcAxisBase::startPositionExcitation(
       (currentTrajType_ == ECMC_S_CURVE && !(jerk > 0))) return reject(20);
   const double dec = std::min(traj_->getDec(), traj_->getEmergDec());
   double waveformVelocity, waveformAcceleration;
-  const int waveformMode = static_cast<int>(excWaveformMode_);
+  const int waveformMode = static_cast<int>(excManager_->excWaveformMode_);
   const double rate = 1.0 / traj_->getSampleTime();
   const bool boundsValid = waveformMode == 0 ?
       ecmcPositionExcitation::waveformBounds(rate, frequency, amplitude, rampSeconds,
           waveformVelocity, waveformAcceleration) :
-      ecmcPositionExcitation::broadbandBounds(rate, frequency, excEndFreq_, amplitude,
+      ecmcPositionExcitation::broadbandBounds(rate, frequency, excManager_->excEndFreq_, amplitude,
           duration, rampSeconds, waveformMode == 1, waveformVelocity, waveformAcceleration);
   if (!boundsValid ||
       !std::isfinite(maxVelocity) || !std::isfinite(maxAcceleration) ||
@@ -1973,24 +1752,25 @@ bool ecmcAxisBase::startPositionExcitation(
       waveformVelocity, waveformAcceleration, dec, jerk,
       traj_->getSampleTime(), maxFollowingError);
   const double origin = traj_->getCurrentPosSet();
-  const double low = std::max(excMinPos_, data_.control_.softLimitBwd);
-  const double high = std::min(excMaxPos_, data_.control_.softLimitFwd);
-  excClearance_[0] = waveformVelocity;
-  excClearance_[1] = waveformAcceleration;
-  excClearance_[2] = dec;
-  excClearance_[3] = jerk;
-  excClearance_[4] = margin;
-  excClearance_[5] = low;
-  excClearance_[6] = high;
-  excClearance_[7] = origin;
+  const double low = std::max(excManager_->excMinPos_, data_.control_.softLimitBwd);
+  const double high = std::min(excManager_->excMaxPos_, data_.control_.softLimitFwd);
+  excManager_->excClearance_[0] = waveformVelocity;
+  excManager_->excClearance_[1] = waveformAcceleration;
+  excManager_->excClearance_[2] = dec;
+  excManager_->excClearance_[3] = jerk;
+  excManager_->excClearance_[4] = margin;
+  excManager_->excClearance_[5] = low;
+  excManager_->excClearance_[6] = high;
+  excManager_->excClearance_[7] = origin;
   if (margin < 0 || !std::isfinite(origin) ||
       origin - amplitude - margin < low ||
       origin + amplitude + margin > high) return reject(21);
 
+  if (!validateOnly && !excManager_->acquire()) return reject(14);
   if (!traj_->startPositionExcitation(frequency, amplitude, duration,
                                      maxOffset, maxVelocity, maxAcceleration,
                                      rampSeconds, validateOnly, preparing,
-                                     waveformMode, excEndFreq_)) return reject(24);
+                                     waveformMode, excManager_->excEndFreq_)) return reject(24);
   if (validateOnly) return true;
   // Use an ordinary position command classification for status/monitoring.
   // Do not call the sequencer execute dispatcher: the excitation owns traj_.
@@ -2003,29 +1783,29 @@ bool ecmcAxisBase::startPositionExcitation(
   data_.status_.statusWord_.execute = true;
   data_.axAsynParams_[ECMC_ASYN_AX_COMMAND_ID]->refreshParamRT(1);
   data_.axAsynParams_[ECMC_ASYN_AX_CMDDATA_ID]->refreshParamRT(1);
-  excitationMaxFollowingError_ = maxFollowingError;
-  excState_ = 1;
-  excAbortReason_ = 0;
-  excProgress_ = 0;
-  excPos_ = excVel_ = excAcc_ = 0;
+  excManager_->excitationMaxFollowingError_ = maxFollowingError;
+  excManager_->excState_ = 1;
+  excManager_->excAbortReason_ = 0;
+  excManager_->excProgress_ = 0;
+  excManager_->excPos_ = excManager_->excVel_ = excManager_->excAcc_ = 0;
   data_.status_.statusWord_.localBusy = true;
   return true;
 }
 
 void ecmcAxisBase::abortPositionExcitation() {
-  if (positionExcitationActive()) {
-    if (!excAbortReason_) excAbortReason_ = 1;
+  if (traj_ && traj_->positionExcitationActive()) {
+    if (!excManager_->excAbortReason_) excManager_->excAbortReason_ = 1;
     traj_->stopPositionExcitation();
   }
 }
 
 int ecmcAxisBase::setExecute(bool execute, bool ignoreBusy) {
-  if (excEnabled_ && excState_ == 7) {
+  if (excManager_ && excManager_->excState_ == 7) {
     if (execute) return ERROR_AXIS_BUSY;
-    excState_ = 6;
-    excAbortReason_ = 1;
-    excStatusParams_[0]->refreshParamRT(1);
-    excStatusParams_[5]->refreshParamRT(1);
+    excManager_->excState_ = 6;
+    if (!excManager_->excAbortReason_) excManager_->excAbortReason_ = 1;
+    excManager_->excStatusParams_[0]->refreshParamRT(1);
+    excManager_->excStatusParams_[5]->refreshParamRT(1);
   }
   if (positionExcitationActive()) {
     if (execute) return ERROR_AXIS_BUSY;
@@ -2709,6 +2489,8 @@ void ecmcAxisBase::refreshStatusWd() {
     (unsigned char)data_.interlocks_.lastActiveInterlock;
 }
 int ecmcAxisBase::setEnable(bool enable) {
+  if (!enable && excManager_ && excManager_->excState_ == 7)
+    excManager_->excAbortReason_ = 6;
   // A disable must cancel group preparation before the pending flags disappear.
   if (!enable && motionStartDisableRequest_ &&
       (autoEnableRequest_ || motionStartPending_)) {
@@ -4693,7 +4475,7 @@ int ecmcAxisBase::moveOnTargetPosWrite(double posTarget) {
                     data_.status_.statusWord_.localBusy)) {
     return ERROR_AXIS_BUSY;
   }
-  if (!getEnable() && !(enableAutoEnable_ && autoEnableTimoutS_ > 0)) {
+  if (!getEnable() && !(enableAutoEnable_ && std::isfinite(autoEnableTimoutS_) && autoEnableTimoutS_ > 0)) {
     return ERROR_AXIS_NOT_ENABLED;
   }
   if (command == ECMC_CMD_MOVEABS) {
@@ -5335,15 +5117,15 @@ void ecmcAxisBase::autoEnableSM() {
                            data_.status_.axisId);
     }
     
-    if (excEnabled_ && excState_ == 7) {
+    if (excManager_ && excManager_->excState_ == 7) {
       getSeq()->setGlobalBusy(false);
-      excState_ = 0;
-      if (!startPositionExcitation(excFreq_, excAmp_, excDuration_, excAmp_,
-                                   excMaxVel_, excMaxAcc_, excRampTime_, excMaxLag_)) {
-        excState_ = 6;
-        if (excAbortReason_ < 10) excAbortReason_ = 6;
-        excStatusParams_[0]->refreshParamRT(1);
-        excStatusParams_[5]->refreshParamRT(1);
+      excManager_->excState_ = 0;
+      if (!startPositionExcitation(excManager_->excFreq_, excManager_->excAmp_, excManager_->excDuration_, excManager_->excAmp_,
+                                   excManager_->excMaxVel_, excManager_->excMaxAcc_, excManager_->excRampTime_, excManager_->excMaxLag_)) {
+        excManager_->excState_ = 6;
+        if (excManager_->excAbortReason_ < 10) excManager_->excAbortReason_ = 6;
+        excManager_->excStatusParams_[0]->refreshParamRT(1);
+        excManager_->excStatusParams_[5]->refreshParamRT(1);
       }
       return;
     }
@@ -5359,7 +5141,7 @@ void ecmcAxisBase::autoDisableSM() {
     return;
   }
 
-  if(data_.status_.statusWord_.busy || (excEnabled_ && (excState_ == 7 || positionExcitationActive()))) {
+  if(data_.status_.statusWord_.busy || (excManager_ && (excManager_->excState_ == 7 || positionExcitationActive()))) {
     autoDisbleTimeCounter_ = 0;
     autoDisableAtTargetLatched_ = false;
     return;
@@ -5941,36 +5723,6 @@ std::shared_ptr<ecmcDataAccess> ecmcAxisBase::getDataSource(const char *path) {
     if (axisId >= ECMC_MAX_AXES) return nullptr;
   }
   if (*index != '.' || axisId != data_.status_.axisId) return nullptr;
-  // Excitation diagnostics are stable scalar storage sampled after axis execution.
-  // Resolve only during sampler configuration, never in the cyclic read path.
-  if (strncmp(index+1, "exc.", 4) == 0) {
-    if (!excEnabled_) return nullptr;
-    const char *names[] = {"state", "progress", "pos", "vel", "acc", "abortreason"};
-    for (unsigned i=0; i<6; ++i) {
-      if (strcmp(index+5, names[i]) != 0) continue;
-      if (!excStatusParams_[i]) return nullptr;
-      const int selector = -100-static_cast<int>(i);
-      for (const auto &entry : dataSources_)
-        if (entry->selector == selector) return entry;
-      auto view = std::make_shared<ecmcDataAccess>();
-      view->identity = this;
-      view->selector = selector;
-      view->validation = ecmcDataAccess::DIRECT_STATUS;
-      if (i==0 || i==5) {
-        view->data = reinterpret_cast<uint8_t *>(i==0 ? &excState_ : &excAbortReason_);
-        view->type = ECMC_EC_S32;
-      } else {
-        double *values[] = {&excProgress_, &excPos_, &excVel_, &excAcc_};
-        view->data = reinterpret_cast<uint8_t *>(values[i-1]);
-        view->type = ECMC_EC_F64;
-        view->finiteRequired = true;
-      }
-      view->bits = static_cast<int>(ecmcDataAccess::sizeOf(view->type)*8);
-      dataSources_.push_back(view);
-      return view;
-    }
-    return nullptr;
-  }
   // Reuse the scalar descriptors for the packed words published by asyn.
   ecmcAsynDataItem *word = nullptr;
   if (strcmp(index+1, ECMC_ASYN_AX_STATUS_NAME) == 0) {

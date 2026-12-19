@@ -1,3 +1,4 @@
+#include "ecmcExcitationManager.h"
 #include "ecmcFastSamplerService.h"
 #include "ecmcGlobalsExtern.h"
 #include "ecmcAxisBase.h"
@@ -32,6 +33,7 @@ std::condition_variable wakePublisher;
 // cyclic thread. The main asyn port lock serializes normal EPICS writes
 // with cyclic value sampling, not sampler source resolution.
 std::shared_ptr<const ecmcDataAccess> resolveAxisOrPlc(const std::string &name) {
+  if (name.compare(0,8,"mcu.exc.")==0) return ecmcExcitation.dataSource(name.c_str());
   if (name.compare(0,5,"plcs.")==0)
     return plcs ? plcs->getSamplerDataSource(name.c_str()+5) : nullptr;
   if (name.size()<5 || name.size()>96 || name.compare(0,2,"ax")) return {};

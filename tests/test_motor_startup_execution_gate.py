@@ -69,6 +69,7 @@ producers = between(main, '    // Motion\n', '    // Enforce the global command'
 
 stubs = r'''
 #include <cassert>
+struct ExcitationStub { void cycle() {} void shutdown() {} } ecmcExcitation;
 #include <atomic>
 #include <vector>
 #include <cstring>
@@ -100,6 +101,7 @@ struct ecmcError {
 struct ecmcAxisBase : ecmcError {
   // Excitation is not enabled in these legacy motion fixtures.
   bool excEnabled_ = false;
+  ecmcAxisBase *excManager_ = nullptr;
   int excState_ = 0, excAbortReason_ = 0;
   struct ExcStatusStub { void refreshParamRT(int) { assert(false); } };
   ExcStatusStub *excStatusParams_[6] = {};

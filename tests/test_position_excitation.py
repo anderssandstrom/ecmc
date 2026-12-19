@@ -55,6 +55,13 @@ int main() {
           assert(s.position==0 && s.velocity==0 && s.acceleration==0);
       }
       assert(g.completed());
+      // Reconfiguring a reused generator must restore sine after step/chirp.
+      assert(g.configure(1000, 5, .01, 2, .02, 10, 100, .2));
+      assert(g.start());
+      double trough=0;
+      for (int i=0;i<=2000;++i) trough=std::min(trough,g.next());
+      assert(trough < -.009);
+
     }
     const double trap = Exc::stoppingMargin(2, 0, 4, 0, .001, .01);
     assert(std::abs(trap - .512) < 1e-12);

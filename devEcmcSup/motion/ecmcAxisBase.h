@@ -36,6 +36,7 @@
 #include "ecmcPositionCompare.h"
 
 class ecmcMotionStateYamlWriter;
+class ecmcExcitationManager;
 
 enum axisState {
   ECMC_AXIS_STATE_STARTUP  = 0,
@@ -394,45 +395,24 @@ public:
   // Startup-only opt-in and bounds for commissioning.
   int setExcEnable(int enable);
   asynStatus writeExcCommand(unsigned index, void *data, size_t bytes, asynParamType type);
-  asynStatus writeExcWave(unsigned index, void *data, size_t bytes, asynParamType type);
-  asynStatus writeExcLimit(unsigned index, void *data, size_t bytes, asynParamType type);
   // Bind commissioning variables once, during PLC configuration.
   int bindExcPlc(const char *name, const double **real, const int **integer);
   int writeExcPlc(int index, double value);
   int setExcLimits(double minPos, double maxPos, double maxVel, double maxAcc, double maxLag);
 
 protected:
-  int createExcLimitParams();
-  int createExcWaveParams();
-  int createExcStatusParams();
-  int createExcCommandParams();
-  ecmcAsynDataItem *excCommandParams_[3] = {};
-  int32_t excCommandValues_[3] = {};
+  friend class ecmcExcitationManager;
+  ecmcExcitationManager *excManager_ = nullptr;
+  bool excEligible_ = true;
   void refreshExcStatus();
   void checkExcProtection();
-  ecmcAsynDataItem *excStatusParams_[6] = {};
-  // Last preflight clearance calculation; NaN until evaluated.
-  ecmcAsynDataItem *excClearanceParams_[8] = {};
-  double excClearance_[8] = {};
-  int excState_ = 0;
-  // 0 none, 1 operator stop, 2 position limit, 3 feedback invalid,
-  // 4 following error, 5 stopping clearance, 6 interlock/disable.
-  int excAbortReason_ = 0;
-  double excProgress_ = 0, excPos_ = 0, excVel_ = 0, excAcc_ = 0;
-  ecmcAsynDataItem *excWaveParams_[6] = {};
-  double excAmp_ = 0, excFreq_ = 1, excDuration_ = 10, excRampTime_ = 0;
-  double excWaveformMode_ = 0, excEndFreq_ = 1;
-  ecmcAsynDataItem *excLimitParams_[5] = {};
-  bool excEnabled_ = false;
-  double excMinPos_ = 0, excMaxPos_ = 0, excMaxVel_ = 0, excMaxAcc_ = 0, excMaxLag_ = 0;
-  // Experimental commissioning entry point, not exposed through IOC commands.
   bool startPositionExcitation(double frequency, double amplitude,
                                double duration, double maxOffset,
                                double maxVelocity, double maxAcceleration,
-                               double rampSeconds, double maxFollowingError, bool validateOnly = false);
+                               double rampSeconds, double maxFollowingError,
+                               bool validateOnly = false);
   void abortPositionExcitation();
   bool positionExcitationActive();
-  double excitationMaxFollowingError_ = 0;
   static_assert(sizeof(double) == sizeof(unsigned long long),
                 "motor-record offset cache requires a 64-bit double");
   static_assert(ATOMIC_LLONG_LOCK_FREE == 2 && ATOMIC_INT_LOCK_FREE == 2,

@@ -12,7 +12,7 @@ MOTION = (
     'ecmcAxisBase', 'ecmcAxisVirt', 'ecmcAxisData', 'ecmcAxisSequencer',
     'ecmcEncoder', 'ecmcMonitor', 'ecmcTrajectoryBase', 'ecmcTrajectoryTrapetz',
     'ecmcFilter', 'ecmcMotionUtils', 'ecmcPositionCompare', 'ecmcPIDController',
-    'ecmcAxisPVTSequence',
+    'ecmcAxisPVTSequence', 'ecmcExcitationManager',
 )
 
 with tempfile.TemporaryDirectory(prefix='ecmc-homing-') as directory:

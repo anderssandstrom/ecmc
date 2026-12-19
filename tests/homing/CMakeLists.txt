@@ -7,7 +7,7 @@ set(SUP "${ROOT}/devEcmcSup")
 add_executable(homingTests homing_checks.cpp "${ROOT}/tools/plc-test/offline/motion_support.cpp"
   "${SUP}/main/ecmcError.cpp" "${SUP}/com/ecmcDataLink.cpp"
   "${SUP}/com/ecmcDataAccess.cpp" "${SUP}/com/ecmcDataItem.cpp")
-foreach(source ecmcAxisBase ecmcAxisVirt ecmcAxisData ecmcAxisSequencer ecmcEncoder
+foreach(source ecmcExcitationManager ecmcAxisBase ecmcAxisVirt ecmcAxisData ecmcAxisSequencer ecmcEncoder
                ecmcMonitor ecmcTrajectoryBase ecmcTrajectoryTrapetz ecmcFilter
                ecmcMotionUtils ecmcPositionCompare ecmcPIDController ecmcAxisPVTSequence)
   target_sources(homingTests PRIVATE "${SUP}/motion/${source}.cpp")

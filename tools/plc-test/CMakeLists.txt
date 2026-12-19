@@ -22,7 +22,7 @@ add_executable(ecmcPlcTest
   "${SUP}/com/ecmcDataAccess.cpp"
   "${SUP}/com/ecmcDataItem.cpp"
   "${SUP}/misc/ecmcDataStorage.cpp")
-foreach(source ecmcAxisBase ecmcAxisVirt ecmcAxisData ecmcAxisSequencer
+foreach(source ecmcExcitationManager ecmcAxisBase ecmcAxisVirt ecmcAxisData ecmcAxisSequencer
                ecmcEncoder ecmcMonitor ecmcTrajectoryBase ecmcTrajectoryTrapetz
                ecmcFilter ecmcMotionUtils ecmcPositionCompare ecmcPIDController
                ecmcAxisPVTSequence)

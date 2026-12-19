@@ -8,7 +8,7 @@ add_executable(encoderPowerTests encoder_power_checks.cpp
   "${ROOT}/tools/plc-test/offline/motion_support.cpp"
   "${SUP}/main/ecmcError.cpp" "${SUP}/com/ecmcDataLink.cpp"
   "${SUP}/com/ecmcDataAccess.cpp" "${SUP}/com/ecmcDataItem.cpp")
-foreach(source ecmcAxisBase ecmcAxisVirt ecmcAxisData ecmcAxisSequencer ecmcEncoder
+foreach(source ecmcExcitationManager ecmcAxisBase ecmcAxisVirt ecmcAxisData ecmcAxisSequencer ecmcEncoder
                ecmcMonitor ecmcTrajectoryBase ecmcTrajectoryTrapetz ecmcFilter
                ecmcMotionUtils ecmcPositionCompare ecmcPIDController ecmcAxisPVTSequence)
   target_sources(encoderPowerTests PRIVATE "${SUP}/motion/${source}.cpp")

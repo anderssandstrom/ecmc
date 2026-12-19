@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 ecmcAxisBase *axes[ECMC_MAX_AXES] = {};
+ecmcAsynPortDriver *asynPort = nullptr;
 app_mode_type appModeStat = ECMC_MODE_RUNTIME;
 int ecmcStartupMotionHeld() { return 0; }
 int ecmcStartupCommandsHeld() { return 0; }
