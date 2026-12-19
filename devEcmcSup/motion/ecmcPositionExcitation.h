@@ -79,6 +79,7 @@ class ecmcPositionExcitation {
                  double maxAcceleration, double rampSeconds = 0.0) {
     if (active_) return false;
     count_ = 0;
+    mode_ = 0;
     if (!std::isfinite(sampleRate) || !std::isfinite(frequency) ||
         !std::isfinite(amplitude) || !std::isfinite(duration) ||
         !std::isfinite(maxOffset) || !std::isfinite(maxVelocity) ||
@@ -113,6 +114,45 @@ class ecmcPositionExcitation {
     return true;
   }
 
+  // Step-and-return and linear chirp; same quintic envelope as sine.
+  bool configureBroadband(double sampleRate, double startFrequency,
+                          double endFrequency, double amplitude,
+                          double duration, double maxOffset, double maxVelocity,
+                          double maxAcceleration, double rampSeconds,
+                          bool step) {
+    if (active_) return false;
+    count_ = 0;
+    const double samples = sampleRate * duration;
+    const double ramp = std::ceil(sampleRate * rampSeconds);
+    if (!std::isfinite(samples) || !std::isfinite(ramp) ||
+        !std::isfinite(amplitude) || !std::isfinite(maxOffset) ||
+        !std::isfinite(maxVelocity) || !std::isfinite(maxAcceleration) ||
+        !std::isfinite(startFrequency) || !std::isfinite(endFrequency) ||
+        sampleRate <= 0 || duration <= 0 || samples < 10 ||
+        samples > 2000000 || std::abs(samples-std::round(samples)) > 1e-9 ||
+        ramp < 2 || 2*ramp >= samples || amplitude <= 0 ||
+        amplitude > maxOffset || maxVelocity <= 0 || maxAcceleration <= 0 ||
+        (!step && (startFrequency <= 0 || endFrequency < startFrequency ||
+                   endFrequency > sampleRate/10))) return false;
+    const double invT = sampleRate/ramp;
+    const double omega = step ? 0 : 6.2831853071795864769*endFrequency;
+    const double slope = step ? 0 :
+        6.2831853071795864769*(endFrequency-startFrequency)/duration;
+    const double v = amplitude*(omega+1.875*invT);
+    const double a = amplitude*(omega*omega+slope+3.75*invT*omega+6*invT*invT);
+    if (!std::isfinite(v) || !std::isfinite(a) ||
+        v > maxVelocity || a > maxAcceleration) return false;
+    mode_ = step ? 1 : 2;
+    count_ = static_cast<std::size_t>(std::round(samples));
+    rampCount_ = static_cast<std::size_t>(ramp);
+    amplitude_ = amplitude;
+    sampleRate_ = sampleRate;
+    omega_ = step ? 0 : 6.2831853071795864769*startFrequency;
+    chirpSlope_ = slope;
+    phaseStep_ = 0;
+    return true;
+  }
+
   bool start() {
     if (active_ || !count_) return false;
     index_ = 0;
@@ -144,10 +184,22 @@ class ecmcPositionExcitation {
       return {0, 0, 0};
     }
     const std::size_t i = index_++;
-    const double phase = phaseStep_ * i;
-    const double p = amplitude_ * std::sin(phase);
-    const double v = amplitude_ * omega_ * std::cos(phase);
-    const double a = -amplitude_ * omega_ * omega_ * std::sin(phase);
+    double p, v, a;
+    if (mode_ == 1) {
+      p = amplitude_; v = 0; a = 0;
+    } else if (mode_ == 2) {
+      const double t = static_cast<double>(i)/sampleRate_;
+      const double omega = omega_ + chirpSlope_*t;
+      const double phase = t*(omega_+0.5*chirpSlope_*t);
+      p = amplitude_*std::sin(phase);
+      v = amplitude_*omega*std::cos(phase);
+      a = -omega*omega*p + amplitude_*chirpSlope_*std::cos(phase);
+    } else {
+      const double phase = phaseStep_*i;
+      p = amplitude_*std::sin(phase);
+      v = amplitude_*omega_*std::cos(phase);
+      a = -amplitude_*omega_*omega_*std::sin(phase);
+    }
     if (i >= rampCount_ && i <= count_ - rampCount_)
       return {p, v, a};
     const bool rising = i < rampCount_;
@@ -162,6 +214,8 @@ class ecmcPositionExcitation {
   double next() { return nextSample().position; }
 
  private:
+  int mode_ = 0;
+  double chirpSlope_ = 0;
   bool active_;
   bool completed_ = false;
   std::size_t count_, index_;
