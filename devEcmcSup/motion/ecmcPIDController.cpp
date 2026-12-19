@@ -210,6 +210,13 @@ int ecmcPIDController::setNotch(double frequencyHz,
   const double b0 = 1.0 / a0;
   const double b1 = -2.0 * std::cos(omega) / a0;
   const double a2 = (1.0 - alpha) / a0;
+  // Strict second-order Schur stability after coefficient rounding.
+  // Reject degenerate filters near DC/Nyquist or extreme Q.
+  if (!std::isfinite(b0) || !std::isfinite(b1) ||
+      !std::isfinite(a2) || std::abs(a2) >= 1.0 ||
+      1.0 + b1 + a2 <= 0.0 || 1.0 - b1 + a2 <= 0.0) {
+    return ERROR_CNTRL_INVALID_NOTCH;
+  }
   notchConfigSequence_.fetch_add(1, std::memory_order_acq_rel);
   notchRequestedFrequencyHz_.store(frequencyHz, std::memory_order_relaxed);
   notchRequestedQ_.store(q, std::memory_order_relaxed);
