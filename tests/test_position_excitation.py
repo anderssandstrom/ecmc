@@ -15,11 +15,47 @@ class PositionExcitationTests(unittest.TestCase):
         include = pathlib.Path(__file__).resolve().parents[1] / "devEcmcSup/motion"
         source = r'''
 #include "ecmcPositionExcitation.h"
+#include "ecmcExcitationOwnership.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
 int main() {
+    ecmcExcitationOwnership owner;
+    assert(!owner.acquire());
+    assert(!owner.select(-1));
+    assert(owner.select(1));
+    assert(owner.acquire());
+    assert(owner.active() && owner.ownerAxis() == 1);
+    assert(!owner.select(2));
+    assert(!owner.clearSelection());
+    assert(!owner.acquire());
+    assert(!owner.release(2, true));
+    assert(!owner.release(1, false));
+    assert(owner.release(1, true));
+    assert(owner.select(2));
+    assert(owner.acquire());
+    assert(owner.release(2, true));
+    assert(owner.clearSelection());
+    assert(!owner.acquire());
     using Exc = ecmcPositionExcitation;
+    for (bool step : {false, true}) {
+      double v, a;
+      assert(Exc::broadbandBounds(1000, 1, 20, .01, 2, .2, step, v, a));
+      Exc g;
+      assert(!g.configureBroadband(1000, 1, 20, .01, 2, .02, v, a, 0, step));
+      assert(g.configureBroadband(1000, 1, 20, .01, 2, .02, v, a, .2, step));
+      assert(g.start());
+      for (int i=0; i<=2000; ++i) {
+        auto s = g.nextSample();
+        assert(std::abs(s.position) <= .010000000001);
+        assert(std::abs(s.velocity) <= v*(1+1e-12));
+        assert(std::abs(s.acceleration) <= a*(1+1e-12));
+        if (step && i==1000) assert(s.position==.01 && s.velocity==0);
+        if (i==0 || i==2000)
+          assert(s.position==0 && s.velocity==0 && s.acceleration==0);
+      }
+      assert(g.completed());
+    }
     const double trap = Exc::stoppingMargin(2, 0, 4, 0, .001, .01);
     assert(std::abs(trap - .512) < 1e-12);
     const double jerk = Exc::stoppingMargin(2, 0, 4, 40, .001, .01);
