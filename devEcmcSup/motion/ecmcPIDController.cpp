@@ -242,7 +242,9 @@ void ecmcPIDController::applyPendingNotchConfig() {
   const double b2 = notchRequestedB2_.load(std::memory_order_relaxed);
   const double a1 = notchRequestedA1_.load(std::memory_order_relaxed);
   const double a2 = notchRequestedA2_.load(std::memory_order_relaxed);
-  if (notchConfigSequence_.load(std::memory_order_acquire) != before) {
+  // Keep payload reads before the final sequence validation.
+  std::atomic_thread_fence(std::memory_order_acquire);
+  if (notchConfigSequence_.load(std::memory_order_relaxed) != before) {
     return;
   }
 
