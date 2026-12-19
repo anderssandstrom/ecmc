@@ -2627,6 +2627,14 @@ int setAxisCntrlNotch(int    axisIndex,
   CHECK_AXIS_RETURN_IF_ERROR_AND_BLOCK_COM(axisIndex);
   CHECK_AXIS_CONTROLLER_RETURN_IF_ERROR(axisIndex);
 
+  // Do not change the feedback transfer function on an active axis.
+  if (axes[axisIndex]->getRealTimeStarted() &&
+      (axes[axisIndex]->getEnable() ||
+       axes[axisIndex]->getEnabledOnly() ||
+       axes[axisIndex]->getBusy())) {
+    return ERROR_AXIS_BUSY;
+  }
+
   const int error = axes[axisIndex]->getCntrl()->setNotch(
     frequencyHz, q, enable != 0);
   if (!error && axes[axisIndex]->getRealTimeStarted()) {
