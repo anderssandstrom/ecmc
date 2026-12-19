@@ -453,7 +453,7 @@ int ecmcTrajectoryBase::initStopRamp(double currentPos,
 bool ecmcTrajectoryBase::startPositionExcitation(
     double frequency, double amplitude, double duration, double maxOffset,
     double maxVelocity, double maxAcceleration, double rampSeconds,
-    bool validateOnly, bool allowDisabled) {
+    bool validateOnly, bool allowDisabled, int waveformMode, double endFrequency) {
   const auto &status = data_->status_;
   const auto &control = data_->control_;
   if (busy_ || excitation_.active() ||
@@ -473,10 +473,14 @@ bool ecmcTrajectoryBase::startPositionExcitation(
       !std::isfinite(targetDecelerationEmerg_) || targetDecelerationEmerg_ <= 0)
     return false;
   ecmcPositionExcitation candidate;
-  if (!candidate.configure(invSampleTime_, frequency, amplitude, duration,
-                             maxOffset, maxVelocity, maxAcceleration,
-                             rampSeconds))
-    return false;
+  if (waveformMode < 0 || waveformMode > 2) return false;
+  const bool configured = waveformMode == 0 ?
+      candidate.configure(invSampleTime_, frequency, amplitude, duration,
+                          maxOffset, maxVelocity, maxAcceleration, rampSeconds) :
+      candidate.configureBroadband(invSampleTime_, frequency, endFrequency,
+                          amplitude, duration, maxOffset, maxVelocity,
+                          maxAcceleration, rampSeconds, waveformMode == 1);
+  if (!configured) return false;
   if (validateOnly) return true;
   excitation_ = candidate;
   excitationOrigin_ = currentPositionSetpoint_;
