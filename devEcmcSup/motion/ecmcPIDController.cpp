@@ -217,7 +217,14 @@ int ecmcPIDController::setNotch(double frequencyHz,
       1.0 + b1 + a2 <= 0.0 || 1.0 - b1 + a2 <= 0.0) {
     return ERROR_CNTRL_INVALID_NOTCH;
   }
-  notchConfigSequence_.fetch_add(1, std::memory_order_acq_rel);
+  // Claim the publication slot; concurrent writers must not interleave.
+  unsigned int sequence = notchConfigSequence_.load(std::memory_order_relaxed);
+  if ((sequence & 1U) ||
+      !notchConfigSequence_.compare_exchange_strong(
+        sequence, sequence + 1U, std::memory_order_acq_rel,
+        std::memory_order_relaxed)) {
+    return ERROR_CNTRL_INVALID_NOTCH;
+  }
   notchRequestedFrequencyHz_.store(frequencyHz, std::memory_order_relaxed);
   notchRequestedQ_.store(q, std::memory_order_relaxed);
   notchRequestedB0_.store(b0, std::memory_order_relaxed);
