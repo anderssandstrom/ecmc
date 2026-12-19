@@ -191,13 +191,6 @@ void ecmcPIDController::setKff(double kff) {
 int ecmcPIDController::setNotch(double frequencyHz,
                                 double q,
                                 bool   enable) {
-  if (!enable) {
-    notchConfigSequence_.fetch_add(1, std::memory_order_acq_rel);
-    notchRequestedEnable_.store(false, std::memory_order_relaxed);
-    notchConfigSequence_.fetch_add(1, std::memory_order_release);
-    return 0;
-  }
-
   const double sampleTime =
     data_ && data_->status_.sampleTime > 0 ? data_->status_.sampleTime : sampleTime_;
   if (!std::isfinite(frequencyHz) || !std::isfinite(q) ||
@@ -225,9 +218,11 @@ int ecmcPIDController::setNotch(double frequencyHz,
   notchRequestedB2_.store(b0, std::memory_order_relaxed);
   notchRequestedA1_.store(b1, std::memory_order_relaxed);
   notchRequestedA2_.store(a2, std::memory_order_relaxed);
-  notchRequestedEnable_.store(true, std::memory_order_relaxed);
+  notchRequestedEnable_.store(enable, std::memory_order_relaxed);
   notchConfigSequence_.fetch_add(1, std::memory_order_release);
-  settingMade_ = true;
+  if (enable) {
+    settingMade_ = true;
+  }
   return 0;
 }
 
