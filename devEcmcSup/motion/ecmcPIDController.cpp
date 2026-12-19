@@ -191,6 +191,20 @@ void ecmcPIDController::setKff(double kff) {
 int ecmcPIDController::setNotch(double frequencyHz,
                                 double q,
                                 bool   enable) {
+  // Preserve the original explicit bypass command, including after tuning.
+  if (!enable && frequencyHz == 0 && q == 0) {
+    unsigned int sequence = notchConfigSequence_.load(std::memory_order_relaxed);
+    if ((sequence & 1U) ||
+        !notchConfigSequence_.compare_exchange_strong(
+          sequence, sequence + 1U, std::memory_order_acq_rel,
+          std::memory_order_relaxed)) {
+      return ERROR_CNTRL_INVALID_NOTCH;
+    }
+    notchRequestedEnable_.store(false, std::memory_order_relaxed);
+    notchConfigSequence_.fetch_add(1, std::memory_order_release);
+    return 0;
+  }
+
   const double sampleTime =
     data_ && data_->status_.sampleTime > 0 ? data_->status_.sampleTime : sampleTime_;
   if (!std::isfinite(frequencyHz) || !std::isfinite(q) ||
