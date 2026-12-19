@@ -1636,6 +1636,22 @@ void ecmcAxisBase::checkExcProtection() {
   }
 }
 
+bool ecmcAxisBase::checkExcOutputProtection() {
+  if (!excManager_) return true;
+  const double actual = data_.status_.currentPositionActual;
+  const double reference = data_.status_.currentPositionSetpoint;
+  const double low = std::max(excManager_->excMinPos_, data_.control_.softLimitBwd);
+  const double high = std::min(excManager_->excMaxPos_, data_.control_.softLimitFwd);
+  const bool feedbackValid = encoderPowerFeedbackReady() &&
+      std::isfinite(actual) && std::isfinite(reference);
+  if (feedbackValid && actual >= low && actual <= high &&
+      reference >= low && reference <= high) return true;
+  excManager_->excAbortReason_ = feedbackValid ? 2 : 3;
+  abortPositionExcitation();
+  setEnable(false);
+  return false;
+}
+
 void ecmcAxisBase::refreshExcStatus() {
   if (!traj_) return;
   const int oldState = excManager_->excState_;

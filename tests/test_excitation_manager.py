@@ -11,10 +11,10 @@ cc=[os.environ.get('CXX','c++'),'-std=c++17']
 with tempfile.TemporaryDirectory() as d:
     tmp=Path(d)
     code='#include "ecmcAxisBase.h"\n#include "ecmcExcitationManager.h"\n'
-    for sig in ('asynStatus ecmcAxisBase::writeExcCommand(', 'void ecmcAxisBase::checkExcProtection()', 'void ecmcAxisBase::refreshExcStatus()', 'bool ecmcAxisBase::positionExcitationActive()', 'bool ecmcAxisBase::startPositionExcitation(', 'void ecmcAxisBase::abortPositionExcitation()'):
+    for sig in ('asynStatus ecmcAxisBase::writeExcCommand(', 'void ecmcAxisBase::checkExcProtection()', 'void ecmcAxisBase::refreshExcStatus()', 'bool ecmcAxisBase::positionExcitationActive()', 'bool ecmcAxisBase::startPositionExcitation(', 'void ecmcAxisBase::abortPositionExcitation()', 'bool ecmcAxisBase::checkExcOutputProtection()'):
         code+=method(sig)+'\n'
     (tmp/'integration.cpp').write_text(code)
-    subprocess.run(cc+args+['-fsyntax-only',str(tmp/'integration.cpp'),str(sup/'motion/ecmcExcitationManager.cpp')],check=True)
+    subprocess.run(cc+args+['-fsyntax-only',str(tmp/'integration.cpp'),str(sup/'motion/ecmcExcitationManager.cpp'),str(sup/'motion/ecmcAxisReal.cpp')],check=True)
     fake=r'''
 #include "ecmcExcitationManager.h"
 #include <cassert>
@@ -42,10 +42,12 @@ public:
   Trajectory trajectory, *traj_=&trajectory;
   int state=0, commands=0, currentTrajType_=0;
   bool feedback=true;
-  struct { struct { double currentPositionActual=0; } status_;
+  struct { struct { double currentPositionActual=0, currentPositionSetpoint=0; } status_;
     struct { double softLimitBwd=-1,softLimitFwd=1; } control_; } data_;
   bool encoderPowerFeedbackReady() { return feedback; }
   void checkExcProtection();
+  bool checkExcOutputProtection();
+  bool excitationTrajectoryActive() const;
   void abortPositionExcitation();
   int reason() { return excManager_->excAbortReason_; }
   void prepareProtection() {
@@ -78,6 +80,11 @@ ecmcAxisBase *axes[ECMC_MAX_AXES] = {};
 ecmcAsynPortDriver port, *asynPort=&port;
 app_mode_type appModeStat=ECMC_MODE_CONFIG;
 '''
+    header=(sup/'motion/ecmcAxisBase.h').read_text()
+    start=header.index('  bool excitationTrajectoryActive() const {')
+    guard=header[start:header.index('\n  }',start)+4]
+    fake += guard.replace('bool excitationTrajectoryActive()', 'bool ecmcAxisBase::excitationTrajectoryActive()')+'\n'
+    fake += method('bool ecmcAxisBase::checkExcOutputProtection()')+'\n'
     fake += method('void ecmcAxisBase::checkExcProtection()')+'\n'+method('void ecmcAxisBase::abortPositionExcitation()')+'\n'
     code=(sup/'motion/ecmcExcitationManager.cpp').read_text().replace('#include "ecmcAxisBase.h"','')
     test=r'''
@@ -99,6 +106,7 @@ int main() {
     assert(axes[3-id]->excManager_==nullptr);
     assert(write("mcu.exc.execute",3-id)==asynError);
     assert(write("mcu.exc.execute",id)==asynSuccess);
+    assert(!axis.excitationTrajectoryActive()); // auto-enable alone is not output excitation
     assert(write("mcu.exc.axis",3-id)==asynError);
     assert(write("mcu.exc.execute",id)==asynError);
     double value=1; auto *amp=port.find("mcu.exc.amp");
@@ -129,6 +137,19 @@ int main() {
     assert(a.traj_->stopping);
     assert(!a.traj_->excitation_->active());
     assert((fault<2) == !a.busy);
+  }
+  // The post-sequencer check must still reject the final sample, even
+  // after the trajectory has cleared active/busy during this cycle.
+  for (int fault=0; fault<4; ++fault) {
+    a.prepareProtection();
+    a.traj_->excitation_->abort(); a.busy=false; a.traj_->stopping=false;
+    a.data_.status_.currentPositionSetpoint=0;
+    if (fault==1) a.feedback=false;
+    if (fault==2) a.data_.status_.currentPositionActual=1.01;
+    if (fault==3) a.data_.status_.currentPositionSetpoint=-1.01;
+    assert(!a.excitationTrajectoryActive());
+    assert(a.checkExcOutputProtection()==(fault==0));
+    assert(a.reason()==(fault==0?0:fault==1?3:2));
   }
   a.busy=false; a.state=6; a.traj_->stopping=false;
   ecmcExcitation.cycle();
