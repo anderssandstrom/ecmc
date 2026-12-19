@@ -1675,12 +1675,15 @@ int ecmcAxisBase::writeExcPlc(int index, double value) {
 
 int ecmcAxisBase::createExcWaveParams() {
   const char *names[] = {"ax%d.exc.amp", "ax%d.exc.freq",
-                         "ax%d.exc.duration", "ax%d.exc.ramptime"};
-  double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_};
+                         "ax%d.exc.duration", "ax%d.exc.ramptime",
+                         "ax%d.exc.mode", "ax%d.exc.endfreq"};
+  double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_,
+                      &excWaveformMode_, &excEndFreq_};
   using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
   const Callback callbacks[] = {writeAxisExcWave<0>, writeAxisExcWave<1>,
-                                 writeAxisExcWave<2>, writeAxisExcWave<3>};
-  for (unsigned i = 0; i < 4; ++i) {
+                                 writeAxisExcWave<2>, writeAxisExcWave<3>,
+                                 writeAxisExcWave<4>, writeAxisExcWave<5>};
+  for (unsigned i = 0; i < 6; ++i) {
     if (excWaveParams_[i]) continue;
     int error = createAsynParam(names[i], asynParamFloat64, ECMC_EC_F64,
         reinterpret_cast<uint8_t *>(values[i]), sizeof(double),
@@ -1694,16 +1697,18 @@ int ecmcAxisBase::createExcWaveParams() {
 
 asynStatus ecmcAxisBase::writeExcWave(unsigned index, void *data,
                                      size_t bytes, asynParamType type) {
-  if (!data || index >= 4 || bytes != sizeof(double) ||
+  if (!data || index >= 6 || bytes != sizeof(double) ||
       type != asynParamFloat64 || !excEnabled_ || getBlocked() ||
       getBusy() || getTrajBusy() || positionExcitationActive())
     return asynError;
   double value = 0;
   memcpy(&value, data, sizeof(value));
   if (!std::isfinite(value) || value < 0 ||
-      ((index == 1 || index == 2) && value == 0))
+      ((index == 1 || index == 2 || index == 5) && value == 0) ||
+      (index == 4 && (value > 2 || value != std::floor(value))))
     return asynError;
-  double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_};
+  double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_,
+                      &excWaveformMode_, &excEndFreq_};
   *values[index] = value;
   if (getRealTimeStarted()) excWaveParams_[index]->refreshParamRT(1);
   else excWaveParams_[index]->refreshParam(1);
@@ -1953,9 +1958,14 @@ bool ecmcAxisBase::startPositionExcitation(
       (currentTrajType_ == ECMC_S_CURVE && !(jerk > 0))) return reject(20);
   const double dec = std::min(traj_->getDec(), traj_->getEmergDec());
   double waveformVelocity, waveformAcceleration;
-  if (!ecmcPositionExcitation::waveformBounds(
-          1.0 / traj_->getSampleTime(), frequency, amplitude, rampSeconds,
-          waveformVelocity, waveformAcceleration) ||
+  const int waveformMode = static_cast<int>(excWaveformMode_);
+  const double rate = 1.0 / traj_->getSampleTime();
+  const bool boundsValid = waveformMode == 0 ?
+      ecmcPositionExcitation::waveformBounds(rate, frequency, amplitude, rampSeconds,
+          waveformVelocity, waveformAcceleration) :
+      ecmcPositionExcitation::broadbandBounds(rate, frequency, excEndFreq_, amplitude,
+          duration, rampSeconds, waveformMode == 1, waveformVelocity, waveformAcceleration);
+  if (!boundsValid ||
       !std::isfinite(maxVelocity) || !std::isfinite(maxAcceleration) ||
       waveformVelocity > maxVelocity || waveformAcceleration > maxAcceleration)
     return reject(24);
@@ -1979,7 +1989,8 @@ bool ecmcAxisBase::startPositionExcitation(
 
   if (!traj_->startPositionExcitation(frequency, amplitude, duration,
                                      maxOffset, maxVelocity, maxAcceleration,
-                                     rampSeconds, validateOnly, preparing)) return reject(24);
+                                     rampSeconds, validateOnly, preparing,
+                                     waveformMode, excEndFreq_)) return reject(24);
   if (validateOnly) return true;
   // Use an ordinary position command classification for status/monitoring.
   // Do not call the sequencer execute dispatcher: the excitation owns traj_.
