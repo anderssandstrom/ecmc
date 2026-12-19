@@ -419,8 +419,9 @@ protected:
   // 4 following error, 5 stopping clearance, 6 interlock/disable.
   int excAbortReason_ = 0;
   double excProgress_ = 0, excPos_ = 0, excVel_ = 0, excAcc_ = 0;
-  ecmcAsynDataItem *excWaveParams_[4] = {};
+  ecmcAsynDataItem *excWaveParams_[6] = {};
   double excAmp_ = 0, excFreq_ = 1, excDuration_ = 10, excRampTime_ = 0;
+  double excWaveformMode_ = 0, excEndFreq_ = 1;
   ecmcAsynDataItem *excLimitParams_[5] = {};
   bool excEnabled_ = false;
   double excMinPos_ = 0, excMaxPos_ = 0, excMaxVel_ = 0, excMaxAcc_ = 0, excMaxLag_ = 0;
