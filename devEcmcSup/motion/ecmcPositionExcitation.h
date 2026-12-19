@@ -114,6 +114,30 @@ class ecmcPositionExcitation {
     return true;
   }
 
+  // Shared by axis stopping-clearance preflight and generator validation.
+  static bool broadbandBounds(double sampleRate, double startFrequency,
+                              double endFrequency, double amplitude,
+                              double duration, double rampSeconds, bool step,
+                              double &velocity, double &acceleration) {
+    if (!std::isfinite(sampleRate) || !std::isfinite(duration) ||
+        !std::isfinite(amplitude) || !std::isfinite(rampSeconds) ||
+        !std::isfinite(startFrequency) || !std::isfinite(endFrequency) ||
+        sampleRate <= 0 || duration <= 0 || amplitude <= 0 ||
+        rampSeconds <= 0 || (!step && (startFrequency <= 0 ||
+        endFrequency < startFrequency || endFrequency > sampleRate/10)))
+      return false;
+    const double ramp = std::ceil(sampleRate*rampSeconds);
+    if (!std::isfinite(ramp) || ramp < 2 || 2*ramp >= sampleRate*duration)
+      return false;
+    const double invT = sampleRate/ramp;
+    const double omega = step ? 0 : 6.2831853071795864769*endFrequency;
+    const double slope = step ? 0 :
+        6.2831853071795864769*(endFrequency-startFrequency)/duration;
+    velocity = amplitude*(omega+1.875*invT);
+    acceleration = amplitude*(omega*omega+slope+3.75*invT*omega+6*invT*invT);
+    return std::isfinite(velocity) && std::isfinite(acceleration);
+  }
+
   // Step-and-return and linear chirp; same quintic envelope as sine.
   bool configureBroadband(double sampleRate, double startFrequency,
                           double endFrequency, double amplitude,
@@ -134,14 +158,12 @@ class ecmcPositionExcitation {
         amplitude > maxOffset || maxVelocity <= 0 || maxAcceleration <= 0 ||
         (!step && (startFrequency <= 0 || endFrequency < startFrequency ||
                    endFrequency > sampleRate/10))) return false;
-    const double invT = sampleRate/ramp;
-    const double omega = step ? 0 : 6.2831853071795864769*endFrequency;
+    double v, a;
+    if (!broadbandBounds(sampleRate, startFrequency, endFrequency, amplitude,
+                         duration, rampSeconds, step, v, a) ||
+        v > maxVelocity || a > maxAcceleration) return false;
     const double slope = step ? 0 :
         6.2831853071795864769*(endFrequency-startFrequency)/duration;
-    const double v = amplitude*(omega+1.875*invT);
-    const double a = amplitude*(omega*omega+slope+3.75*invT*omega+6*invT*invT);
-    if (!std::isfinite(v) || !std::isfinite(a) ||
-        v > maxVelocity || a > maxAcceleration) return false;
     mode_ = step ? 1 : 2;
     count_ = static_cast<std::size_t>(std::round(samples));
     rampCount_ = static_cast<std::size_t>(ramp);
