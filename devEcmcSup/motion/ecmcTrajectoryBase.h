@@ -185,7 +185,8 @@ protected:
   bool startPositionExcitation(double frequency, double amplitude,
                                double duration, double maxOffset,
                                double maxVelocity, double maxAcceleration,
-                               double rampSeconds, bool validateOnly = false, bool allowDisabled = false);
+                               double rampSeconds, bool validateOnly = false, bool allowDisabled = false,
+                               int waveformMode = 0, double endFrequency = 0);
   void stopPositionExcitation();
   bool positionExcitationActive() const { return excitation_.active() || (excitationStopping_ && busy_); }
   bool excitationStopping_ = false;
