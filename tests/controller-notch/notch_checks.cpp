@@ -2,6 +2,8 @@
 #include "ecmcPIDController.h"
 
 #include <cmath>
+#include <limits>
+#include <atomic>
 #include <iostream>
 #include <stdexcept>
 
@@ -67,6 +69,32 @@ int main() {
   CHECK(controller.getNotchEnable());
   CHECK(controller.getNotchFrequency() == 50);
   CHECK(controller.getNotchQ() == 5);
+
+  // Explicit disabled settings retain their parameters and bypass exactly.
+  CHECK(controller.setNotch(60, 4, false) == 0);
+  CHECK(!controller.getNotchEnable());
+  CHECK(controller.getNotchFrequency() == 60);
+  CHECK(controller.getNotchQ() == 4);
+  CHECK(controller.control(.25, 0) == .25);
+  CHECK(controller.setNotch(0, 0, false) == 0);
+  CHECK(controller.getNotchFrequency() == 60);
+  CHECK(controller.getNotchQ() == 4);
+
+  // Reject degenerate and non-finite coefficients without changing settings.
+  CHECK(controller.setNotch(1e-20, 5, true) == ERROR_CNTRL_INVALID_NOTCH);
+  CHECK(controller.setNotch(50, 1e30, true) == ERROR_CNTRL_INVALID_NOTCH);
+  CHECK(controller.setNotch(50, 1e-30, true) == ERROR_CNTRL_INVALID_NOTCH);
+  CHECK(controller.setNotch(std::numeric_limits<double>::quiet_NaN(), 5, true)
+        == ERROR_CNTRL_INVALID_NOTCH);
+  CHECK(controller.setNotch(50, std::numeric_limits<double>::infinity(), true)
+        == ERROR_CNTRL_INVALID_NOTCH);
+  CHECK(!controller.getNotchEnable());
+  CHECK(controller.getNotchFrequency() == 60);
+  CHECK(controller.getNotchQ() == 4);
+  CHECK(std::atomic<double>{}.is_lock_free());
+  CHECK(std::atomic<unsigned int>{}.is_lock_free());
+  CHECK(std::atomic<bool>{}.is_lock_free());
+  CHECK(controller.setNotch(50, 5, true) == 0);
 
   // Delay-state initialization makes a stationary enable bumpless.
   controller.reset();
