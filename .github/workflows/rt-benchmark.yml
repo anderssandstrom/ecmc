@@ -2,7 +2,7 @@ name: Offline typical-system RT benchmark
 on:
   workflow_dispatch:
   push:
-    branches: [v11.2.4_RC1]
+    branches: [v11.2.4_RC1, v11.2.5_RC2]
     paths:
       - tests/benchmark_typical_motion.py
       - .github/workflows/rt-benchmark.yml
@@ -24,4 +24,11 @@ jobs:
       - name: Compare baseline and candidate
         run: |
           set -o pipefail
-          python3 tests/benchmark_typical_motion.py | tee benchmark.json
+          python3 tests/benchmark_typical_motion.py --baseline v11.2.4 --candidate HEAD | tee benchmark.json
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: typical-motion-benchmark
+          path: benchmark.json
+          if-no-files-found: error
