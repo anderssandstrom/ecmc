@@ -261,8 +261,22 @@ double ecmcTrajectoryTrapetz::movePos(double currSetpoint,
   (void)stopDistance;
   const double remaining = dist(currSetpoint, targetSetpoint);
   const double direction = remaining < 0 ? -1.0 : 1.0;
-  const double limit = std::min(std::abs(stepNom),
-                               admissibleStep(std::abs(remaining), stepDEC_));
+  const double distance = std::abs(remaining);
+  const double nominal = std::abs(stepNom);
+  const double speed = std::abs(prevStepSize);
+  // Fast path: if the largest reachable forward step fits even the
+  // continuous (conservative) stopping envelope, no inverse is needed.
+  double limit = nominal;
+  if (prevStepSize * direction >= 0) {
+    const double candidate = nominal >= speed
+      ? std::min(nominal, speed + stepACC_)
+      : std::max(nominal, speed - stepDEC_);
+    if (!(stepDEC_ > 0) ||
+        candidate > distance ||
+        candidate * candidate > 2.0 * stepDEC_ * (distance - candidate)) {
+      limit = std::min(nominal, admissibleStep(distance, stepDEC_));
+    }
+  }
   // Stop before reversing; if a target changes inside the braking envelope,
   // respect deceleration rather than snapping to the new target.
   const double requested = prevStepSize * direction < 0 ? 0 : direction * limit;
