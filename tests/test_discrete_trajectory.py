@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Production trapezoidal trajectory numerical regression."""
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+repo = Path(__file__).resolve().parents[1]
+sup = repo / 'devEcmcSup'
+program = r'''
+#include "ecmcTrajectoryTrapetz.h"
+#include <cassert>
+#include <cmath>
+#include <algorithm>
+#include <iostream>
+int main() {
+  for(double dt : {.01,.001,.0005,.0001}) {
+    for(double scale : {1e-9,1e-6,1e-3,1.,1000.}) {
+      for(double sign : {-1.,1.}) {
+        ecmcAxisData d;
+        ecmcTrajectoryTrapetz t(d,dt);
+        d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+        d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+        t.setEnable(true);
+        t.setAcc(scale); t.setDec(scale*.7); t.setEmergDec(scale*2);
+        t.setCurrentPosSet(0);
+        t.setMotionMode(ECMC_MOVE_MODE_VEL);
+        const double v=sign*scale*dt*1.5;
+        t.setTargetVel(v);
+        t.setExecute(true);
+        for(int i=0;i<20;++i) {
+          assert(std::isfinite(t.getNextPosSet()));
+          assert(std::abs(t.getNextVel())<=std::abs(v)*(1+1e-12));
+        }
+        assert(std::abs(t.getNextVel()-v)<=std::abs(v)*1e-12);
+        t.setTargetVel(0);
+        for(int i=0;i<20;++i) t.getNextPosSet();
+        assert(t.getNextVel()==0);
+        for(double ratio : {.01,.5,1.,1.5,10.,100.}) {
+          t.setExecute(false);
+          t.setCurrentPosSet(0);
+          t.setMotionMode(ECMC_MOVE_MODE_POS);
+          const double target=sign*scale*dt*dt*ratio;
+          t.setTargetVel(std::abs(v));
+          t.setTargetPos(target);
+          t.setExecute(true);
+          double prev=0;
+          for(int i=0;i<1000;++i) {
+            double p=t.getNextPosSet();
+            assert(std::isfinite(p));
+            assert(sign*(p-prev)>=-std::abs(target)*1e-12);
+            assert(sign*(p-target)<=std::abs(target)*1e-12);
+            prev=p;
+            if(!t.getBusy()) break;
+          }
+          assert(!t.getBusy());
+          assert(std::abs(prev-target)<=std::abs(target)*1e-12);
+        }
+      }
+    }
+  }
+  std::cout<<"Discrete trapezoidal regression passed\n";
+}
+'''
+with tempfile.TemporaryDirectory() as directory:
+    src = Path(directory) / 'excitation.cpp'
+    exe = Path(directory) / 'excitation'
+    src.write_text(program)
+    includes = [repo / 'tests/drive/offline', repo / 'tools/plc-test/offline']
+    includes += [sup / name for name in ('motion', 'main', 'com', 'misc', 'ethercat')]
+    sources = [repo / 'tests/drive/support.cpp', sup / 'motion/ecmcTrajectoryBase.cpp',
+               sup / 'motion/ecmcTrajectoryTrapetz.cpp', sup / 'motion/ecmcAxisData.cpp',
+               sup / 'main/ecmcError.cpp']
+    command = [os.environ.get('CXX', 'c++'), '-std=c++17', '-O0', '-g0', '-UNDEBUG',
+               '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
+    command += ['-I' + str(p) for p in includes]
+    subprocess.run(command + [str(src)] + [str(p) for p in sources] + ['-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
