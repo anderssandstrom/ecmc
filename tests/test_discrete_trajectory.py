@@ -58,6 +58,40 @@ int main() {
       }
     }
   }
+  // Retarget a moving axis, including targets inside its braking envelope.
+  for(double dt : {.001,.0005}) {
+    for(double sign : {-1.,1.}) {
+      for(double target : {-.02,0.,.00001,.02,.2}) {
+        ecmcAxisData d;
+        ecmcTrajectoryTrapetz t(d,dt);
+        d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+        d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+        t.setEnable(true); t.setAcc(2); t.setDec(1); t.setEmergDec(4);
+        t.setCurrentPosSet(0); t.setStartPos(0);
+        t.setMotionMode(ECMC_MOVE_MODE_POS);
+        t.setTargetVel(.1); t.setTargetPos(sign);
+        assert(t.setExecute(true)==0);
+        for(int i=0;i<200;++i) t.getNextPosSet();
+        const double destination=sign*target;
+        t.setTargetPos(destination);
+        double prev=t.getNextVel(), p=0;
+        for(int i=0;i<20000;++i) {
+          p=t.getNextPosSet();
+          double v=t.getNextVel();
+          assert(std::isfinite(p) && std::isfinite(v));
+          assert(std::abs(v)<=.1+1e-12);
+          assert(std::abs(v-prev)<=2*dt+1e-12);
+          if(v*prev>=0 && std::abs(v)<std::abs(prev))
+            assert(std::abs(v-prev)<=dt+1e-12);
+          prev=v;
+          if(!t.getBusy()) break;
+        }
+        assert(!t.getBusy());
+        assert(std::abs(p-destination)<1e-12);
+        assert(t.getNextVel()==0);
+      }
+    }
+  }
   std::cout<<"Discrete trapezoidal regression passed\n";
 }
 '''
