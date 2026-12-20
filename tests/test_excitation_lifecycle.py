@@ -90,7 +90,8 @@ int main() {
   }
 
   // True sampled steps use the same trajectory lifecycle and stop path.
-  for(int abortCycle : {-1,100,250,251,500,750,751,900}) {
+  for(bool disable : {false,true}) {
+  for(int abortCycle : {-1,100,249,250,251,500,749,750,751,900}) {
     ecmcAxisData d;
     TestTrajectory t(d,.001);
     ecmcPositionExcitation g;
@@ -112,7 +113,8 @@ int main() {
         d.status_.currentPositionActual=pos;
         d.status_.currentVelocityActual=.01;
         d.statusOld_.currentVelocityActual=.01;
-        t.stopPositionExcitation();
+        if (disable) t.setEnable(false);
+        else t.stopPositionExcitation();
         for(int j=0;t.getBusy() && j<1000;++j) {
           const double stopped=t.getNextPosSet();
           assert(std::isfinite(stopped) && std::abs(stopped-.5)<.002);
@@ -121,6 +123,13 @@ int main() {
       }
     }
     assert(!t.positionExcitationActive() && !t.getBusy());
+    // A fresh run must be possible after either stop or disable.
+    t.setEnable(true);
+    t.setCurrentPosSet(.5);
+    assert(t.startPositionExcitation(1,.0001,1,.0001,1,200,0,false,false,3));
+    for(int i=0;i<=1000;++i) assert(std::isfinite(t.getNextPosSet()));
+    assert(!t.positionExcitationActive() && !t.getBusy());
+  }
   }
 
   // Switch modes repeatedly on the same production trajectory and generator.
