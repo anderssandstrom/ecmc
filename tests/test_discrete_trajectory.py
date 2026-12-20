@@ -136,6 +136,47 @@ int main() {
       }
     }
   }
+  // Explicit Execute=false, repeated STOP and restart at very low speed.
+  for(double dt : {.001,.0005}) {
+    for(double scale : {1e-9,1e-6,1.,100.}) {
+      for(double sign : {-1.,1.}) {
+        for(int cycle : {0,1,2,5,20,100}) {
+          ecmcAxisData d;
+          ecmcTrajectoryTrapetz t(d,dt);
+          d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+          d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+          t.setEnable(true); t.setAcc(scale); t.setDec(scale*.7);
+          t.setEmergDec(scale*2); t.setCurrentPosSet(0); t.setStartPos(0);
+          t.setMotionMode(ECMC_MOVE_MODE_VEL);
+          t.setTargetVel(sign*scale*dt*5.5);
+          assert(t.setExecute(true)==0);
+          double p=0;
+          for(int j=0;j<=cycle;++j) p=t.getNextPosSet();
+          double v=std::abs(t.getNextVel());
+          const double origin=p;
+          double expected=0;
+          for(double u=v;u>0;) {
+            u=std::max(0.,u-scale*.7*dt); expected+=u*dt;
+          }
+          assert(t.setExecute(false)==0);
+          for(int j=0;j<100 && t.getBusy();++j) {
+            assert(t.setExecute(false)==0);
+            double next=t.getNextPosSet();
+            assert(sign*(next-p)>=-scale*dt*dt*1e-10);
+            p=next;
+          }
+          assert(!t.getBusy() && t.getNextVel()==0);
+          assert(std::abs(sign*(p-origin)-expected)<=scale*dt*dt*1e-9);
+          for(int j=0;j<10;++j) assert(t.getNextPosSet()==p);
+          t.setStartPos(p);
+          t.setTargetVel(-sign*scale*dt*5.5);
+          assert(t.setExecute(true)==0);
+          for(int j=0;j<20;++j) t.getNextPosSet();
+          assert(std::abs(t.getNextVel()+sign*scale*dt*5.5)<=scale*dt*1e-10);
+        }
+      }
+    }
+  }
   std::cout<<"Discrete trapezoidal regression passed\n";
 }
 '''
