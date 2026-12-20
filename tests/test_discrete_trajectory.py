@@ -238,6 +238,28 @@ int main() {
       assert(std::abs(travel-sign*.2)<1e-10);
     }
   }
+  // Stop-ramp velocity must not depend on absolute coordinate magnitude.
+  for(double dt : {.001,.0005}) for(double origin : {-1e6,1e6})
+    for(double sign : {-1.,1.}) {
+      ecmcAxisData d;
+      ecmcTrajectoryTrapetz t(d,dt);
+      d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+      t.setEnable(true); t.setAcc(1e-4); t.setDec(1e-4); t.setEmergDec(4e-4);
+      t.setCurrentPosSet(origin); t.setStartPos(origin);
+      t.setMotionMode(ECMC_MOVE_MODE_VEL);
+      t.setTargetVel(sign*1e-5); assert(t.setExecute(true)==0);
+      for(int j=0;j<500;++j) t.getNextPosSet();
+      assert(std::abs(t.getNextVel()-sign*1e-5)<1e-15);
+      double v=std::abs(t.getNextVel());
+      assert(t.setExecute(false)==0);
+      for(int j=0;j<1000 && t.getBusy();++j) {
+        t.getNextPosSet();
+        v=std::max(0.,v-1e-4*dt);
+        assert(std::abs(t.getNextVel()-sign*v)<1e-15);
+      }
+      assert(!t.getBusy() && t.getNextVel()==0);
+    }
   std::cout<<"Discrete trapezoidal regression passed\n";
 }
 '''
