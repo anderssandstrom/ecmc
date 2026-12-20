@@ -12,6 +12,11 @@ jobs:
   benchmark:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        axes: [1, 10, 25, 50, 100]
+        rate: [1000, 2000]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -24,11 +29,11 @@ jobs:
       - name: Compare baseline and candidate
         run: |
           set -o pipefail
-          python3 tests/benchmark_typical_motion.py --baseline v11.2.4 --candidate HEAD | tee benchmark.json
+          python3 tests/benchmark_typical_motion.py --baseline v11.2.4 --candidate HEAD --axes ${{ matrix.axes }} --rate ${{ matrix.rate }} | tee benchmark.json
       - name: Upload benchmark report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: typical-motion-benchmark
+          name: typical-motion-benchmark-${{ matrix.axes }}axes-${{ matrix.rate }}hz
           path: benchmark.json
           if-no-files-found: error
