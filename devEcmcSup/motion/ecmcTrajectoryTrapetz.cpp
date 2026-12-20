@@ -12,6 +12,26 @@
 
 #include "ecmcTrajectoryTrapetz.h"
 #include <stdio.h>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace {
+// Distance after the current step, using decrement-before-integration.
+double discreteStop(double s, double d) {
+  if (s == 0) return 0;
+  if (!(d > 0)) return std::numeric_limits<double>::infinity();
+  const double n = std::max(0.0, std::ceil(s / d) - 1.0);
+  return n * (s - 0.5 * d * (n + 1.0));
+}
+// Invert s + discreteStop(s,d), a continuous piecewise-linear function.
+double admissibleStep(double distance, double d) {
+  if (!(distance > 0) || !(d > 0)) return 0;
+  if (distance <= d) return distance;
+  const double n = std::max(1.0, std::ceil(std::sqrt(0.25 + 2.0 * (distance / d)) - 0.5));
+  return distance / n + 0.5 * d * (n - 1.0);
+}
+}
 
 ecmcTrajectoryTrapetz::ecmcTrajectoryTrapetz(ecmcAxisData &axisData,
                                              double        sampleTime) :
@@ -238,53 +258,25 @@ double ecmcTrajectoryTrapetz::movePos(double currSetpoint,
                                       double prevStepSize,
                                       double stepNom,
                                       bool  *trajBusy) {
-  double posSetTemp = 0;
-  const double absStepDec = std::abs(stepDEC_);
-  const double absStepNom = std::abs(stepNom);
-
-  *trajBusy = true;
-
-  // How long to target
-  double distToTargetOld     = 0;
-  double distToTargetOldComp = 0;
-
-  // Why do I need this compensation?
-  distToTargetOld = dist(currSetpoint, targetSetpoint) - 10 * prevStepSize;
-
-  if (prevStepSize > 0) {
-    distToTargetOldComp = distToTargetOld - stepDEC_;
-  } else if (prevStepSize < 0) {
-    distToTargetOldComp = distToTargetOld + stepDEC_;
-  } else {  // 0 velo, use target
-    distToTargetOldComp = distToTargetOld;
+  (void)stopDistance;
+  const double remaining = dist(currSetpoint, targetSetpoint);
+  const double direction = remaining < 0 ? -1.0 : 1.0;
+  const double limit = std::min(std::abs(stepNom),
+                               admissibleStep(std::abs(remaining), stepDEC_));
+  // Stop before reversing; if a target changes inside the braking envelope,
+  // respect deceleration rather than snapping to the new target.
+  const double requested = prevStepSize * direction < 0 ? 0 : direction * limit;
+  double next = moveVel(currSetpoint, prevStepSize, requested, trajBusy);
+  if (std::abs(remaining) <= stepDEC_ &&
+      std::abs(prevStepSize) <= stepDEC_ &&
+      std::abs(remaining) <= stepACC_ &&
+      (remaining == 0 || thisStepSize_ == remaining)) {
+    next = targetSetpoint;
+    thisStepSize_ = remaining;
+    // Report the final nonzero step before declaring standstill.
+    *trajBusy = remaining != 0;
   }
-
-  double distToInitStop = distToTargetOldComp - stopDistance;
-  double stepNomTemp    = stepNom;
-
-  if (std::abs(distToInitStop) <= std::abs(2 * prevStepSize_)) {
-    stepNomTemp = 0;  // targetVelo = 0
-  } else if (distToInitStop > 0) {
-    stepNomTemp = absStepNom;
-  } else {
-    stepNomTemp = -absStepNom;
-  }
-
-  posSetTemp = moveVel(currSetpoint,
-                       prevStepSize,
-                       stepNomTemp,
-                       trajBusy);
-
-  if ((std::abs(prevStepSize) <= 2 * absStepDec) &&   // The most important!
-      (std::abs(stopDistance) <= 3 * absStepDec) &&
-      (std::abs(distToTargetOld) <= 3 * absStepDec)) {
-    posSetTemp           = targetSetpoint;
-    targetPositionLocal_ = posSetTemp;
-    targetPosition_      = posSetTemp;
-    *trajBusy            = false;
-  }
-
-  return posSetTemp;
+  return next;
 }
 
 double ecmcTrajectoryTrapetz::moveStop(stopMode stopMode,
@@ -342,7 +334,7 @@ double ecmcTrajectoryTrapetz::moveStop(stopMode stopMode,
 double ecmcTrajectoryTrapetz::distToStop(double vel) {
   // double d = 0.5 * vel * vel / targetDeceleration_ + std::abs(vel * sampleTime_);
   // return vel > 0 ? d : -d ;
-  return prevStepSize_ * std::abs(prevStepSize_ / stepDEC_ / 2);
+  return std::copysign(discreteStop(std::abs(vel * sampleTime_), stepDEC_), vel);
 }
 
 void ecmcTrajectoryTrapetz::setTargetPosLocal(double pos) {
