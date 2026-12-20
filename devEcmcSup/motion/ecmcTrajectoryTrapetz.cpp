@@ -326,7 +326,8 @@ double ecmcTrajectoryTrapetz::moveStop(stopMode stopMode,
     thisStepSize_ = -positionStep;
   }
 
-  *velocity = (posSetTemp - currSetpoint) * invSampleTime_;
+  // Use the signed integration step, not subtraction of large coordinates.
+  *velocity = thisStepSize_ * invSampleTime_;
 
   if ((nDir == ECMC_DIR_STANDSTILL) || (positionStep <= 0)) {
     *stopped  = true;
