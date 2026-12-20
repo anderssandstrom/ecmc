@@ -1026,6 +1026,39 @@ int main() {
       }
     }
     CHECK(velocityFailures==0);
+    // Continuous raw encoder counts crossing the engineering modulo boundary.
+    for(int sign : {-1,1}) for(bool posFilter : {false,true})
+      for(bool velFilter : {false,true}) for(bool delay : {false,true})
+      for(int window : {1,10,100}) {
+      scenario="encoder actual velocity across modulo boundary";
+      Rig r(true,false,true,false,false);
+      auto *enc=r.axis->getPrimEnc();
+      r.axis->dataForTest()->control_.moduloRange=360;
+      CHECK(enc->setPowerEnable(false)==0);
+      CHECK(enc->setPosFilterSize(window)==0);
+      CHECK(enc->setPosFilterEnable(posFilter)==0);
+      CHECK(enc->setVeloFilterSize(window)==0);
+      CHECK(enc->setVelFilterEnable(velFilter)==0);
+      CHECK(enc->setDelayCyclesAndEnable(2,delay)==0);
+      r.alarm=0; r.ready=1;
+      r.raw=360000-sign*1000;
+      for(int i=0;i<10;++i) enc->readEntries(true);
+      for(int i=0;i<1200;++i) {
+        r.raw+=sign*2;
+        enc->readEntries(true);
+        if(i>2*window+10) {
+          const double v=enc->getActVel();
+          if(!std::isfinite(v) || std::abs(v-sign*2.)>1e-6) {
+            std::cerr<<"modulo velocity: sign="<<sign<<" posFilter="<<posFilter
+                     <<" velFilter="<<velFilter<<" delay="<<delay
+                     <<" window="<<window<<" cycle="<<i<<" velocity="<<v<<'\\n';
+            CHECK(false);
+          }
+        }
+      }
+      ++count;
+    }
+
     std::cout<<"Encoder relay power: "<<count<<" production axis/encoder scenarios passed.\n";
   } catch(const std::exception &error) { std::cerr<<error.what()<<'\n'; return 1; }
 }
