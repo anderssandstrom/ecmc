@@ -51,6 +51,10 @@ bool ecmcAxisPVTSequence::addSegment(ecmcPvtPoint *start, ecmcPvtPoint *end ) {
   ecmcPvtSegment *segment = NULL;
   try {
     segment = new ecmcPvtSegment(start, end);
+    if (!segment->valid()) {
+      delete segment;
+      return false;
+    }
     segments_.push_back(segment);
     segmentCount_++;
     return true;
@@ -221,16 +225,23 @@ bool ecmcAxisPVTSequence::nextSampleStep(){
   //currTime_ = currTime_ + sampleTime_;
 
   if(currTime_ > segments_[currSegIndex_]->getEndPoint()->time_) {
-    if(currSegIndex_ < segmentCount_-1) {
-      // the time must be in the next segment
-      currSegIndexOld_ = currSegIndex_;
-      currSegIndex_++;
-    } else {  // last segment and last sample, set to curr time to end-time
+    currSegIndexOld_ = currSegIndex_;
+    // A cycle can cross several short segments. Binary search keeps the
+    // RT lookup logarithmic even when it skips the entire remaining profile.
+    const auto next = std::lower_bound(
+        segments_.begin() + currSegIndex_ + 1, segments_.end(), currTime_,
+        [](ecmcPvtSegment *segment, double time) {
+          return segment->getEndPoint()->time_ < time;
+        });
+    if (next == segments_.end()) {
+      currSegIndex_ = segmentCount_ - 1;
+      currTime_ = endTime();
       busy_ = false;
-      //currTime_ = endTime();
+    } else {
+      currSegIndex_ = static_cast<size_t>(next - segments_.begin());
     }
   }
-  
+
   return currTime_ < endTime();
 }
 

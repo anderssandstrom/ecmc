@@ -56,6 +56,7 @@ class ecmcPvtSegment {
     ecmcPvtPoint *endPnt_;
     double k0_,k1_,k2_,k3_;
     double timeSpan_,range_;
+    bool valid_;
 
     // Allocate all variables in object
     double timeInSeg_;
@@ -79,7 +80,17 @@ class ecmcPvtSegment {
                                  k1_,
                                  k2_,
                                  k3_);
-      return true;
+      // Finite inputs do not guarantee finite coefficients or evaluation.
+      // Bound every polynomial term over the segment before publishing it.
+      const double t2 = timeSpan_ * timeSpan_;
+      const double t3 = t2 * timeSpan_;
+      return std::isfinite(k0_) && std::isfinite(k1_) &&
+             std::isfinite(k2_) && std::isfinite(k3_) &&
+             std::isfinite(std::abs(k0_) + std::abs(k1_) * timeSpan_ +
+                           std::abs(k2_) * t2 + std::abs(k3_) * t3) &&
+             std::isfinite(std::abs(k1_) + 2 * std::abs(k2_) * timeSpan_ +
+                           3 * std::abs(k3_) * t2) &&
+             std::isfinite(2 * std::abs(k2_) + 6 * std::abs(k3_) * timeSpan_);
     }
 
   public:
@@ -95,8 +106,10 @@ class ecmcPvtSegment {
       timeInSegPow2_ = 0;
       range_         = 0;
       // Calc poly coeffs
-      build();
+      valid_ = build();
     }
+
+    bool valid() const { return valid_; }
 
     ecmcPvtPoint *getStartPoint() {
      return startPnt_;
