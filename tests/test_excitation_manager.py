@@ -195,7 +195,23 @@ int main() {
   }
   a.busy=false; a.state=6; a.traj_->stopping=false;
   ecmcExcitation.cycle();
-  ecmcExcitation.shutdown(); assert(ecmcExcitation.enable(0)==0);
+  // Shutdown while an auto-enable request owns the shared generator.
+  assert(write("mcu.exc.axis",1)==asynSuccess);
+  assert(write("mcu.exc.execute",1)==asynSuccess);
+  ecmcExcitation.shutdown();
+  assert(!a.autoEnableRequest_ && !a.busy);
+  assert(write("mcu.exc.axis",2)==asynSuccess);
+  // Destroy/detach the selected axis and reject stale commands.
+  ecmcExcitation.detach(&b);
+  axes[2]=nullptr;
+  assert(write("mcu.exc.execute",2)==asynError);
+  assert(write("mcu.exc.stop",2)==asynError);
+  assert(write("mcu.exc.axis",2)==asynError);
+  assert(write("mcu.exc.axis",1)==asynSuccess);
+  assert(write("mcu.exc.execute",1)==asynSuccess);
+  ecmcExcitation.shutdown();
+  ecmcExcitation.shutdown(); // idempotent
+  assert(ecmcExcitation.enable(0)==0);
 }
 '''
     (tmp/'test.cpp').write_text(fake+code+test)
