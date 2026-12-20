@@ -1,0 +1,35 @@
+name: Offline PID benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [v11.2.5_RC2]
+    paths:
+      - tests/benchmark_pid.py
+      - tests/controller-notch/pid_benchmark.cpp
+      - devEcmcSup/motion/ecmcPIDController.*
+      - .github/workflows/pid-benchmark.yml
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: CPU and compiler
+        run: |
+          lscpu
+          g++ --version
+      - name: Compare PID execution cost
+        run: |
+          set -o pipefail
+          python3 tests/benchmark_pid.py --baseline v11.2.4 | tee pid-benchmark.json
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: pid-benchmark
+          path: pid-benchmark.json
+          if-no-files-found: error
