@@ -92,6 +92,50 @@ int main() {
       }
     }
   }
+  // Exercise normal and emergency interlock stops at every sampled phase.
+  for(double dt : {.001,.0005}) {
+    for(double sign : {-1.,1.}) {
+      for(bool emergency : {false,true}) {
+        for(double distance : {.0001,.01}) {
+          for(int stopCycle=0;stopCycle<250;++stopCycle) {
+            ecmcAxisData d;
+            ecmcTrajectoryTrapetz t(d,dt);
+            d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+            d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+            t.setEnable(true); t.setAcc(2); t.setDec(1); t.setEmergDec(4);
+            t.setCurrentPosSet(0); t.setStartPos(0);
+            t.setMotionMode(ECMC_MOVE_MODE_POS);
+            t.setTargetVel(.05); t.setTargetPos(sign*distance);
+            assert(t.setExecute(true)==0);
+            double p=0;
+            for(int i=0;i<=stopCycle && t.getBusy();++i) p=t.getNextPosSet();
+            if(!t.getBusy()) continue;
+            const double origin=p;
+            double speed=std::abs(t.getNextVel());
+            const double dec=emergency?4.:1.;
+            double expected=0;
+            for(double v=speed;v>0;) {
+              v=std::max(0.,v-dec*dt);
+              expected+=v*dt;
+            }
+            d.interlocks_.currStopMode=emergency?ECMC_STOP_MODE_EMERGENCY:ECMC_STOP_MODE_NORMAL;
+            d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_EXTERNAL;
+            for(int i=0;i<1000 && t.getBusy();++i) {
+              double next=t.getNextPosSet();
+              assert(std::isfinite(next));
+              assert(sign*(next-p)>=-1e-14);
+              double v=std::abs(t.getNextVel());
+              assert(std::abs(v-std::max(0.,speed-dec*dt))<1e-12);
+              speed=v; p=next;
+            }
+            assert(!t.getBusy() && t.getNextVel()==0);
+            assert(std::abs(sign*(p-origin)-expected)<1e-12);
+            for(int i=0;i<10;++i) assert(t.getNextPosSet()==p);
+          }
+        }
+      }
+    }
+  }
   std::cout<<"Discrete trapezoidal regression passed\n";
 }
 '''
