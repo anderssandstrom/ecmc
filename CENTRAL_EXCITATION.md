@@ -1,8 +1,9 @@
-# Experimental central excitation (`autotune` only)
+# Central commissioning excitation
 
 Opt in before ecmccfg startup with `ECMC_EXCITE_ENABLE=1`. The core startup
 command is `Cfg.SetExcEnable(1)`. No manager PVs are created by default.
-Use matching `autotune` versions of ECMC, ECMCCFG and the configuration GUI.
+Use matching ECMC, ECMCCFG and configuration GUI versions (v11.2.5_RC2 or
+later versions supporting this interface).
 
 There is one generator and one set of configuration/status storage per IOC.
 Only the selected trajectory borrows the generator. Axis protection, native
@@ -14,8 +15,13 @@ and motion admission guards now check a nullable shared-manager pointer.
 
 `<IOC>:MCU-Excite-` records map to `mcu.exc.*` parameters. Select `Axis`, then
 write the limits and waveform. Selection clears the previous axis's envelope.
-`Mode`: 0 sine, 1 quintic smooth step/hold/return, 2 enveloped linear chirp.
-Step/chirp require a positive RampTime and Duration > 2*RampTime.
+`Mode`: 0 sine, 1 quintic smooth move/hold/return, 2 enveloped linear chirp,
+3 reference step. Smooth move/chirp require a positive RampTime and
+Duration > 2*RampTime. Reference step ignores RampTime and uses a baseline,
+step plateau and return observation interval. It suppresses velocity
+feed-forward and uses measured velocity/acceleration limits and controller
+output checks rather than reference-edge derivative limits. See the matching
+ecmccfg `docs/central-excitation.md` for commissioning constraints.
 Execute, Validate and Stop take the expected axis ID (not boolean 1 except
 for axis 1). Mismatched IDs are rejected atomically. Zero is a no-op.
 This prevents selection/command races from moving or stopping another axis.
