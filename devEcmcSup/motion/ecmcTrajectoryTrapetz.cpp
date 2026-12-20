@@ -203,10 +203,10 @@ double ecmcTrajectoryTrapetz::moveVel(double currSetpoint,
     }
   }
 
-  // Avoid ripple due to rounding errors
-  double diff = std::abs(stepNOM - positionStep);
-
-  if (diff < stepStableTol_) {
+  // Never cross the requested velocity in one update. This also handles
+  // fractional acceleration increments without a steady-state limit cycle.
+  if ((stepNOM >= prevStepSize && positionStep > stepNOM) ||
+      (stepNOM <= prevStepSize && positionStep < stepNOM)) {
     positionStep = stepNOM;
   }
 
@@ -323,6 +323,7 @@ double ecmcTrajectoryTrapetz::moveStop(stopMode stopMode,
   if ((nDir == ECMC_DIR_STANDSTILL) || (positionStep <= 0)) {
     *stopped  = true;
     *velocity = 0;
+    thisStepSize_ = 0;
 
     // To allow for at target monitoring to go high (and then also bBusy)
     targetPosition_      = currSetpoint;
