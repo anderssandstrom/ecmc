@@ -43,6 +43,8 @@ jobs:
           cmake --version
           "$CC" --version
           "$CXX" --version
+      - name: Run discrete trajectory numerical regression
+        run: python3 tests/test_discrete_trajectory.py
       - name: Run hardware-free tests
         run: python3 tests/run_tests.py --verbose --strict
 
