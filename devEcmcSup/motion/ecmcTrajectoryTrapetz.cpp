@@ -137,8 +137,10 @@ double ecmcTrajectoryTrapetz::internalTraj(double *actVelocity,
     *actVelocity = thisStepSize_ * invSampleTime_;
   }
 
-  motionDirection nextDir = checkDirection(localCurrentPositionSetpoint_,
-                                           posSetTemp);
+  // Direction follows the commanded step even if coordinate rounding
+  // hides displacement or the published position crosses a modulo boundary.
+  const motionDirection nextDir = thisStepSize_ > 0 ? ECMC_DIR_FORWARD :
+    (thisStepSize_ < 0 ? ECMC_DIR_BACKWARD : ECMC_DIR_STANDSTILL);
 
   // Stop ramp when running external
   const bool externalSourceStopTraj =
