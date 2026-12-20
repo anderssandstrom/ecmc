@@ -260,6 +260,49 @@ int main() {
       }
       assert(!t.getBusy() && t.getNextVel()==0);
     }
+  // Bouncing directional limits: exercise the real interlock aggregation.
+  for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
+    for(bool positionMode : {false,true})
+      for(int bounce : {1,2,5,10,20}) for(int phase : {1,10,50,100,200,400}) {
+        ecmcAxisData d;
+        ecmcTrajectoryTrapetz t(d,dt);
+        d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+        d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+        t.setEnable(true); t.setAcc(2); t.setDec(1); t.setEmergDec(4);
+        t.setCurrentPosSet(0); t.setStartPos(0);
+        t.setMotionMode(positionMode?ECMC_MOVE_MODE_POS:ECMC_MOVE_MODE_VEL);
+        t.setTargetVel(positionMode?.05:sign*.05);
+        if(positionMode) t.setTargetPos(sign*.1);
+        assert(t.setExecute(true)==0);
+        double p=0;
+        for(int j=0;j<phase;++j) p=t.getNextPosSet();
+        auto setLimit=[&](bool active) {
+          if(sign>0) d.interlocks_.fwdLimitInterlock=active;
+          else d.interlocks_.bwdLimitInterlock=active;
+          d.refreshInterlocks();
+        };
+        for(int j=0;j<8*bounce;++j) {
+          const bool active=(j/bounce)%2==0;
+          setLimit(active);
+          const double before=std::abs(t.getNextVel());
+          const double next=t.getNextPosSet();
+          const double after=std::abs(t.getNextVel());
+          assert(std::isfinite(next) && std::isfinite(after));
+          assert(after<=.05+1e-12);
+          if(active) assert(after<=std::max(0.,before-dt)+1e-12);
+          p=next;
+        }
+        // Hold the limit until standstill, then command a retreat.
+        setLimit(true);
+        for(int j=0;j<1000 && t.getBusy();++j) p=t.getNextPosSet();
+        assert(!t.getBusy() && t.getNextVel()==0);
+        for(int j=0;j<10;++j) assert(t.getNextPosSet()==p);
+        t.setExecute(false); t.setStartPos(p);
+        t.setMotionMode(ECMC_MOVE_MODE_VEL);
+        t.setTargetVel(-sign*.05); assert(t.setExecute(true)==0);
+        for(int j=0;j<100;++j) t.getNextPosSet();
+        assert(std::abs(t.getNextVel()+sign*.05)<1e-12);
+      }
   std::cout<<"Discrete trapezoidal regression passed\n";
 }
 '''
