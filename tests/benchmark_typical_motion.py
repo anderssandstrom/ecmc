@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""A/B benchmark of production motion code, using ten offline virtual axes.
+"""A/B benchmark of production motion code, using configurable offline virtual axes.
 
 Run on the same machine, compiler and CPU affinity for both revisions.
 No IOC, EtherCAT master, real asyn callbacks or RT scheduler is created.
-Results are motion-side CPU time per ten-axis cycle, NOT whole IOC time.
+Results are motion-side CPU time per configured axis-group cycle, NOT whole IOC time.
 """
 import argparse
 import io
@@ -20,7 +20,11 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--baseline', default='fd12af5eacf26bd0571674bbf908ad539adb5ea3')
 parser.add_argument('--candidate', default='HEAD')
 parser.add_argument('--runs', type=int, default=7)
+parser.add_argument('--axes', type=int, default=10)
+parser.add_argument('--rate', type=int, choices=(1000, 2000), default=1000)
 args = parser.parse_args()
+if not 1 <= args.axes <= 100:
+    parser.error('axes must be between 1 and 100')
 if args.runs < 3:
     parser.error('at least three runs required')
 
@@ -33,19 +37,19 @@ MAIN = r'''
 int main(int argc, char **argv) {
   const bool moving = argc > 1 && std::atoi(argv[1]);
   std::vector<std::unique_ptr<Rig>> axes;
-  for (int i=0;i<10;++i) {
+  for (int i=0;i<BENCH_AXES;++i) {
     auto r=std::make_unique<Rig>(true,false,i%2==0,false,false);
     CHECK(r->axis->getPrimEnc()->setPowerEnable(false)==0);
     CHECK(r->axis->setEnableAutoEnable(false)==0);
     CHECK(r->axis->setRealTimeStarted(true)==0);
     r->ready=1; r->alarm=0;
-    for(int j=0;j<2500;++j) r->axis->execute(true);
+    for(int j=0;j<2500*BENCH_RATE/1000;++j) r->axis->execute(true);
     CHECK(!r->axis->getInStartupPhase());
     CHECK(!r->axis->getErrorID());
     CHECK(r->axis->setEnable(true)==0);
-    for(int j=0;j<100;++j) r->axis->execute(true);
+    for(int j=0;j<100*BENCH_RATE/1000;++j) r->axis->execute(true);
     CHECK(r->axis->getEnabled());
-    if(moving && i<5) CHECK(r->axis->moveVelocity(.2,1,1)==0);
+    if(moving && i<(BENCH_AXES+1)/2) CHECK(r->axis->moveVelocity(.2,1,1)==0);
     axes.push_back(std::move(r));
   }
   // Untimed deterministic cycle-by-cycle trace, separate from benchmark.
@@ -60,7 +64,7 @@ int main(int argc, char **argv) {
         if(cycle==2000 && i==2) r.axis->moveAbsolutePosition(10.3,.2,1,1);
         if(cycle==3000 && i==3) r.axis->moveVelocity(-.1,1,1);
         if(cycle==4000 && i==3) r.axis->stopMotion(0);
-        r.physical+=r.axis->getAxisStatusDataPtr()->currentVelocitySetpoint*.001;
+        r.physical+=r.axis->getAxisStatusDataPtr()->currentVelocitySetpoint*BENCH_DT;
         r.raw=static_cast<uint32_t>(std::llround(r.physical*1000));
         r.axis->execute(true);
         const auto *v=r.axis->getAxisStatusDataPtr();
@@ -82,8 +86,8 @@ int main(int argc, char **argv) {
     for(int cycle=0;cycle<cycles;++cycle) {
       for(size_t i=0;i<axes.size();++i) {
         auto &r=*axes[i];
-        if(moving && i<5) {
-          r.physical += r.axis->getAxisStatusDataPtr()->currentVelocitySetpoint*.001;
+        if(moving && i<(BENCH_AXES+1)/2) {
+          r.physical += r.axis->getAxisStatusDataPtr()->currentVelocitySetpoint*BENCH_DT;
           r.raw=static_cast<uint32_t>(std::llround(r.physical*1000));
         }
         r.axis->execute(true);
@@ -113,7 +117,12 @@ def build(tree, work):
     work.mkdir()
     sup=tree/'devEcmcSup'
     prefix=(tree/'tests/encoder-power/encoder_power_checks.cpp').read_text().split('int main() {',1)[0]
-    (work/'bench.cpp').write_text(prefix+MAIN)
+    constructor = '(&port,1,.001,ECMC_TRAPETZ)'
+    if prefix.count(constructor) != 1:
+        raise RuntimeError('Unsupported offline Rig constructor in selected revision')
+    prefix = prefix.replace(constructor, '(&port,1,BENCH_DT,ECMC_TRAPETZ)')
+    defines = f'#define BENCH_AXES {args.axes}\n#define BENCH_RATE {args.rate}\n#define BENCH_DT (1.0/BENCH_RATE)\n'
+    (work/'bench.cpp').write_text(defines+prefix+MAIN)
     sources=[tree/'tools/plc-test/offline/motion_support.cpp',sup/'main/ecmcError.cpp']
     sources += [sup/'com'/f'{n}.cpp' for n in ('ecmcDataLink','ecmcDataAccess','ecmcDataItem')]
     if (sup/'motion/ecmcExcitationManager.cpp').exists():
@@ -141,19 +150,19 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
     for name,revision in [('before',args.baseline),('after',args.candidate)]:
         revisions[name]=checkout(revision,work/(name+'-source'))
         binaries[name]=build(work/(name+'-source'),work/(name+'-build'))
-    result={'revisions':revisions,'axes':10,'sample_period_us':1000,
+    result={'revisions':revisions,'axes':args.axes,'sample_period_us':1000000/args.rate,
             'scope':'offline virtual motion axes only; no real EtherCAT/asyn transport'}
     for moving in (0,1):
         traces={}
         for mode in ('before','after'):
             output=subprocess.check_output([str(binaries[mode]),str(moving),'1'],text=True)
             traces[mode]=[line for line in output.splitlines() if line.startswith('TRACE ')]
-            if len(traces[mode])!=50000:
+            if len(traces[mode])!=(5000*args.axes):
                 raise RuntimeError('Incomplete axis execution trace')
         for index,(before,after) in enumerate(zip(traces['before'],traces['after'])):
             if before!=after:
                 raise RuntimeError(f'Axis trace mismatch at {index}: {before} != {after}')
-        result['moving_trace' if moving else 'idle_trace']={'matched_axis_cycles':50000}
+        result['moving_trace' if moving else 'idle_trace']={'matched_axis_cycles':(5000*args.axes)}
         samples={'before':[],'after':[]}
         checksums={}
         paired=[]
@@ -172,8 +181,9 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
         if abs(checksums['before']-checksums['after'])>1e-9:
             raise RuntimeError('Final encoder positions differ')
         med={k:statistics.median(v) for k,v in samples.items()}
-        result['five_moving_five_idle' if moving else 'ten_enabled_idle']={
+        result['mixed_moving_idle' if moving else 'enabled_idle']={
             'median_us_per_cycle':med,'paired_savings_us':statistics.median(paired),
             'motion_reduction_percent':100*(1-med['after']/med['before']),
+            'max_run_median_us':{k:max(v) for k,v in samples.items()},
             'run_medians_us':samples,'final_position_checksum':checksums}
     print(json.dumps(result,indent=2))
