@@ -229,6 +229,8 @@ int main() {
         double next=t.getNextPosSet();
         double delta=std::remainder(next-p,360.);
         assert(sign*delta>=-1e-12);
+        assert(std::abs(t.getNextVel()-delta/dt)<1e-8);
+        assert(std::abs(t.getNextVel())<=1+1e-12);
         travel+=delta; p=next;
       }
       assert(!t.getBusy() && t.getNextVel()==0);
