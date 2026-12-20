@@ -25,12 +25,12 @@ void ecmcLogAxisZeroGain(int, const char *, int) {}
 
 static double response(ecmcPIDController *controller,
                        double frequency,
-                       int cycles) {
+                       int cycles, double dt = .001) {
   constexpr double pi = 3.14159265358979323846;
   double inputEnergy = 0;
   double outputEnergy = 0;
   for (int sample = 0; sample < cycles; ++sample) {
-    const double input = std::sin(2 * pi * frequency * sample * .001);
+    const double input = std::sin(2 * pi * frequency * sample * dt);
     const double output = controller->control(input, 0);
     if (sample > cycles / 2) {
       inputEnergy += input * input;
@@ -113,6 +113,39 @@ int main() {
   controller.reset();
   CHECK(controller.control(1, .37) == .37);
   CHECK(controller.control(-1, .37) == .37);
+
+  // Low-frequency commissioning use cases at both supported sample rates.
+  for (double dt : {.001, .0005}) {
+    ecmcAxisData lowData;
+    lowData.status_.axisId = 2;
+    lowData.status_.sampleTime = dt;
+    lowData.status_.statusWord_.enable = true;
+    ecmcPIDController low(&port, lowData, dt);
+    low.setKp(1);
+    low.setKi(0);
+    low.setKd(0);
+    low.setKff(0);
+    for (double frequency : {1.0, 2.0, 4.0}) {
+      for (double q : {2.0, 5.0, 10.0}) {
+        CHECK(low.setNotch(frequency, q, true) == 0);
+        low.reset();
+        CHECK(low.control(.25, 0) == .25);
+        const int cycles = static_cast<int>(40 * q / (frequency * dt));
+        low.reset();
+        CHECK(response(&low, frequency, cycles, dt) < .02);
+        low.reset();
+        CHECK(response(&low, frequency * .2, cycles, dt) > .95);
+        low.reset();
+        for (int i = 0; i < cycles; ++i) {
+          const double output = low.control(.25, 0);
+          CHECK(std::isfinite(output));
+          CHECK(std::abs(output - .25) < 1e-6);
+        }
+        CHECK(low.setNotch(0, 0, false) == 0);
+        CHECK(low.control(-.37, 0) == -.37);
+      }
+    }
+  }
 
   std::cout << "controller notch checks passed\n";
 }
