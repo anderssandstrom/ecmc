@@ -281,6 +281,8 @@ double ecmcTrajectoryTrapetz::movePos(double currSetpoint,
   // respect deceleration rather than snapping to the new target.
   const double requested = prevStepSize * direction < 0 ? 0 : direction * limit;
   double next = moveVel(currSetpoint, prevStepSize, requested, trajBusy);
+  // A zero-speed sample during reversal is not position completion.
+  *trajBusy = remaining != 0 || thisStepSize_ != 0;
   if (std::abs(remaining) <= stepDEC_ &&
       std::abs(prevStepSize) <= stepDEC_ &&
       std::abs(remaining) <= stepACC_ &&
