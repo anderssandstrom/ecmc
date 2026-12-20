@@ -177,6 +177,65 @@ int main() {
       }
     }
   }
+  // Directional hardware-limit interlocks must stop motion into the limit
+  // and permit a subsequent move away from it.
+  for(double dt : {.001,.0005}) {
+    for(double sign : {-1.,1.}) {
+      ecmcAxisData d;
+      ecmcTrajectoryTrapetz t(d,dt);
+      d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+      t.setEnable(true); t.setAcc(2); t.setDec(1); t.setEmergDec(4);
+      t.setCurrentPosSet(0); t.setStartPos(0);
+      t.setMotionMode(ECMC_MOVE_MODE_VEL);
+      t.setTargetVel(sign*.05); assert(t.setExecute(true)==0);
+      double p=0;
+      for(int j=0;j<100;++j) p=t.getNextPosSet();
+      if(sign>0) d.interlocks_.fwdLimitInterlock=true;
+      else d.interlocks_.bwdLimitInterlock=true;
+      d.refreshInterlocks();
+      double v=std::abs(t.getNextVel());
+      for(int j=0;j<1000 && t.getBusy();++j) {
+        double next=t.getNextPosSet();
+        assert(sign*(next-p)>=-1e-14);
+        v=std::max(0.,v-dt);
+        assert(std::abs(std::abs(t.getNextVel())-v)<1e-12);
+        p=next;
+      }
+      assert(!t.getBusy() && t.getNextVel()==0);
+      t.setExecute(false); t.setStartPos(p);
+      t.setTargetVel(-sign*.05); assert(t.setExecute(true)==0);
+      for(int j=0;j<100;++j) t.getNextPosSet();
+      assert(std::abs(t.getNextVel()+sign*.05)<1e-12);
+    }
+  }
+  // Position moves crossing the modulo boundary in both directions.
+  for(double dt : {.001,.0005}) {
+    for(double sign : {-1.,1.}) {
+      ecmcAxisData d;
+      ecmcTrajectoryTrapetz t(d,dt);
+      d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+      d.control_.moduloRange=360;
+      d.control_.moduloType=sign>0?ECMC_MOD_MOTION_FWD:ECMC_MOD_MOTION_BWD;
+      const double start=sign>0?359.9:.1, target=sign>0?.1:359.9;
+      t.setEnable(true); t.setAcc(10); t.setDec(5); t.setEmergDec(20);
+      t.setCurrentPosSet(start); t.setStartPos(start);
+      t.setMotionMode(ECMC_MOVE_MODE_POS);
+      t.setTargetVel(1); t.setTargetPos(target);
+      assert(t.setExecute(true)==0);
+      double p=start, travel=0;
+      for(int j=0;j<10000 && t.getBusy();++j) {
+        double next=t.getNextPosSet();
+        double delta=std::remainder(next-p,360.);
+        assert(sign*delta>=-1e-12);
+        travel+=delta; p=next;
+      }
+      assert(!t.getBusy() && t.getNextVel()==0);
+      assert(std::abs(p-target)<1e-10);
+      assert(std::abs(travel-sign*.2)<1e-10);
+    }
+  }
   std::cout<<"Discrete trapezoidal regression passed\n";
 }
 '''
