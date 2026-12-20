@@ -473,8 +473,10 @@ bool ecmcTrajectoryBase::startPositionExcitation(
       !std::isfinite(targetDecelerationEmerg_) || targetDecelerationEmerg_ <= 0)
     return false;
   ecmcPositionExcitation candidate;
-  if (waveformMode < 0 || waveformMode > 2) return false;
-  const bool configured = waveformMode == 0 ?
+  if (waveformMode < 0 || waveformMode > 3) return false;
+  const bool configured = waveformMode == 3 ?
+      candidate.configureStep(invSampleTime_, amplitude, duration,
+                              maxOffset, maxVelocity, maxAcceleration) : waveformMode == 0 ?
       candidate.configure(invSampleTime_, frequency, amplitude, duration,
                           maxOffset, maxVelocity, maxAcceleration, rampSeconds) :
       candidate.configureBroadband(invSampleTime_, frequency, endFrequency,
@@ -502,6 +504,19 @@ bool ecmcTrajectoryBase::startPositionExcitation(
 
 void ecmcTrajectoryBase::stopPositionExcitation() {
   if (!excitation_ || !excitation_->active()) return;
+  if (excitation_->referenceStep()) {
+    // The reference discontinuity is not a physical velocity. Stop from
+    // encoder feedback, not the finite difference of the reference jump.
+    const double v = data_->status_.currentVelocityActual;
+    const double a = (v-data_->statusOld_.currentVelocityActual)*invSampleTime_;
+    if (!std::isfinite(data_->status_.currentPositionActual) ||
+        !std::isfinite(v) || !std::isfinite(a)) {
+      excitation_->abort(); setEnable(false); return;
+    }
+    currentPositionSetpoint_ = data_->status_.currentPositionActual;
+    currentVelocitySetpoint_ = v;
+    currentAccelerationSetpoint_ = a;
+  }
   excitation_->abort();
   excitationStopping_ = true;
   execute_ = false;
@@ -540,8 +555,11 @@ double ecmcTrajectoryBase::getNextPosSet() {
         setTargetPos(excitationOrigin_);
         execute_ = false;
       }
+      // A controller-reference step has no trajectory feed-forward impulse.
+      // Motion monitors see measured motion; the position reference jumps.
+      const bool step = excitation_->referenceStep();
       return updateSetpoint(excitationOrigin_ + sample.position,
-                            sample.velocity, sample.acceleration,
+                            step ? 0 : sample.velocity, step ? 0 : sample.acceleration,
                             excitation_->active());
     }
   }

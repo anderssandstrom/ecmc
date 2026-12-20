@@ -23,7 +23,8 @@ code = r'''
 enum { ECMC_DRV_MODE_CSV=0, ECMC_DRV_MODE_CSP=1 };
 struct PID {
   int calls=0, resets=0;
-  double control(double,double) { ++calls; return 2; }
+  double feedForward=0;
+  double control(double,double ff) { feedForward=ff; ++calls; return 2; }
   void reset() { ++resets; }
 };
 struct Drive {
@@ -47,7 +48,9 @@ struct Axis {
   } data_;
   PID pid, *cntrl_=&pid; Drive drive, *drv_=&drive; Monitor mon, *mon_=&mon;
   bool ready=true, encoderPowerEnablePending_=false;
-  bool backup=false;
+  bool backup=false, referenceStep=false, outputAllowed=true;
+  bool excitationReferenceStep() { return referenceStep; }
+  bool checkExcStepOutput(double) { return outputAllowed; }
   bool encoderPowerFeedbackReady() { return backup || (ready && !encoderPowerEnablePending_); }
   void step() { const bool axisEnabled=true, masterOK=true, excitationOutputAllowed=true;
 '''+branch+r'''
@@ -64,6 +67,11 @@ int main() {
   assert(a.drive.velocity==2 && a.pid.calls==2);
   a.ready=false; a.backup=true; a.encoderPowerEnablePending_=true;
   a.step(); assert(a.drive.velocity==2 && a.pid.calls==3);
+  Axis step;
+  step.referenceStep=true; step.data_.status_.currentVelocitySetpoint=50;
+  step.step(); assert(step.pid.feedForward==0 && step.drive.velocity==2);
+  step.outputAllowed=false;
+  step.step(); assert(step.drive.velocity==0 && step.pid.resets==1);
   // CSP holding must preserve the compensated command, not drop its offset.
   Axis csp; csp.data_.control_.drvMode=ECMC_DRV_MODE_CSP;
   csp.step(); assert(csp.drive.position==12 && csp.pid.calls==1);

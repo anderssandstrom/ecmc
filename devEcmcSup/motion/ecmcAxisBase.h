@@ -408,10 +408,14 @@ protected:
   void checkExcProtection();
   // Excludes pending auto-enable; retain the pre-sequencer result to guard
   // the final waveform/controlled-stop sample before drive output.
+  bool excitationReferenceStep() const {
+    return excitationTrajectoryActive() && traj_->excitation_->referenceStep();
+  }
   bool excitationTrajectoryActive() const {
     return excManager_ && traj_ && traj_->positionExcitationActive();
   }
   bool checkExcOutputProtection();
+  bool checkExcStepOutput(double output);
   bool startPositionExcitation(double frequency, double amplitude,
                                double duration, double maxOffset,
                                double maxVelocity, double maxAcceleration,

@@ -89,6 +89,40 @@ int main() {
     assert(!t.positionExcitationActive());
   }
 
+  // True sampled steps use the same trajectory lifecycle and stop path.
+  for(int abortCycle : {-1,100,250,251,500,750,751,900}) {
+    ecmcAxisData d;
+    TestTrajectory t(d,.001);
+    ecmcPositionExcitation g;
+    t.attach(g);
+    d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+    d.status_.statusWord_.homed=true;
+    d.status_.statusWord_.trajsource=d.status_.statusWord_.encsource=ECMC_DATA_SOURCE_INTERNAL;
+    d.control_.controlWord_.enableSoftLimitFwd=d.control_.controlWord_.enableSoftLimitBwd=true;
+    d.control_.softLimitFwd=2; d.control_.softLimitBwd=-2;
+    t.setEnable(true); t.setAcc(100); t.setDec(100); t.setEmergDec(200);
+    t.setCurrentPosSet(.5);
+    assert(t.startPositionExcitation(1,.05,1,.05,20,200,0,true,false,3));
+    assert(t.startPositionExcitation(1,.0001,1,.0001,1,200,0,false,false,3));
+    for(int i=0;i<=1000;++i) {
+      const double pos=t.getNextPosSet();
+      assert(std::abs(pos-(i>=250 && i<750?.5001:.5))<1e-12);
+      assert(t.getNextVel()==0 && t.getCurrentAcc()==0);
+      if(i==abortCycle) {
+        d.status_.currentPositionActual=pos;
+        d.status_.currentVelocityActual=.01;
+        d.statusOld_.currentVelocityActual=.01;
+        t.stopPositionExcitation();
+        for(int j=0;t.getBusy() && j<1000;++j) {
+          const double stopped=t.getNextPosSet();
+          assert(std::isfinite(stopped) && std::abs(stopped-.5)<.002);
+        }
+        break;
+      }
+    }
+    assert(!t.positionExcitationActive() && !t.getBusy());
+  }
+
   // Switch modes repeatedly on the same production trajectory and generator.
   ecmcAxisData d;
   TestTrajectory t(d,.001);

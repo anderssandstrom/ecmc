@@ -63,6 +63,34 @@ int main() {
       assert(trough < -.009);
 
     }
+    // Discrete step, two single-cycle edges, bounded discrete derivatives.
+    for (double rate : {500.,1000.,2000.}) {
+      Exc step;
+      const double amp=.0001, duration=2;
+      double v,a;
+      assert(Exc::stepBounds(rate,amp,v,a));
+      assert(step.configureStep(rate,amp,duration,amp,v*.99,a));
+      assert(step.configureStep(rate,amp,duration,amp,v,a*.99));
+      assert(step.configureStep(rate,amp,duration,amp,v,a));
+      assert(step.referenceStep() && step.start());
+      double previous=0, previousV=0;
+      int edges=0;
+      const int count=static_cast<int>(rate*duration), rise=count/4, fall=count-rise;
+      for(int i=0;i<=count;++i) {
+        const auto sample=step.nextSample();
+        const double expected=i>=rise && i<fall ? amp : 0;
+        assert(sample.position==expected);
+        assert(std::abs(sample.velocity-(sample.position-previous)*rate)<1e-12);
+        assert(std::abs(sample.acceleration-(sample.velocity-previousV)*rate)<1e-9);
+        assert(std::abs(sample.velocity)<=v && std::abs(sample.acceleration)<=a);
+        if(sample.position!=previous) ++edges;
+        if(i<count) assert(step.phase()==(i<rise?1:i<fall?2:3));
+        previous=sample.position; previousV=sample.velocity;
+      }
+      assert(edges==2 && step.completed());
+      assert(step.configure(1000,5,.001,2,.01,1,20,.2));
+      assert(!step.referenceStep());
+    }
     const double trap = Exc::stoppingMargin(2, 0, 4, 0, .001, .01);
     assert(std::abs(trap - .512) < 1e-12);
     const double jerk = Exc::stoppingMargin(2, 0, 4, 40, .001, .01);

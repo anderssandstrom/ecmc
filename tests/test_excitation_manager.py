@@ -11,7 +11,7 @@ cc=[os.environ.get('CXX','c++'),'-std=c++17']
 with tempfile.TemporaryDirectory() as d:
     tmp=Path(d)
     code='#include "ecmcAxisBase.h"\n#include "ecmcExcitationManager.h"\n'
-    for sig in ('asynStatus ecmcAxisBase::writeExcCommand(', 'void ecmcAxisBase::checkExcProtection()', 'void ecmcAxisBase::refreshExcStatus()', 'bool ecmcAxisBase::positionExcitationActive()', 'bool ecmcAxisBase::startPositionExcitation(', 'void ecmcAxisBase::abortPositionExcitation()', 'bool ecmcAxisBase::checkExcOutputProtection()'):
+    for sig in ('asynStatus ecmcAxisBase::writeExcCommand(', 'void ecmcAxisBase::checkExcProtection()', 'void ecmcAxisBase::refreshExcStatus()', 'bool ecmcAxisBase::positionExcitationActive()', 'bool ecmcAxisBase::startPositionExcitation(', 'void ecmcAxisBase::abortPositionExcitation()', 'bool ecmcAxisBase::checkExcOutputProtection()', 'bool ecmcAxisBase::checkExcStepOutput('):
         code+=method(sig)+'\n'
     (tmp/'integration.cpp').write_text(code)
     subprocess.run(cc+args+['-fsyntax-only',str(tmp/'integration.cpp'),str(sup/'motion/ecmcExcitationManager.cpp'),str(sup/'motion/ecmcAxisReal.cpp')],check=True)
@@ -42,23 +42,36 @@ public:
   Trajectory trajectory, *traj_=&trajectory;
   int state=0, commands=0, currentTrajType_=0;
   bool feedback=true;
-  struct { struct { double currentPositionActual=0, currentPositionSetpoint=0; } status_;
+  struct { struct { double currentPositionActual=0, currentPositionSetpoint=0, currentVelocityActual=0; } status_, statusOld_;
     struct { double softLimitBwd=-1,softLimitFwd=1; } control_; } data_;
   bool encoderPowerFeedbackReady() { return feedback; }
   void checkExcProtection();
   bool checkExcOutputProtection();
+  bool checkExcStepOutput(double output);
   bool excitationTrajectoryActive() const;
+  bool excitationReferenceStep() const;
   void abortPositionExcitation();
   int reason() { return excManager_->excAbortReason_; }
   void prepareProtection() {
+    traj_->excitation_->abort();
     excManager_->excMinPos_=-1; excManager_->excMaxPos_=1;
     excManager_->excitationMaxFollowingError_=.1;
+    excManager_->excWaveformMode_=0; excManager_->excMaxVel_=20; excManager_->excMaxAcc_=200;
     excManager_->excAbortReason_=0;
     traj_->stopping=false; traj_->pos=traj_->vel=traj_->acc=0;
-    data_.status_.currentPositionActual=0; feedback=true;
+    data_.status_.currentPositionActual=0; data_.status_.currentPositionSetpoint=0;
+    data_.status_.currentVelocityActual=data_.statusOld_.currentVelocityActual=0; feedback=true;
     autoEnableRequest_=false; busy=true; state=2;
     assert(traj_->excitation_->configure(1000,5,.001,2,.001,1,20,.2));
     assert(traj_->excitation_->start());
+  }
+  void prepareStep() {
+    prepareProtection();
+    traj_->excitation_->abort();
+    excManager_->excWaveformMode_=3;
+    assert(traj_->excitation_->configureStep(1000,.05,1,.05,20,200));
+    assert(traj_->excitation_->start());
+    data_.status_.currentPositionSetpoint=.05;
   }
   bool getBusy() { return busy; }
   bool getTrajBusy() { return busy; }
@@ -84,7 +97,11 @@ app_mode_type appModeStat=ECMC_MODE_CONFIG;
     start=header.index('  bool excitationTrajectoryActive() const {')
     guard=header[start:header.index('\n  }',start)+4]
     fake += guard.replace('bool excitationTrajectoryActive()', 'bool ecmcAxisBase::excitationTrajectoryActive()')+'\n'
+    start=header.index('  bool excitationReferenceStep() const {')
+    step_guard=header[start:header.index('\n  }',start)+4]
+    fake += step_guard.replace('bool excitationReferenceStep()', 'bool ecmcAxisBase::excitationReferenceStep()')+'\n'
     fake += method('bool ecmcAxisBase::checkExcOutputProtection()')+'\n'
+    fake += method('bool ecmcAxisBase::checkExcStepOutput(')+'\n'
     fake += method('void ecmcAxisBase::checkExcProtection()')+'\n'+method('void ecmcAxisBase::abortPositionExcitation()')+'\n'
     code=(sup/'motion/ecmcExcitationManager.cpp').read_text().replace('#include "ecmcAxisBase.h"','')
     test=r'''
@@ -126,6 +143,31 @@ int main() {
     axis.autoEnableRequest_=false; axis.busy=false; axis.state=4; ecmcExcitation.cycle();
   }
   assert(write("mcu.exc.axis",1)==asynSuccess);
+  a.prepareProtection();
+  assert(!a.excitationReferenceStep());
+  a.traj_->excitation_->abort();
+  assert(a.traj_->excitation_->configureStep(1000,.0001,1,.001,1,200));
+  assert(a.traj_->excitation_->start());
+  assert(a.excitationReferenceStep());
+  a.abortPositionExcitation();
+  assert(a.excitationReferenceStep()); // suppress feed-forward through controlled stop
+  a.traj_->stopping=false;
+  assert(!a.excitationReferenceStep());
+  for (int fault=0;fault<6;++fault) {
+    a.prepareStep();
+    if(fault==1) a.data_.status_.currentVelocityActual=a.data_.statusOld_.currentVelocityActual=21;
+    if(fault==2) a.data_.status_.currentVelocityActual=.3;
+    if(fault==3) a.data_.status_.currentVelocityActual=std::nan("");
+    if(fault==4) a.data_.status_.currentPositionActual=a.data_.status_.currentPositionSetpoint=.99;
+    if(fault==5) a.data_.status_.currentPositionSetpoint=.2;
+    assert(a.checkExcOutputProtection()==(fault==0));
+    const int reasons[]={0,25,26,3,5,4};
+    assert(a.reason()==reasons[fault]);
+  }
+  a.prepareStep();
+  assert(a.checkExcStepOutput(19));
+  assert(!a.checkExcStepOutput(21));
+  assert(a.reason()==25 && !a.busy);
   for (int fault=0;fault<4;++fault) {
     a.prepareProtection();
     if (fault==0) a.feedback=false;

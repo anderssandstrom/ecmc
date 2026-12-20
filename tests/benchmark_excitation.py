@@ -21,7 +21,7 @@ public:
  void attach(ecmcPositionExcitation &g) { excitation_=&g; }
 };
 int main() {
- for (int mode : {-1,0,1,2}) {
+ for (int mode : {-1,0,1,2,3}) {
   ecmcAxisData d; Trajectory t(d,.001); ecmcPositionExcitation g;
   d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
   d.status_.statusWord_.homed=true;
@@ -29,7 +29,7 @@ int main() {
   d.control_.controlWord_.enableSoftLimitFwd=d.control_.controlWord_.enableSoftLimitBwd=true;
   d.control_.softLimitFwd=1; d.control_.softLimitBwd=-1;
   t.setEnable(true); t.setAcc(100); t.setDec(100); t.setEmergDec(200);
-  if (mode>=0) { t.attach(g); assert(t.startPositionExcitation(5,.001,1000,.001,1,20,.2,false,false,mode,10)); }
+  if (mode>=0) { t.attach(g); assert(t.startPositionExcitation(5,mode==3?.00001:.001,1000,.001,1,20,.2,false,false,mode,10)); }
   const auto count=allocations;
   const auto start=std::chrono::steady_clock::now();
   double sum=0;

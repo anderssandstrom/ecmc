@@ -177,6 +177,39 @@ class ecmcPositionExcitation {
     return true;
   }
 
+  // A sampled reference step: baseline for 1/4 duration, high for 1/2,
+  // then return and observe for 1/4. Derivatives are finite differences
+  // for diagnostics only; never feed these impulses forward or use them
+  // to limit a reference step. Axis protection uses measured motion.
+  static bool stepBounds(double sampleRate, double amplitude,
+                         double &velocity, double &acceleration) {
+    if (!std::isfinite(sampleRate) || !std::isfinite(amplitude) ||
+        sampleRate <= 0 || amplitude <= 0) return false;
+    velocity = amplitude * sampleRate;
+    acceleration = velocity * sampleRate;
+    return std::isfinite(velocity) && std::isfinite(acceleration);
+  }
+  bool configureStep(double sampleRate, double amplitude, double duration,
+                     double maxOffset, double maxVelocity, double maxAcceleration) {
+    if (active_) return false;
+    count_ = 0;
+    double v, a;
+    const double samples = sampleRate * duration;
+    if (!stepBounds(sampleRate, amplitude, v, a) ||
+        !std::isfinite(samples) || samples < 20 || samples > 2000000 ||
+        std::abs(samples-std::round(samples)) > 1e-9 ||
+        !std::isfinite(maxOffset) || !std::isfinite(maxVelocity) ||
+        !std::isfinite(maxAcceleration) || amplitude > maxOffset ||
+        maxVelocity <= 0 || maxAcceleration <= 0) return false;
+    count_ = static_cast<std::size_t>(std::round(samples));
+    rampCount_ = count_ / 4;
+    amplitude_ = amplitude;
+    sampleRate_ = sampleRate;
+    mode_ = 3;
+    return true;
+  }
+  bool referenceStep() const { return mode_ == 3; }
+
   bool start() {
     if (active_ || !count_) return false;
     index_ = 0;
@@ -193,6 +226,10 @@ class ecmcPositionExcitation {
   bool completed() const { return completed_; }
   int phase() const {
     if (!active_) return 0;
+    if (mode_ == 3) {
+      if (index_ <= rampCount_) return 1;
+      return index_ <= count_ - rampCount_ ? 2 : 3;
+    }
     if (index_ <= rampCount_) return 1;
     if (index_ <= count_ - rampCount_) return 2;
     return 3;
@@ -208,6 +245,15 @@ class ecmcPositionExcitation {
       return {0, 0, 0};
     }
     const std::size_t i = index_++;
+    if (mode_ == 3) {
+      const std::size_t fall = count_ - rampCount_;
+      const double p = i >= rampCount_ && i < fall ? amplitude_ : 0;
+      const double v = i == rampCount_ ? amplitude_*sampleRate_ :
+                       i == fall ? -amplitude_*sampleRate_ : 0;
+      const double a = (i == rampCount_ || i == fall+1) ? amplitude_*sampleRate_*sampleRate_ :
+                       (i == rampCount_+1 || i == fall) ? -amplitude_*sampleRate_*sampleRate_ : 0;
+      return {p, v, a};
+    }
     double p, v, a;
     if (mode_ == 1) {
       p = amplitude_; v = 0; a = 0;

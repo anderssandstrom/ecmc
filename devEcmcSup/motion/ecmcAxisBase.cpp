@@ -1622,6 +1622,7 @@ void ecmcAxisBase::checkExcProtection() {
     abortPositionExcitation();
     return;
   }
+  if (traj_->excitation_->referenceStep()) return; // fresh measured-motion check after sequencer
   const double v = traj_->getNextVel();
   const double a = traj_->getCurrentAcc();
   const double jerk = currentTrajType_ == ECMC_S_CURVE ? traj_->getJerk() : 0;
@@ -1645,8 +1646,41 @@ bool ecmcAxisBase::checkExcOutputProtection() {
   const bool feedbackValid = encoderPowerFeedbackReady() &&
       std::isfinite(actual) && std::isfinite(reference);
   if (feedbackValid && actual >= low && actual <= high &&
-      reference >= low && reference <= high) return true;
+      reference >= low && reference <= high) {
+    if (excManager_->excWaveformMode_ != 3) return true;
+    const double v = data_.status_.currentVelocityActual;
+    const double a = (v-data_.statusOld_.currentVelocityActual)/traj_->getSampleTime();
+    if (!std::isfinite(v) || !std::isfinite(a)) {
+      excManager_->excAbortReason_ = 3;
+      abortPositionExcitation(); setEnable(false); return false;
+    }
+    int reason = 0;
+    if (std::abs(actual-reference) > excManager_->excitationMaxFollowingError_) reason = 4;
+    else if (std::abs(v) > excManager_->excMaxVel_) reason = 25;
+    else if (std::abs(a) > excManager_->excMaxAcc_) reason = 26;
+    const double jerk = currentTrajType_ == ECMC_S_CURVE ? traj_->getJerk() : 0;
+    const double margin = ecmcPositionExcitation::stoppingMargin(std::abs(v), std::abs(a),
+        std::min(traj_->getDec(),traj_->getEmergDec()), jerk,
+        traj_->getSampleTime(), excManager_->excitationMaxFollowingError_);
+    if (!reason && (margin < 0 || (currentTrajType_ == ECMC_S_CURVE && !(jerk > 0)) ||
+        actual-margin < low || actual+margin > high)) reason = 5;
+    if (!reason) return true;
+    excManager_->excAbortReason_ = reason;
+    abortPositionExcitation();
+    return false;
+  }
   excManager_->excAbortReason_ = feedbackValid ? 2 : 3;
+  abortPositionExcitation();
+  setEnable(false);
+  return false;
+}
+
+bool ecmcAxisBase::checkExcStepOutput(double output) {
+  if (!excManager_ || excManager_->excWaveformMode_ != 3 ||
+      !(excitationTrajectoryActive() || (excManager_->excState_ >= 1 && excManager_->excState_ <= 3)))
+    return true;
+  if (std::isfinite(output) && std::abs(output) <= excManager_->excMaxVel_) return true;
+  excManager_->excAbortReason_ = std::isfinite(output) ? 25 : 3;
   abortPositionExcitation();
   setEnable(false);
   return false;
@@ -1755,7 +1789,13 @@ bool ecmcAxisBase::startPositionExcitation(
   double waveformVelocity, waveformAcceleration;
   const int waveformMode = static_cast<int>(excManager_->excWaveformMode_);
   const double rate = 1.0 / traj_->getSampleTime();
-  const bool boundsValid = waveformMode == 0 ?
+  if (waveformMode == 3 && amplitude +
+      std::abs(status.currentPositionActual-status.currentPositionSetpoint) > maxFollowingError)
+    return reject(18);
+  waveformVelocity = std::abs(status.currentVelocityActual);
+  waveformAcceleration = 0;
+  const bool boundsValid = waveformMode == 3 ?
+      std::isfinite(waveformVelocity) : waveformMode == 0 ?
       ecmcPositionExcitation::waveformBounds(rate, frequency, amplitude, rampSeconds,
           waveformVelocity, waveformAcceleration) :
       ecmcPositionExcitation::broadbandBounds(rate, frequency, excManager_->excEndFreq_, amplitude,

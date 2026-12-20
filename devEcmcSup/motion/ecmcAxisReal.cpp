@@ -588,7 +588,11 @@ void ecmcAxisReal::execute(bool masterOK) {
         cntrOutput = 0;
       } else {
         cntrOutput = cntrl_->control(data_.status_.cntrlError,
-                                     data_.status_.currentVelocitySetpoint);
+                                     excitationReferenceStep() ? 0 : data_.status_.currentVelocitySetpoint);
+      }
+      if (!checkExcStepOutput(cntrOutput)) {
+        cntrl_->reset();
+        cntrOutput = 0;
       }
       drv_->setVelSet(cntrOutput);  // Actual control
     } else if (data_.control_.drvMode == ECMC_DRV_MODE_CSP){

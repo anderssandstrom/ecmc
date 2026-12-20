@@ -193,7 +193,7 @@ asynStatus ecmcExcitationManager::writeExcWave(unsigned index, void *data,
   memcpy(&value, data, sizeof(value));
   if (!std::isfinite(value) || value < 0 ||
       ((index == 1 || index == 2 || index == 5) && value == 0) ||
-      (index == 4 && (value > 2 || value != std::floor(value))))
+      (index == 4 && (value > 3 || value != std::floor(value))))
     return asynError;
   double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_,
                       &excWaveformMode_, &excEndFreq_};
