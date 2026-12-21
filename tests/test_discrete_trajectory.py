@@ -416,6 +416,99 @@ int main() {
             assert(std::abs(travel-expected)<=step*1e-6L);
             for(int j=0;j<10;++j) assert(t.getNextPosSet()==target);
           }
+  // Retarget before or after the first representable displacement.
+  // Include a request to return to the original coordinate while the
+  // published position still equals that coordinate.
+  for(double dt : {.001,.0005})
+    for(double origin : {-1e9,-1e6,1e6,1e9})
+      for(double sign : {-1.,1.})
+        for(int phase : {1,5,21})
+          for(int destination : {-3,0,50}) {
+            ecmcAxisData d;
+            ecmcTrajectoryTrapetz t(d,dt);
+            d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+            d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+            const double ulp=std::abs(std::nextafter(origin,origin+sign)-origin);
+            const double step=.17*ulp, v=step/dt;
+            t.setEnable(true); t.setAcc(4*v/dt); t.setDec(4*v/dt);
+            t.setEmergDec(8*v/dt);
+            t.setCurrentPosSet(origin); t.setStartPos(origin);
+            t.setMotionMode(ECMC_MOVE_MODE_POS);
+            t.setTargetVel(v); t.setTargetPos(origin+sign*64*ulp);
+            assert(t.setExecute(true)==0);
+            long double travel=0;
+            for(int j=0;j<phase;++j) {
+              t.getNextPosSet();
+              travel+=static_cast<long double>(t.getNextVel())*dt;
+            }
+            const double target=origin+sign*destination*ulp;
+            t.setTargetPos(target);
+            double p=t.getCurrentPosSet(), prev=t.getNextVel();
+            for(int j=0;j<2000 && t.getBusy();++j) {
+              p=t.getNextPosSet();
+              const double velocity=t.getNextVel();
+              assert(std::isfinite(p) && std::isfinite(velocity));
+              assert(std::abs(velocity)<=v*(1+1e-12));
+              assert(std::abs(velocity-prev)<=4*v*(1+1e-12));
+              travel+=static_cast<long double>(velocity)*dt;
+              prev=velocity;
+            }
+            assert(!t.getBusy() && t.getNextVel()==0 && p==target);
+            const long double expected=static_cast<long double>(target)-origin;
+            assert(std::abs(travel-expected)<=step*1e-6L);
+            for(int j=0;j<10;++j) assert(t.getNextPosSet()==target);
+          }
+  // Directional and emergency interlocks must operate even when the
+  // coordinate rounding hides all movement in the first motion sample.
+  for(double dt : {.001,.0005})
+    for(double origin : {-1e9,-1e6,1e6,1e9})
+      for(double sign : {-1.,1.})
+        for(bool positionMode : {false,true})
+          for(bool emergency : {false,true})
+            for(int phase : {1,4}) {
+              ecmcAxisData d;
+              ecmcTrajectoryTrapetz t(d,dt);
+              d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+              d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+              const double ulp=std::abs(std::nextafter(origin,origin+sign)-origin);
+              const double step=.17*ulp, v=step/dt;
+              const double dec=v/(4*dt), emergDec=v/(2*dt);
+              t.setEnable(true); t.setAcc(4*v/dt); t.setDec(dec);
+              t.setEmergDec(emergDec);
+              t.setCurrentPosSet(origin); t.setStartPos(origin);
+              t.setMotionMode(positionMode?ECMC_MOVE_MODE_POS:ECMC_MOVE_MODE_VEL);
+              t.setTargetVel(positionMode?v:sign*v);
+              if(positionMode) t.setTargetPos(origin+sign*64*ulp);
+              assert(t.setExecute(true)==0);
+              long double travel=0;
+              double p=origin;
+              for(int j=0;j<phase;++j) {
+                p=t.getNextPosSet();
+                travel+=static_cast<long double>(t.getNextVel())*dt;
+              }
+              if(phase==1) assert(p==origin && t.getNextVel()!=0);
+              if(emergency) d.interlocks_.safetyInterlock=true;
+              else if(sign>0) d.interlocks_.fwdLimitInterlock=true;
+              else d.interlocks_.bwdLimitInterlock=true;
+              assert(d.refreshInterlocks()==(emergency?ECMC_STOP_MODE_EMERGENCY:
+                                                        ECMC_STOP_MODE_NORMAL));
+              double speed=std::abs(t.getNextVel());
+              for(int j=0;j<100 && t.getBusy();++j) {
+                const double next=t.getNextPosSet();
+                speed=std::max(0.,speed-(emergency?emergDec:dec)*dt);
+                assert(sign*(next-p)>=0);
+                assert(std::abs(t.getNextVel()-sign*speed)<=v*1e-12);
+                travel+=static_cast<long double>(t.getNextVel())*dt;
+                p=next;
+              }
+              assert(!t.getBusy() && t.getNextVel()==0);
+              // STOP has no prescribed absolute endpoint: the rounded
+              // position must be within half a coordinate ULP of the integral.
+              assert(std::abs((static_cast<long double>(p)-origin)-travel)
+                     <=ulp*.500001L);
+              d.clearInterlocks();
+              for(int j=0;j<10;++j) assert(t.getNextPosSet()==p);
+            }
   // Explicit re-reference must discard fractional displacement from old origin.
   for(double dt : {.001,.0005}) for(double sign : {-1.,1.}) {
     ecmcAxisData d;
