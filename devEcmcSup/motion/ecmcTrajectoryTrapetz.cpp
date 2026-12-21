@@ -72,7 +72,16 @@ void ecmcTrajectoryTrapetz::initTraj() {
   }
 }
 
+double ecmcTrajectoryTrapetz::integrateAcceptedStep(double position) {
+  if (thisStepSize_ == 0) return position;
+  const double corrected = thisStepSize_ - positionCompensation_;
+  const double next = position + corrected;
+  positionCompensation_ = (next - position) - corrected;
+  return next;
+}
+
 void ecmcTrajectoryTrapetz::setCurrentPosSet(double posSet) {
+  positionCompensation_ = 0;
   prevStepSize_                 = 0;
   localCurrentPositionSetpoint_ = posSet;
   ecmcTrajectoryBase::setCurrentPosSet(posSet);
@@ -95,6 +104,7 @@ double ecmcTrajectoryTrapetz::internalTraj(double *actVelocity,
     localBusy_ = !stopped;
     if (stopped) thisStepSize_ = 0;
     prevStepSize_ = thisStepSize_;
+    posSetTemp = integrateAcceptedStep(localCurrentPositionSetpoint_);
     localCurrentPositionSetpoint_ = posSetTemp;
     *actAcceleration = (*actVelocity - currentVelocitySetpoint_) *
                        invSampleTime_;
@@ -142,6 +152,7 @@ double ecmcTrajectoryTrapetz::internalTraj(double *actVelocity,
   const motionDirection nextDir = thisStepSize_ > 0 ? ECMC_DIR_FORWARD :
     (thisStepSize_ < 0 ? ECMC_DIR_BACKWARD : ECMC_DIR_STANDSTILL);
 
+  bool stopApplied = false;
   // Stop ramp when running external
   const bool externalSourceStopTraj =
     statusWord.trajsource != ECMC_DATA_SOURCE_INTERNAL;
@@ -152,6 +163,7 @@ double ecmcTrajectoryTrapetz::internalTraj(double *actVelocity,
       ((nextDir == ECMC_DIR_FORWARD) &&
        interlocks.trajSummaryInterlockFWD)) {
 
+    stopApplied = true;
     posSetTemp = moveStop(interlocks.currStopMode,
                           localCurrentPositionSetpoint_,
                           prevStepSize_,
@@ -166,6 +178,16 @@ double ecmcTrajectoryTrapetz::internalTraj(double *actVelocity,
     }
   }
 
+  // Integrate only the accepted step, after interlock arbitration.
+  // Preserve exact endpoint snapping for position moves.
+  if (!stopApplied && motionMode_ == ECMC_MOVE_MODE_POS &&
+      posSetTemp == targetPositionLocal_) {
+    positionCompensation_ = 0;
+  } else {
+    posSetTemp = integrateAcceptedStep(localCurrentPositionSetpoint_);
+    if (motionMode_ == ECMC_MOVE_MODE_VEL && !stopApplied)
+      posSetTemp = checkModuloPos(posSetTemp);
+  }
   *trajBusy                     = localBusy_;
   prevStepSize_                 = thisStepSize_;
   localCurrentPositionSetpoint_ = posSetTemp;
@@ -360,6 +382,8 @@ double ecmcTrajectoryTrapetz::distToStop(double vel) {
 }
 
 void ecmcTrajectoryTrapetz::setTargetPosLocal(double pos) {
+  if (localCurrentPositionSetpoint_ != currentPositionSetpoint_)
+    positionCompensation_ = 0;
   localCurrentPositionSetpoint_ = currentPositionSetpoint_;
   targetPositionLocal_          = pos;
 }
@@ -395,6 +419,7 @@ void ecmcTrajectoryTrapetz::setEnable(bool enable) {
   ecmcTrajectoryBase::setEnable(enable);
 
   if (!enableOld_ && enable) {
+    positionCompensation_ = 0;
     prevStepSize_ = 0;
   }
 }
@@ -404,6 +429,7 @@ int ecmcTrajectoryTrapetz::initStopRamp(double currentPos,
                                         double currentAcc) {
   initTraj();
   ecmcTrajectoryBase::initStopRamp(currentPos, currentVel, currentAcc);
+  positionCompensation_ = 0;
   localCurrentPositionSetpoint_ = currentPos;
   prevStepSize_                 = currentVel * sampleTime_;
   stepNOM_                      = std::abs(currentVel) * sampleTime_;
