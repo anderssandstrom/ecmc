@@ -345,6 +345,31 @@ int main() {
         for(int j=0;j<100;++j) t.getNextPosSet();
         assert(std::abs(t.getNextVel()+sign*.05)<1e-12);
       }
+  // Sub-ULP integration: individual steps are smaller than the coordinate
+  // spacing, but their cumulative displacement is readily representable.
+  for(double dt : {.001,.0005}) for(double origin : {-1e6,1e6})
+    for(double sign : {-1.,1.}) {
+      ecmcAxisData d;
+      ecmcTrajectoryTrapetz t(d,dt);
+      d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+      t.setEnable(true); t.setAcc(1e-3); t.setDec(1e-3); t.setEmergDec(4e-3);
+      t.setCurrentPosSet(origin); t.setStartPos(origin);
+      t.setMotionMode(ECMC_MOVE_MODE_VEL);
+      const double v=sign*1e-8;
+      t.setTargetVel(v); assert(t.setExecute(true)==0);
+      const double ulp=std::abs(std::nextafter(origin,origin+sign)-origin);
+      assert(std::abs(v*dt)<ulp/2);
+      double p=origin;
+      const int cycles=10000;
+      for(int j=0;j<cycles;++j) {
+        const double next=t.getNextPosSet();
+        assert(sign*(next-p)>=0);
+        assert(std::abs(t.getNextVel()-v)<1e-18);
+        p=next;
+      }
+      assert(std::abs((p-origin)-v*dt*cycles)<=2*ulp);
+    }
   // Public braking estimate retains the RC2 continuous-time convention.
   for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
     for(double scale : {1e-9,1e-3,1.,100.}) {
