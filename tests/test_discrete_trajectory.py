@@ -370,6 +370,52 @@ int main() {
       }
       assert(std::abs((p-origin)-v*dt*cycles)<=2*ulp);
     }
+  // A rounded position reaching the target is not sufficient for completion:
+  // the integral of the commanded velocity must also reach that target.
+  // Test absolute moves spanning one to many representable position increments.
+  for(double dt : {.001,.0005})
+    for(double origin : {-1e9,-1e6,1e6,1e9})
+      for(double sign : {-1.,1.})
+        for(int increments : {1,3,16,64})
+          for(double fraction : {.125,.17,.4}) {
+            ecmcAxisData d;
+            ecmcTrajectoryTrapetz t(d,dt);
+            d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+            d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+            const double ulp=std::abs(std::nextafter(origin,origin+sign)-origin);
+            const double target=origin+sign*increments*ulp;
+            const double step=fraction*ulp;
+            const double v=step/dt;
+            t.setEnable(true);
+            t.setAcc(4*v/dt); t.setDec(4*v/dt); t.setEmergDec(8*v/dt);
+            t.setCurrentPosSet(origin); t.setStartPos(origin);
+            t.setMotionMode(ECMC_MOVE_MODE_POS);
+            t.setTargetVel(v); t.setTargetPos(target);
+            assert(t.setExecute(true)==0);
+            long double travel=0;
+            double p=origin;
+            for(int j=0;j<2000 && t.getBusy();++j) {
+              const double next=t.getNextPosSet();
+              const double velo=t.getNextVel();
+              assert(std::isfinite(next) && std::isfinite(velo));
+              assert(sign*(next-p)>=0);
+              assert(sign*(next-target)<=0);
+              assert(sign*velo>=0 && std::abs(velo)<=v*(1+1e-12));
+              travel+=static_cast<long double>(velo)*dt;
+              p=next;
+            }
+            assert(!t.getBusy() && t.getNextVel()==0 && p==target);
+            // Use a relative-coordinate integral so the assertion itself
+            // does not lose sub-ULP motion through large-coordinate addition.
+            const long double expected=static_cast<long double>(target)-origin;
+            if(std::abs(travel-expected)>step*1e-6L)
+              std::cerr<<"Sub-ULP endpoint integral mismatch: dt="<<dt
+                       <<" origin="<<origin<<" fraction="<<fraction
+                       <<" increments="<<increments<<" travel="<<travel
+                       <<" expected="<<expected<<"\n";
+            assert(std::abs(travel-expected)<=step*1e-6L);
+            for(int j=0;j<10;++j) assert(t.getNextPosSet()==target);
+          }
   // Explicit re-reference must discard fractional displacement from old origin.
   for(double dt : {.001,.0005}) for(double sign : {-1.,1.}) {
     ecmcAxisData d;
