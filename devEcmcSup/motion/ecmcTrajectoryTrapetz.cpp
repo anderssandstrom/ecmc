@@ -353,7 +353,10 @@ double ecmcTrajectoryTrapetz::moveStop(stopMode stopMode,
 double ecmcTrajectoryTrapetz::distToStop(double vel) {
   // double d = 0.5 * vel * vel / targetDeceleration_ + std::abs(vel * sampleTime_);
   // return vel > 0 ? d : -d ;
-  return std::copysign(discreteStop(std::abs(vel * sampleTime_), stepDEC_), vel);
+  // Preserve the legacy externally reported conservative stopping estimate.
+  // Position planning uses the discrete admissible-step envelope separately.
+  (void)vel;
+  return prevStepSize_ * std::abs(prevStepSize_ / stepDEC_ / 2);
 }
 
 void ecmcTrajectoryTrapetz::setTargetPosLocal(double pos) {
