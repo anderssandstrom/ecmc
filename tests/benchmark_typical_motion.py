@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
         if(positionWorkload && cycle%1000==999) {
           const double target=(cycle/1000)%2==0 ? 10.02 : 10.0;
           CHECK(!r.axis->getBusy());
-          CHECK(std::abs(r.axis->getAxisStatusDataPtr()->currentPositionSetpoint-target)<1e-9);
+          CHECK(std::abs(r.axis->getAxisStatusDataPtr()->currentPositionSetpoint-target)<=BENCH_ENDPOINT_TOL);
         }
         const auto *v=r.axis->getAxisStatusDataPtr();
         std::cout<<"TRACE "<<cycle<<" "<<i<<" "<<v->currentPositionActual<<" "
@@ -121,7 +121,7 @@ int main(int argc, char **argv) {
       for(auto &r:axes) {
         CHECK(!r->axis->getErrorID());
         CHECK(!r->axis->getBusy());
-        CHECK(std::abs(r->axis->getAxisStatusDataPtr()->currentPositionSetpoint-target)<1e-9);
+        CHECK(std::abs(r->axis->getAxisStatusDataPtr()->currentPositionSetpoint-target)<=BENCH_ENDPOINT_TOL);
         CHECK(std::abs(r->axis->getAxisStatusDataPtr()->currentVelocitySetpoint)<1e-12);
         CHECK(std::abs(r->axis->getPrimEnc()->getActPos()-target)<=.002);
       }
@@ -144,7 +144,7 @@ def checkout(revision, target):
         tar.extractall(target, filter='data')
     return sha
 
-def build(tree, work):
+def build(tree, work, baseline=False):
     work.mkdir()
     sup=tree/'devEcmcSup'
     prefix=(tree/'tests/encoder-power/encoder_power_checks.cpp').read_text().split('int main() {',1)[0]
@@ -153,6 +153,10 @@ def build(tree, work):
         raise RuntimeError('Unsupported offline Rig constructor in selected revision')
     prefix = prefix.replace(constructor, '(&port,1,BENCH_DT,ECMC_TRAPETZ)')
     defines = f'#define BENCH_AXES {args.axes}\n#define BENCH_RATE {args.rate}\n#define BENCH_DT (1.0/BENCH_RATE)\n'
+    # RC2 may stop short of the exact setpoint; permit at most one simulated
+    # encoder count (scale 1/1000). The candidate must still reach the target.
+    endpoint_tol = .001 if baseline and args.allow_trajectory_differences else 1e-9
+    defines += f'#define BENCH_ENDPOINT_TOL {endpoint_tol}\n'
     (work/'bench.cpp').write_text(defines+prefix+MAIN)
     sources=[tree/'tools/plc-test/offline/motion_support.cpp',sup/'main/ecmcError.cpp']
     sources += [sup/'com'/f'{n}.cpp' for n in ('ecmcDataLink','ecmcDataAccess','ecmcDataItem')]
@@ -180,7 +184,7 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
     binaries={}
     for name,revision in [('before',args.baseline),('after',args.candidate)]:
         revisions[name]=checkout(revision,work/(name+'-source'))
-        binaries[name]=build(work/(name+'-source'),work/(name+'-build'))
+        binaries[name]=build(work/(name+'-source'),work/(name+'-build'),baseline=(name=='before'))
     result={'revisions':revisions,'axes':args.axes,'sample_period_us':1000000/args.rate,
             'scope':'offline virtual motion axes only; no real EtherCAT/asyn transport'}
     for moving in ((0,1,2) if args.allow_trajectory_differences else (0,1)):
@@ -210,6 +214,20 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
         result[trace_name]={
             'matched_axis_cycles':5000*args.axes-mismatches,'different_axis_cycles':mismatches,
             'max_abs_delta_pos_actual_set_vel_actual_set':max_delta}
+        if moving == 2:
+            endpoint_errors = {}
+            for mode, trace in traces.items():
+                endpoint_errors[mode] = {'position_setpoint': 0.0, 'position_actual': 0.0}
+                for line in trace:
+                    fields = line.split()
+                    cycle = int(fields[1])
+                    if cycle % 1000 != 999:
+                        continue
+                    target = 10.02 if (cycle // 1000) % 2 == 0 else 10.0
+                    for field, name in ((3,'position_actual'),(4,'position_setpoint')):
+                        endpoint_errors[mode][name] = max(endpoint_errors[mode][name],
+                                                           abs(float(fields[field])-target))
+            result[trace_name]['max_endpoint_error'] = endpoint_errors
         samples={'before':[],'after':[]}
         checksums={}
         batch_samples={'before':[],'after':[]}
