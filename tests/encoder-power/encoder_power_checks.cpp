@@ -1093,6 +1093,72 @@ int main() {
       ++count;
     }
 
+    // Exercise production monitor input processing and latching, rather
+    // than setting the trajectory interlock flags directly. Motion feedback
+    // is controlled here to isolate the latch from simulated encoder noise.
+    for(int sign : {-1,1}) for(bool latch : {false,true})
+      for(bool releaseByRetreat : {false,true}) {
+      scenario="monitor directional limit bounce and release";
+      Rig r(true,false,true,false,false);
+      auto *mon=r.axis->getMon();
+      auto *data=r.axis->dataForTest();
+      auto &status=data->status_;
+      auto &il=data->interlocks_;
+      CHECK(mon->getLatchAtLimit()==1); // production default
+      CHECK(mon->setLatchAtLimit(latch)==0);
+      status.statusWord_.instartup=false;
+      status.statusWord_.moving=true;
+      status.currentVelocityActual=sign*.2;
+      auto setLimit=[&](bool active) {
+        mon->setLimitSwitchFwdPLCOverrideValue(!(active && sign>0));
+        mon->setLimitSwitchBwdPLCOverrideValue(!(active && sign<0));
+        mon->readEntries();
+        mon->execute();
+      };
+      auto latched=[&]() {
+        return sign>0 ? il.fwdLimitInterlock : il.bwdLimitInterlock;
+      };
+      setLimit(false);
+      CHECK(!latched());
+      for(int bounce=0;bounce<10;++bounce) {
+        setLimit(true);
+        CHECK(latched());
+        CHECK(!(sign>0 ? il.bwdLimitInterlock : il.fwdLimitInterlock));
+        CHECK(!il.bothLimitsLowInterlock);
+        setLimit(false);
+        CHECK(latched()==latch);
+      }
+      // An active limit remains interlocked even while retreating or stopped.
+      status.statusWord_.moving=releaseByRetreat;
+      status.currentVelocityActual=releaseByRetreat ? -sign*.2 : 0;
+      setLimit(true);
+      CHECK(latched());
+      // A released switch clears the latch at standstill or during retreat.
+      setLimit(false);
+      CHECK(!latched());
+      ++count;
+    }
+    // Both active limits (and configured stop-at-any-limit) use the
+    // production emergency interlock path.
+    for(int cause : {0,1,2}) {
+      scenario="monitor emergency limit interlock";
+      Rig r(true,false,true,false,false);
+      auto *mon=r.axis->getMon();
+      auto *data=r.axis->dataForTest();
+      data->status_.statusWord_.instartup=false;
+      if(cause!=0) CHECK(mon->setStopAtAnyLimit(true)==0);
+      mon->setLimitSwitchFwdPLCOverrideValue(cause==2);
+      mon->setLimitSwitchBwdPLCOverrideValue(cause==1);
+      mon->readEntries();
+      mon->execute();
+      CHECK(data->interlocks_.bothLimitsLowInterlock);
+      CHECK(mon->getErrorID()==ERROR_MON_BOTH_LIMIT_INTERLOCK);
+      CHECK(data->interlocks_.currStopMode==ECMC_STOP_MODE_EMERGENCY);
+      CHECK(data->interlocks_.trajSummaryInterlockFWD);
+      CHECK(data->interlocks_.trajSummaryInterlockBWD);
+      ++count;
+    }
+
     std::cout<<"Encoder relay power: "<<count<<" production axis/encoder scenarios passed.\n";
   } catch(const std::exception &error) { std::cerr<<error.what()<<'\n'; return 1; }
 }
