@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--baseline', default='fd12af5eacf26bd0571674bbf908ad539adb5ea3')
 parser.add_argument('--candidate', default='HEAD')
+parser.add_argument('--allow-trajectory-differences', action='store_true',
+                    help='Report intentional trace differences instead of requiring bitwise identity')
 parser.add_argument('--runs', type=int, default=7)
 parser.add_argument('--axes', type=int, default=10)
 parser.add_argument('--rate', type=int, choices=(1000, 2000), default=1000)
@@ -159,12 +161,27 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
             traces[mode]=[line for line in output.splitlines() if line.startswith('TRACE ')]
             if len(traces[mode])!=(5000*args.axes):
                 raise RuntimeError('Incomplete axis execution trace')
+        mismatches=0
+        max_delta=[0.0]*4
         for index,(before,after) in enumerate(zip(traces['before'],traces['after'])):
+            a,b=before.split(),after.split()
+            if a[:3]!=b[:3] or int(a[11]) or int(b[11]):
+                raise RuntimeError(f'Axis trace identity or error at {index}: {before} / {after}')
             if before!=after:
-                raise RuntimeError(f'Axis trace mismatch at {index}: {before} != {after}')
-        result['moving_trace' if moving else 'idle_trace']={'matched_axis_cycles':(5000*args.axes)}
+                mismatches+=1
+                if not args.allow_trajectory_differences:
+                    raise RuntimeError(f'Axis trace mismatch at {index}: {before} != {after}')
+            for j in range(4):
+                delta=abs(float(a[3+j])-float(b[3+j]))
+                if not __import__('math').isfinite(delta):
+                    raise RuntimeError('Nonfinite trace difference')
+                max_delta[j]=max(max_delta[j],delta)
+        result['moving_trace' if moving else 'idle_trace']={
+            'matched_axis_cycles':5000*args.axes-mismatches,'different_axis_cycles':mismatches,
+            'max_abs_delta_pos_actual_set_vel_actual_set':max_delta}
         samples={'before':[],'after':[]}
         checksums={}
+        batch_samples={'before':[],'after':[]}
         paired=[]
         for run in range(args.runs):
             pair={}
@@ -175,15 +192,19 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
                 if mode in checksums and checksums[mode]!=checksum:
                     raise RuntimeError('Non-reproducible final position')
                 checksums[mode]=checksum
+                batch_samples[mode].extend(v/1000 for v in values[1:])
                 samples[mode].append(statistics.median(values[1:])/1000)
                 pair[mode]=samples[mode][-1]
             paired.append(pair['before']-pair['after'])
-        if abs(checksums['before']-checksums['after'])>1e-9:
+        if not args.allow_trajectory_differences and abs(checksums['before']-checksums['after'])>1e-9:
             raise RuntimeError('Final encoder positions differ')
         med={k:statistics.median(v) for k,v in samples.items()}
         result['mixed_moving_idle' if moving else 'enabled_idle']={
             'median_us_per_cycle':med,'paired_savings_us':statistics.median(paired),
             'motion_reduction_percent':100*(1-med['after']/med['before']),
             'max_run_median_us':{k:max(v) for k,v in samples.items()},
-            'run_medians_us':samples,'final_position_checksum':checksums}
+            'run_medians_us':samples,'final_position_checksum':checksums,
+            'mean_batch_cycle_us':{k:statistics.mean(v) for k,v in batch_samples.items()},
+            'p99_batch_cycle_us':{k:statistics.quantiles(v,n=100,method='inclusive')[98] for k,v in batch_samples.items()},
+            'max_batch_cycle_us':{k:max(v) for k,v in batch_samples.items()}}
     print(json.dumps(result,indent=2))
