@@ -303,6 +303,48 @@ int main() {
         for(int j=0;j<100;++j) t.getNextPosSet();
         assert(std::abs(t.getNextVel()+sign*.05)<1e-12);
       }
+  // Exercise real emergency interlock propagation, not external-source STOP.
+  for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
+    for(bool positionMode : {false,true}) for(int cause : {0,1,2})
+      for(int phase : {5,100}) {
+        ecmcAxisData d;
+        ecmcTrajectoryTrapetz t(d,dt);
+        d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+        d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+        t.setEnable(true); t.setAcc(2); t.setDec(1); t.setEmergDec(4);
+        t.setCurrentPosSet(0); t.setStartPos(0);
+        t.setMotionMode(positionMode?ECMC_MOVE_MODE_POS:ECMC_MOVE_MODE_VEL);
+        t.setTargetVel(positionMode?.05:sign*.05);
+        if(positionMode) t.setTargetPos(sign*.1);
+        assert(t.setExecute(true)==0);
+        double p=0;
+        for(int j=0;j<phase;++j) p=t.getNextPosSet();
+        if(cause==0) d.interlocks_.safetyInterlock=true;
+        if(cause==1) d.interlocks_.bothLimitsLowInterlock=true;
+        if(cause==2) d.interlocks_.hardwareInterlock=true;
+        double v=std::abs(t.getNextVel());
+        for(int j=0;j<1000 && t.getBusy();++j) {
+          // Bounce the directional limit while the emergency cause persists.
+          d.interlocks_.fwdLimitInterlock=sign>0 && j%2==0;
+          d.interlocks_.bwdLimitInterlock=sign<0 && j%2==0;
+          assert(d.refreshInterlocks()==ECMC_STOP_MODE_EMERGENCY);
+          assert(d.interlocks_.trajSummaryInterlockFWD);
+          assert(d.interlocks_.trajSummaryInterlockBWD);
+          const double next=t.getNextPosSet();
+          v=std::max(0.,v-4*dt);
+          assert(std::abs(t.getNextVel()-sign*v)<1e-12);
+          assert(std::abs(next-p-sign*v*dt)<1e-12);
+          p=next;
+        }
+        assert(!t.getBusy() && t.getNextVel()==0);
+        d.clearInterlocks();
+        for(int j=0;j<10;++j) assert(t.getNextPosSet()==p);
+        t.setExecute(false); t.setStartPos(p);
+        t.setMotionMode(ECMC_MOVE_MODE_VEL);
+        t.setTargetVel(-sign*.05); assert(t.setExecute(true)==0);
+        for(int j=0;j<100;++j) t.getNextPosSet();
+        assert(std::abs(t.getNextVel()+sign*.05)<1e-12);
+      }
   // Public braking estimate retains the RC2 continuous-time convention.
   for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
     for(double scale : {1e-9,1e-3,1.,100.}) {
