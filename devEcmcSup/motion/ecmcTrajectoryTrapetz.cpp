@@ -14,17 +14,10 @@
 #include <stdio.h>
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace {
-// Distance after the current step, using decrement-before-integration.
-double discreteStop(double s, double d) {
-  if (s == 0) return 0;
-  if (!(d > 0)) return std::numeric_limits<double>::infinity();
-  const double n = std::max(0.0, std::ceil(s / d) - 1.0);
-  return n * (s - 0.5 * d * (n + 1.0));
-}
-// Invert s + discreteStop(s,d), a continuous piecewise-linear function.
+// Invert the discrete stopping envelope (current step plus all future
+// positive steps under decrement-before-integration braking).
 double admissibleStep(double distance, double d) {
   if (!(distance > 0) || !(d > 0)) return 0;
   if (distance <= d) return distance;
@@ -130,8 +123,7 @@ double ecmcTrajectoryTrapetz::internalTraj(double *actVelocity,
                          stepNOM_,
                          &localBusy_);
 
-    // in velo mode ensure local setpoint is not to high
-    posSetTemp = checkModuloPos(posSetTemp);
+    // Wrap only the accepted, compensated step after interlock arbitration.
     break;
 
   default:
@@ -395,23 +387,23 @@ void ecmcTrajectoryTrapetz::setTargetPosLocal(double pos) {
 }
 
 void ecmcTrajectoryTrapetz::setTargetVel(double velTarget) {
+  // Base setter calls virtual initTraj().
   ecmcTrajectoryBase::setTargetVel(velTarget);
-  initTraj();
 }
 
 void ecmcTrajectoryTrapetz::setAcc(double acc) {
+  // Base setter calls virtual initTraj().
   ecmcTrajectoryBase::setAcc(acc);
-  initTraj();
 }
 
 void ecmcTrajectoryTrapetz::setEmergDec(double dec) {
+  // Base setter calls virtual initTraj().
   ecmcTrajectoryBase::setEmergDec(dec);
-  initTraj();
 }
 
 void ecmcTrajectoryTrapetz::setDec(double dec) {
+  // Base setter calls virtual initTraj().
   ecmcTrajectoryBase::setDec(dec);
-  initTraj();
 }
 
 // Not used in trapetz
