@@ -33,8 +33,9 @@ jobs:
           set -o pipefail
           baseline=v11.2.4
           extra=()
-          if [[ "$GITHUB_REF_NAME" == feature/discrete-trapezoidal-trajectory ]]; then
-            baseline=origin/v11.2.5_RC2
+          if [[ "$GITHUB_REF_NAME" == feature/discrete-trapezoidal-trajectory || "$GITHUB_REF_NAME" == v11.2.5_RC2 ]]; then
+            # Preserve the pre-trajectory RC2 reference even after integration.
+            baseline=b737656a29f835e4d9552ab928c98300fa49deba
             extra+=(--allow-trajectory-differences)
           fi
           python3 tests/benchmark_typical_motion.py --baseline "$baseline" --candidate HEAD --axes ${{ matrix.axes }} --rate ${{ matrix.rate }} "${extra[@]}" | tee benchmark.json
