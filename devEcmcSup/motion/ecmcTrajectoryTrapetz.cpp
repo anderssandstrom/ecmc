@@ -179,9 +179,13 @@ double ecmcTrajectoryTrapetz::internalTraj(double *actVelocity,
   }
 
   // Integrate only the accepted step, after interlock arbitration.
-  // Preserve exact endpoint snapping for position moves.
+  // A rounded coordinate can equal the target while fractional travel
+  // remains. Clear compensation only when the accepted step actually
+  // covers the compensated remaining distance.
   if (!stopApplied && motionMode_ == ECMC_MOVE_MODE_POS &&
-      posSetTemp == targetPositionLocal_) {
+      posSetTemp == targetPositionLocal_ &&
+      thisStepSize_ == dist(localCurrentPositionSetpoint_, targetPositionLocal_) +
+                       positionCompensation_) {
     positionCompensation_ = 0;
   } else {
     posSetTemp = integrateAcceptedStep(localCurrentPositionSetpoint_);
@@ -283,7 +287,9 @@ double ecmcTrajectoryTrapetz::movePos(double currSetpoint,
                                       double stepNom,
                                       bool  *trajBusy) {
   (void)stopDistance;
-  const double remaining = dist(currSetpoint, targetSetpoint);
+  // The exact accumulated coordinate is currSetpoint - positionCompensation_.
+  // Plan against its remaining distance, not just the rounded position.
+  const double remaining = dist(currSetpoint, targetSetpoint) + positionCompensation_;
   const double direction = remaining < 0 ? -1.0 : 1.0;
   const double distance = std::abs(remaining);
   const double nominal = std::abs(stepNom);
