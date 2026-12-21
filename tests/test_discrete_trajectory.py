@@ -370,6 +370,32 @@ int main() {
       }
       assert(std::abs((p-origin)-v*dt*cycles)<=2*ulp);
     }
+  // Explicit re-reference must discard fractional displacement from old origin.
+  for(double dt : {.001,.0005}) for(double sign : {-1.,1.}) {
+    ecmcAxisData d;
+    ecmcTrajectoryTrapetz t(d,dt);
+    d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+    d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+    t.setEnable(true); t.setAcc(1e-3); t.setDec(1e-3); t.setEmergDec(4e-3);
+    const double origin=1e6, v=sign*1e-8;
+    t.setCurrentPosSet(origin); t.setStartPos(origin);
+    t.setMotionMode(ECMC_MOVE_MODE_VEL);
+    t.setTargetVel(v); assert(t.setExecute(true)==0);
+    for(int j=0;j<5;++j) t.getNextPosSet();
+    t.setExecute(false);
+    for(int j=0;j<100 && t.getBusy();++j) t.getNextPosSet();
+    assert(!t.getBusy());
+    t.setCurrentPosSet(-origin); t.setStartPos(-origin);
+    t.setTargetVel(-v); assert(t.setExecute(true)==0);
+    for(int j=0;j<10000;++j) t.getNextPosSet();
+    const double ulp=std::abs(std::nextafter(-origin,0.)+origin);
+    assert(std::abs((t.getCurrentPosSet()+origin)+v*dt*10000)<=ulp);
+    t.setExecute(false);
+    for(int j=0;j<100 && t.getBusy();++j) t.getNextPosSet();
+    assert(!t.getBusy() && t.getNextVel()==0);
+    const double p=t.getCurrentPosSet();
+    for(int j=0;j<100;++j) assert(t.getNextPosSet()==p);
+  }
   // Public braking estimate retains the RC2 continuous-time convention.
   for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
     for(double scale : {1e-9,1e-3,1.,100.}) {
