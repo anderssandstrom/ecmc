@@ -2,7 +2,7 @@ name: Offline typical-system RT benchmark
 on:
   workflow_dispatch:
   push:
-    branches: [v11.2.4_RC1, v11.2.5_RC2]
+    branches: [v11.2.4_RC1, v11.2.5_RC2, feature/discrete-trapezoidal-trajectory]
     paths:
       - tests/benchmark_typical_motion.py
       - .github/workflows/rt-benchmark.yml
@@ -29,7 +29,13 @@ jobs:
       - name: Compare baseline and candidate
         run: |
           set -o pipefail
-          python3 tests/benchmark_typical_motion.py --baseline v11.2.4 --candidate HEAD --axes ${{ matrix.axes }} --rate ${{ matrix.rate }} | tee benchmark.json
+          baseline=v11.2.4
+          extra=()
+          if [[ "$GITHUB_REF_NAME" == feature/discrete-trapezoidal-trajectory ]]; then
+            baseline=origin/v11.2.5_RC2
+            extra+=(--allow-trajectory-differences)
+          fi
+          python3 tests/benchmark_typical_motion.py --baseline "$baseline" --candidate HEAD --axes ${{ matrix.axes }} --rate ${{ matrix.rate }} "${extra[@]}" | tee benchmark.json
       - name: Upload benchmark report
         if: always()
         uses: actions/upload-artifact@v4
