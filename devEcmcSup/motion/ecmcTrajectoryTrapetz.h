@@ -112,6 +112,8 @@ private:
   double prevStepSize_;
   double thisStepSize_;
   double stepStableTol_;
+  double positionCompensation_ = 0;
+  double integrateAcceptedStep(double position);
   double localCurrentPositionSetpoint_;
   double targetPositionLocal_;
   bool localBusy_;
