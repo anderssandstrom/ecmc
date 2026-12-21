@@ -303,6 +303,37 @@ int main() {
         for(int j=0;j<100;++j) t.getNextPosSet();
         assert(std::abs(t.getNextVel()+sign*.05)<1e-12);
       }
+  // Public braking estimate retains the RC2 continuous-time convention.
+  for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
+    for(double scale : {1e-9,1e-3,1.,100.}) {
+      ecmcAxisData d;
+      ecmcTrajectoryTrapetz t(d,dt);
+      d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+      t.setEnable(true); t.setAcc(scale); t.setDec(.7*scale);
+      t.setEmergDec(4*scale); t.setCurrentPosSet(0); t.setStartPos(0);
+      t.setMotionMode(ECMC_MOVE_MODE_VEL);
+      t.setTargetVel(sign*scale*dt*5.5); assert(t.setExecute(true)==0);
+      for(int j=0;j<30;++j) {
+        t.getNextPosSet();
+        const double v=t.getNextVel();
+        const double expected=v*std::abs(v)/(1.4*scale);
+        assert(std::abs(t.distToStop(v)-expected)<=scale*dt*dt*1e-10);
+      }
+      // Loss of hardware enable must abort without subsequent motion.
+      d.status_.statusWord_.enabled=false;
+      const double p=t.getCurrentPosSet();
+      assert(t.getNextPosSet()==p);
+      assert(!t.getBusy() && t.getNextVel()==0);
+      t.setExecute(false); t.setEnable(false);
+      for(int j=0;j<10;++j) assert(t.getNextPosSet()==p);
+      d.status_.statusWord_.enabled=true;
+      t.setEnable(true); t.setCurrentPosSet(p); t.setStartPos(p);
+      for(int j=0;j<10;++j) assert(t.getNextPosSet()==p);
+      t.setTargetVel(-sign*scale*dt*5.5); assert(t.setExecute(true)==0);
+      for(int j=0;j<30;++j) t.getNextPosSet();
+      assert(std::abs(t.getNextVel()+sign*scale*dt*5.5)<=scale*dt*1e-10);
+    }
   std::cout<<"Discrete trapezoidal regression passed\n";
 }
 '''
