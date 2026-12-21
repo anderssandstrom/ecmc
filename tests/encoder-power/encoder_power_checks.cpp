@@ -1059,6 +1059,40 @@ int main() {
       ++count;
     }
 
+    // Raw 32-bit rollover independently of engineering modulo. Use an
+    // incremental encoder so the hardware counter wrap is unambiguous.
+    for(int sign : {-1,1}) for(bool posFilter : {false,true})
+      for(bool velFilter : {false,true}) for(bool delay : {false,true})
+      for(int window : {1,10,100}) {
+      scenario="incremental encoder velocity across raw counter rollover";
+      Rig r(true,false,true,false,false);
+      auto *enc=r.axis->getPrimEnc();
+      CHECK(enc->setPowerEnable(false)==0);
+      CHECK(enc->setType(ECMC_ENCODER_TYPE_INCREMENTAL)==0);
+      CHECK(enc->setPosFilterSize(window)==0);
+      CHECK(enc->setPosFilterEnable(posFilter)==0);
+      CHECK(enc->setVeloFilterSize(window)==0);
+      CHECK(enc->setVelFilterEnable(velFilter)==0);
+      CHECK(enc->setDelayCyclesAndEnable(2,delay)==0);
+      r.alarm=0; r.ready=1;
+      r.raw=sign>0 ? UINT32_MAX-999u : 1000u;
+      for(int i=0;i<10;++i) enc->readEntries(true);
+      for(int i=0;i<1200;++i) {
+        r.raw+=sign*2;
+        enc->readEntries(true);
+        if(i>2*window+10) {
+          const double v=enc->getActVel();
+          if(!std::isfinite(v) || std::abs(v-sign*2.)>1e-4) {
+            std::cerr<<"raw rollover: sign="<<sign<<" posFilter="<<posFilter
+                     <<" velFilter="<<velFilter<<" delay="<<delay
+                     <<" window="<<window<<" cycle="<<i<<" velocity="<<v<<'\n';
+            CHECK(false);
+          }
+        }
+      }
+      ++count;
+    }
+
     std::cout<<"Encoder relay power: "<<count<<" production axis/encoder scenarios passed.\n";
   } catch(const std::exception &error) { std::cerr<<error.what()<<'\n'; return 1; }
 }
