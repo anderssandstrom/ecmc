@@ -37,7 +37,10 @@ MAIN = r'''
 #include <cstdint>
 #include <vector>
 int main(int argc, char **argv) {
-  const bool moving = argc > 1 && std::atoi(argv[1]);
+  const int moving = argc > 1 ? std::atoi(argv[1]) : 0;
+  // Mode 2 repeatedly traverses a short triangular position profile.
+  // Each block lasts 0.5 s or 1 s, comfortably longer than the move.
+  const bool positionWorkload = moving == 2;
   std::vector<std::unique_ptr<Rig>> axes;
   for (int i=0;i<BENCH_AXES;++i) {
     auto r=std::make_unique<Rig>(true,false,i%2==0,false,false);
@@ -51,7 +54,7 @@ int main(int argc, char **argv) {
     CHECK(r->axis->setEnable(true)==0);
     for(int j=0;j<100*BENCH_RATE/1000;++j) r->axis->execute(true);
     CHECK(r->axis->getEnabled());
-    if(moving && i<(BENCH_AXES+1)/2) CHECK(r->axis->moveVelocity(.2,1,1)==0);
+    if(moving == 1 && i<(BENCH_AXES+1)/2) CHECK(r->axis->moveVelocity(.2,1,1)==0);
     axes.push_back(std::move(r));
   }
   // Untimed deterministic cycle-by-cycle trace, separate from benchmark.
@@ -60,15 +63,27 @@ int main(int argc, char **argv) {
     for(int cycle=0;cycle<5000;++cycle) {
       for(size_t i=0;i<axes.size();++i) {
         auto &r=*axes[i];
-        if(cycle==500 && i==0) r.axis->stopMotion(0);
-        if(cycle==1000 && i==1) r.axis->stopMotion(1);
-        if(cycle==1500 && i==1) r.axis->setEnable(true);
-        if(cycle==2000 && i==2) r.axis->moveAbsolutePosition(10.3,.2,1,1);
-        if(cycle==3000 && i==3) r.axis->moveVelocity(-.1,1,1);
-        if(cycle==4000 && i==3) r.axis->stopMotion(0);
+        if(positionWorkload) {
+          if(cycle%1000==0) {
+            const double target=(cycle/1000)%2==0 ? 10.02 : 10.0;
+            CHECK(r.axis->moveAbsolutePosition(target,.2,1,1)==0);
+          }
+        } else {
+          if(cycle==500 && i==0) r.axis->stopMotion(0);
+          if(cycle==1000 && i==1) r.axis->stopMotion(1);
+          if(cycle==1500 && i==1) r.axis->setEnable(true);
+          if(cycle==2000 && i==2) r.axis->moveAbsolutePosition(10.3,.2,1,1);
+          if(cycle==3000 && i==3) r.axis->moveVelocity(-.1,1,1);
+          if(cycle==4000 && i==3) r.axis->stopMotion(0);
+        }
         r.physical+=r.axis->getAxisStatusDataPtr()->currentVelocitySetpoint*BENCH_DT;
         r.raw=static_cast<uint32_t>(std::llround(r.physical*1000));
         r.axis->execute(true);
+        if(positionWorkload && cycle%1000==999) {
+          const double target=(cycle/1000)%2==0 ? 10.02 : 10.0;
+          CHECK(!r.axis->getBusy());
+          CHECK(std::abs(r.axis->getAxisStatusDataPtr()->currentPositionSetpoint-target)<1e-9);
+        }
         const auto *v=r.axis->getAxisStatusDataPtr();
         std::cout<<"TRACE "<<cycle<<" "<<i<<" "<<v->currentPositionActual<<" "
           <<v->currentPositionSetpoint<<" "<<v->currentVelocityActual<<" "
@@ -88,7 +103,11 @@ int main(int argc, char **argv) {
     for(int cycle=0;cycle<cycles;++cycle) {
       for(size_t i=0;i<axes.size();++i) {
         auto &r=*axes[i];
-        if(moving && i<(BENCH_AXES+1)/2) {
+        if(positionWorkload && cycle==0) {
+          const double target=b%2==0 ? 10.02 : 10.0;
+          CHECK(r.axis->moveAbsolutePosition(target,.2,1,1)==0);
+        }
+        if(positionWorkload || (moving == 1 && i<(BENCH_AXES+1)/2)) {
           r.physical += r.axis->getAxisStatusDataPtr()->currentVelocitySetpoint*BENCH_DT;
           r.raw=static_cast<uint32_t>(std::llround(r.physical*1000));
         }
@@ -97,6 +116,16 @@ int main(int argc, char **argv) {
     }
     const auto stop=std::chrono::steady_clock::now();
     samples.push_back(std::chrono::duration<double,std::nano>(stop-start).count()/cycles);
+    if(positionWorkload) {
+      const double target=b%2==0 ? 10.02 : 10.0;
+      for(auto &r:axes) {
+        CHECK(!r->axis->getErrorID());
+        CHECK(!r->axis->getBusy());
+        CHECK(std::abs(r->axis->getAxisStatusDataPtr()->currentPositionSetpoint-target)<1e-9);
+        CHECK(std::abs(r->axis->getAxisStatusDataPtr()->currentVelocitySetpoint)<1e-12);
+        CHECK(std::abs(r->axis->getPrimEnc()->getActPos()-target)<=.002);
+      }
+    }
   }
   for(auto &r:axes) {
     CHECK(!r->axis->getErrorID());
@@ -154,7 +183,9 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
         binaries[name]=build(work/(name+'-source'),work/(name+'-build'))
     result={'revisions':revisions,'axes':args.axes,'sample_period_us':1000000/args.rate,
             'scope':'offline virtual motion axes only; no real EtherCAT/asyn transport'}
-    for moving in (0,1):
+    for moving in ((0,1,2) if args.allow_trajectory_differences else (0,1)):
+        trace_name = ("idle_trace", "moving_trace", "position_trace")[moving]
+        workload_name = ("enabled_idle", "mixed_moving_idle", "repeated_position_moves")[moving]
         traces={}
         for mode in ('before','after'):
             output=subprocess.check_output([str(binaries[mode]),str(moving),'1'],text=True)
@@ -176,7 +207,7 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
                 if not __import__('math').isfinite(delta):
                     raise RuntimeError('Nonfinite trace difference')
                 max_delta[j]=max(max_delta[j],delta)
-        result['moving_trace' if moving else 'idle_trace']={
+        result[trace_name]={
             'matched_axis_cycles':5000*args.axes-mismatches,'different_axis_cycles':mismatches,
             'max_abs_delta_pos_actual_set_vel_actual_set':max_delta}
         samples={'before':[],'after':[]}
@@ -199,7 +230,7 @@ with tempfile.TemporaryDirectory(prefix='ecmc-typical-motion-bench-') as directo
         if not args.allow_trajectory_differences and abs(checksums['before']-checksums['after'])>1e-9:
             raise RuntimeError('Final encoder positions differ')
         med={k:statistics.median(v) for k,v in samples.items()}
-        result['mixed_moving_idle' if moving else 'enabled_idle']={
+        result[workload_name]={
             'median_us_per_cycle':med,'paired_savings_us':statistics.median(paired),
             'motion_reduction_percent':100*(1-med['after']/med['before']),
             'max_run_median_us':{k:max(v) for k,v in samples.items()},
