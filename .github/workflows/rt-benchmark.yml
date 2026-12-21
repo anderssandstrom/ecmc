@@ -5,6 +5,8 @@ on:
     branches: [v11.2.4_RC1, v11.2.5_RC2, feature/discrete-trapezoidal-trajectory]
     paths:
       - tests/benchmark_typical_motion.py
+      - 'devEcmcSup/motion/ecmcTrajectoryTrapetz.*'
+      - 'devEcmcSup/motion/ecmcTrajectoryBase.*'
       - .github/workflows/rt-benchmark.yml
 permissions:
   contents: read
