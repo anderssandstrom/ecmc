@@ -187,7 +187,7 @@ double ecmcTrajectoryTrapetz::internalTraj(double *actVelocity,
   *trajBusy                     = localBusy_;
   prevStepSize_                 = thisStepSize_;
   localCurrentPositionSetpoint_ = posSetTemp;
-  *actAcceleration              = (currentVelocitySetpoint_ - *actVelocity) *
+  *actAcceleration              = (*actVelocity - currentVelocitySetpoint_) *
                                   invSampleTime_;
 
   return posSetTemp;
