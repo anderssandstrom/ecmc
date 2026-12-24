@@ -295,6 +295,12 @@ void ecmcPIDController::resetNotchState() {
 }
 
 double ecmcPIDController::applyNotch(double input) {
+  // Do not retain non-finite samples in the recursive filter history.
+  // Preserve the existing controller fault propagation for this cycle.
+  if (!std::isfinite(input)) {
+    resetNotchState();
+    return input;
+  }
   if (!notchStateValid_) {
     // The notch has unity DC gain. Initializing every delay to the current
     // value makes enable/reset bumpless for a stationary axis.
@@ -307,6 +313,10 @@ double ecmcPIDController::applyNotch(double input) {
   const double output = notchB0_ * input + notchB1_ * notchX1_ +
                         notchB2_ * notchX2_ - notchA1_ * notchY1_ -
                         notchA2_ * notchY2_;
+  if (!std::isfinite(output)) {
+    resetNotchState();
+    return output;
+  }
   notchX2_ = notchX1_;
   notchX1_ = input;
   notchY2_ = notchY1_;
