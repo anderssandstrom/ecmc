@@ -559,6 +559,43 @@ int main() {
     const double p=t.getCurrentPosSet();
     for(int j=0;j<100;++j) assert(t.getNextPosSet()==p);
   }
+  // Repeated STOP/restart at a large coordinate, followed by position moves.
+  for(double dt : {.001,.0005}) for(double sign : {-1.,1.}) {
+    ecmcAxisData d;
+    ecmcTrajectoryTrapetz t(d,dt);
+    d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+    d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+    t.setEnable(true); t.setAcc(1e-3); t.setDec(1e-3); t.setEmergDec(4e-3);
+    const double origin=1e6;
+    const double ulp=std::nextafter(origin,INFINITY)-origin;
+    t.setCurrentPosSet(origin); t.setStartPos(origin);
+    for(int repeat=0;repeat<12;++repeat) {
+      const double direction=repeat%2 ? -sign : sign;
+      t.setMotionMode(ECMC_MOVE_MODE_VEL);
+      t.setTargetVel(direction*ulp/(4*dt));
+      assert(t.setExecute(true)==0);
+      for(int j=0;j<7;++j) t.getNextPosSet();
+      assert(t.setExecute(false)==0);
+      for(int j=0;j<100 && t.getBusy();++j) t.getNextPosSet();
+      assert(!t.getBusy() && t.getNextVel()==0);
+      const double stopped=t.getCurrentPosSet();
+      for(int j=0;j<5;++j) assert(t.getNextPosSet()==stopped);
+      // Relative requests are represented as absolute targets at this layer.
+      const double target=repeat%2 ? stopped+direction*8*ulp : origin+sign*16*ulp;
+      t.setStartPos(stopped);
+      t.setMotionMode(ECMC_MOVE_MODE_POS);
+      t.setTargetVel(ulp/(4*dt)); t.setTargetPos(target);
+      assert(t.setExecute(true)==0);
+      for(int j=0;j<1000 && t.getBusy();++j) {
+        const double p=t.getNextPosSet();
+        assert(std::isfinite(p));
+        assert(p>=std::min(stopped,target)-ulp && p<=std::max(stopped,target)+ulp);
+      }
+      assert(!t.getBusy() && t.getNextVel()==0);
+      assert(t.getCurrentPosSet()==target);
+      assert(t.setExecute(false)==0);
+    }
+  }
   // Public braking estimate retains the RC2 continuous-time convention.
   for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
     for(double scale : {1e-9,1e-3,1.,100.}) {
