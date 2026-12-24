@@ -754,6 +754,22 @@ with tempfile.TemporaryDirectory() as directory:
     command += ['-I' + str(p) for p in includes]
     subprocess.run(command + [str(src)] + [str(p) for p in sources] + ['-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    # Verify the atomic types used by the RT notch configuration mailbox.
+    # Run on the actual CI target; do not add checks to the production loop.
+    src.write_text(r'''
+#include <atomic>
+#include <cassert>
+int main() {
+  std::atomic<bool> flag{false};
+  std::atomic<unsigned int> sequence{0};
+  std::atomic<double> coefficient{0.0};
+  assert(flag.is_lock_free());
+  assert(sequence.is_lock_free());
+  assert(coefficient.is_lock_free());
+}
+''')
+    subprocess.run(command + [str(src), '-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
     # Compile the actual notch method bodies in isolation from EPICS/asyn.
     # This tests filter history, not upstream PID fault handling.
     pid = (sup / 'motion/ecmcPIDController.cpp').read_text()
