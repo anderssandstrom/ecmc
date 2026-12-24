@@ -115,7 +115,10 @@ void ecmcExcitationManager::shutdown() {
   generator_.abort();
   excState_ = 6;
   excAbortReason_ = 6;
+  excPos_ = excVel_ = excAcc_ = 0;
   ownership_.release(selectedAxis_, !axis_->getTrajBusy());
+  // No subsequent cyclic publication is guaranteed during shutdown.
+  for (auto *param : excStatusParams_) if (param) param->refreshParamRT(1);
 }
 std::shared_ptr<const ecmcDataAccess> ecmcExcitationManager::dataSource(const char *name) {
   if (!excEnabled_ || !name) return {};
