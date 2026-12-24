@@ -596,6 +596,41 @@ int main() {
       assert(t.setExecute(false)==0);
     }
   }
+  // Stop across a modulo wrap and restart in the opposite direction.
+  for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
+    for(bool emergency : {false,true}) {
+      ecmcAxisData d;
+      ecmcTrajectoryTrapetz t(d,dt);
+      d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+      d.control_.moduloRange=360;
+      t.setEnable(true); t.setAcc(10); t.setDec(5); t.setEmergDec(20);
+      const double start=sign>0?359.99:.01;
+      t.setCurrentPosSet(start); t.setStartPos(start);
+      t.setMotionMode(ECMC_MOVE_MODE_VEL);
+      t.setTargetVel(sign*.5); assert(t.setExecute(true)==0);
+      double p=start;
+      auto cycle=[&]() {
+        const double prev=t.getNextVel();
+        const double next=t.getNextPosSet();
+        const double delta=std::remainder(next-p,360.);
+        assert(std::abs(delta-t.getNextVel()*dt)<1e-12);
+        assert(std::abs(t.getCurrentAcc()-(t.getNextVel()-prev)/dt)<1e-9);
+        p=next;
+      };
+      for(int j=0;j<20;++j) cycle();
+      d.interlocks_.currStopMode=emergency?ECMC_STOP_MODE_EMERGENCY:ECMC_STOP_MODE_NORMAL;
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_EXTERNAL;
+      for(int j=0;j<1000 && t.getBusy();++j) cycle();
+      assert(!t.getBusy() && t.getNextVel()==0);
+      assert(t.setExecute(false)==0);
+      d.clearInterlocks();
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+      t.setStartPos(p); t.setTargetVel(-sign*.5);
+      assert(t.setExecute(true)==0);
+      for(int j=0;j<200;++j) cycle();
+      assert(std::abs(t.getNextVel()+sign*.5)<1e-12);
+    }
   // Public braking estimate retains the RC2 continuous-time convention.
   for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
     for(double scale : {1e-9,1e-3,1.,100.}) {
