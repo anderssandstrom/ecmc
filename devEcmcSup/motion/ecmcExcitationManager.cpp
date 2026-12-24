@@ -36,6 +36,18 @@ int ecmcExcitationManager::enable(int value) {
     if ((error = createExcLimitParams()) || (error = createExcWaveParams()) ||
         (error = createExcStatusParams()) || (error = createExcCommandParams())) return error;
   }
+  if (!value && axis_) {
+    // Configuration-only: remove both RT references before disabling.
+    axis_->traj_->excitation_ = nullptr;
+    axis_->excManager_ = nullptr;
+    detach(axis_);
+    excState_ = excAbortReason_ = 0;
+    excProgress_ = excPos_ = excVel_ = excAcc_ = 0;
+    for (double &clearance : excClearance_) clearance = std::nan("");
+    if (axisParam_) axisParam_->refreshParam(1);
+    for (auto *param : excStatusParams_) if (param) param->refreshParam(1);
+    for (auto *param : excClearanceParams_) if (param) param->refreshParam(1);
+  }
   excEnabled_ = value != 0;
   return 0;
 }
