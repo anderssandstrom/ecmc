@@ -376,6 +376,9 @@ double ecmcTrajectoryTrapetz::distToStop(double vel) {
   // Preserve the legacy externally reported conservative stopping estimate.
   // Position planning uses the discrete admissible-step envelope separately.
   (void)vel;
+  // At standstill the stopping distance is zero, even before deceleration
+  // has been configured. Avoid 0/0 without changing moving-axis semantics.
+  if (prevStepSize_ == 0) return 0;
   return prevStepSize_ * std::abs(prevStepSize_ / stepDEC_ / 2);
 }
 
