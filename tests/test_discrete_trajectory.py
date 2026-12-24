@@ -8,11 +8,33 @@ repo = Path(__file__).resolve().parents[1]
 sup = repo / 'devEcmcSup'
 program = r'''
 #include "ecmcTrajectoryTrapetz.h"
+#include "ecmcExcitationOwnership.h"
 #include <cassert>
 #include <cmath>
 #include <algorithm>
 #include <iostream>
 int main() {
+  // Central ownership must survive rejected releases and allow clean reuse.
+  {
+    ecmcExcitationOwnership owner;
+    assert(!owner.acquire());
+    for(int repeat=0;repeat<100;++repeat) {
+      assert(owner.select(1));
+      assert(owner.acquire());
+      assert(!owner.select(2));
+      assert(!owner.clearSelection());
+      assert(!owner.release(2,true));
+      assert(!owner.release(1,false));
+      assert(owner.active() && owner.ownerAxis()==1);
+      assert(owner.release(1,true));
+      assert(owner.clearSelection());
+      assert(owner.selectedAxis()==-1 && !owner.active());
+      assert(!owner.acquire());
+      assert(owner.select(2) && owner.acquire());
+      assert(owner.release(2,true));
+      assert(owner.clearSelection());
+    }
+  }
   for(double dt : {.01,.001,.0005,.0001}) {
     for(double scale : {1e-9,1e-6,1e-3,1.,1000.}) {
       for(double sign : {-1.,1.}) {
