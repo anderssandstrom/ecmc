@@ -701,3 +701,47 @@ with tempfile.TemporaryDirectory() as directory:
     command += ['-I' + str(p) for p in includes]
     subprocess.run(command + [str(src)] + [str(p) for p in sources] + ['-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    # Compile the actual notch method bodies in isolation from EPICS/asyn.
+    # This tests filter history, not upstream PID fault handling.
+    pid = (sup / 'motion/ecmcPIDController.cpp').read_text()
+    methods = pid[pid.index('void ecmcPIDController::resetNotchState()'):
+                  pid.index('bool ecmcPIDController::axisUsesEcmcPositionController()')]
+    src.write_text(r'''
+#include <cmath>
+#include <cassert>
+#include <limits>
+class ecmcPIDController {
+public:
+  bool notchStateValid_ = false;
+  double notchX1_=0, notchX2_=0, notchY1_=0, notchY2_=0;
+  double notchB0_=.9, notchB1_=-1.7, notchB2_=.9;
+  double notchA1_=-1.7, notchA2_=.8;
+  void resetNotchState();
+  double applyNotch(double input);
+};
+''' + methods + r'''
+int main() {
+  ecmcPIDController p;
+  for(double invalid : {std::numeric_limits<double>::quiet_NaN(),
+                        std::numeric_limits<double>::infinity(),
+                        -std::numeric_limits<double>::infinity()}) {
+    assert(p.applyNotch(2.)==2.);
+    assert(std::abs(p.applyNotch(2.)-2.)<1e-12);
+    assert(!std::isfinite(p.applyNotch(invalid)));
+    assert(!p.notchStateValid_);
+    assert(p.applyNotch(3.)==3.);
+    for(int i=0;i<100;++i) assert(std::abs(p.applyNotch(3.)-3.)<1e-10);
+    p.resetNotchState();
+  }
+  p.applyNotch(0.);
+  p.notchB0_=2.;
+  assert(!std::isfinite(p.applyNotch(std::numeric_limits<double>::max())));
+  assert(!p.notchStateValid_);
+  assert(p.applyNotch(1.)==1.);
+}
+'''.replace('#include <cmath>', '#include <cmath>'))
+    # initializer-list support is required by the range-for above.
+    src.write_text('#include <initializer_list>\n' + src.read_text())
+    subprocess.run(command + [str(src), '-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
