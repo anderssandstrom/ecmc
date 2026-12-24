@@ -58,6 +58,30 @@ int main() {
       }
     }
   }
+  // Signed acceleration must match the velocity derivative in both directions.
+  for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
+    for(bool emergency : {false,true}) {
+      ecmcAxisData d;
+      ecmcTrajectoryTrapetz t(d,dt);
+      d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+      t.setEnable(true); t.setAcc(2); t.setDec(1); t.setEmergDec(4);
+      t.setCurrentPosSet(0); t.setStartPos(0);
+      t.setMotionMode(ECMC_MOVE_MODE_VEL);
+      t.setTargetVel(sign*.05); assert(t.setExecute(true)==0);
+      auto cycle = [&]() {
+        const double prev=t.getNextVel();
+        t.getNextPosSet();
+        assert(std::abs(t.getCurrentAcc()-(t.getNextVel()-prev)/dt)<1e-10);
+      };
+      for(int j=0;j<100;++j) cycle();
+      t.setTargetVel(-sign*.05);
+      for(int j=0;j<200;++j) cycle();
+      d.interlocks_.currStopMode=emergency?ECMC_STOP_MODE_EMERGENCY:ECMC_STOP_MODE_NORMAL;
+      d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_EXTERNAL;
+      for(int j=0;j<200 && t.getBusy();++j) cycle();
+      assert(!t.getBusy() && t.getNextVel()==0);
+    }
   // Retarget a moving axis, including targets inside its braking envelope.
   for(double dt : {.001,.0005}) {
     for(double sign : {-1.,1.}) {
