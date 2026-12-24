@@ -689,6 +689,19 @@ int main() {
       for(int j=0;j<200;++j) cycle();
       assert(std::abs(t.getNextVel()+sign*.5)<1e-12);
     }
+  // Zero deceleration is permitted during configuration at standstill.
+  // The stopping estimate must not produce 0/0 before commissioning.
+  for(double dt : {.001,.0005}) {
+    ecmcAxisData d;
+    ecmcTrajectoryTrapetz t(d,dt);
+    t.setCurrentPosSet(0);
+    t.setDec(0);
+    assert(t.distToStop(0)==0);
+    t.setDec(1);
+    assert(t.distToStop(0)==0);
+    t.setDec(0);
+    assert(t.distToStop(0)==0);
+  }
   // Public braking estimate retains the RC2 continuous-time convention.
   for(double dt : {.001,.0005}) for(double sign : {-1.,1.})
     for(double scale : {1e-9,1e-3,1.,100.}) {
