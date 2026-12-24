@@ -13,7 +13,43 @@ program = r'''
 #include <cmath>
 #include <algorithm>
 #include <iostream>
+class ecmcExcitationManager {
+public:
+  static void attach(ecmcTrajectoryBase &t, ecmcPositionExcitation &g) { t.excitation_ = &g; }
+  static void detach(ecmcTrajectoryBase &t) { t.excitation_ = nullptr; }
+};
 int main() {
+  for(double dt : {.001,.0005}) {
+    ecmcAxisData d;
+    ecmcPositionExcitation g;
+    ecmcTrajectoryTrapetz t(d,dt);
+    d.status_.statusWord_.enable=d.status_.statusWord_.enabled=true;
+    d.status_.statusWord_.homed=true;
+    d.status_.statusWord_.trajsource=ECMC_DATA_SOURCE_INTERNAL;
+    d.status_.statusWord_.encsource=ECMC_DATA_SOURCE_INTERNAL;
+    d.control_.controlWord_.enableSoftLimitFwd=true;
+    d.control_.controlWord_.enableSoftLimitBwd=true;
+    d.control_.softLimitFwd=10; d.control_.softLimitBwd=-10;
+    t.setAcc(100); t.setDec(100); t.setEmergDec(200);
+    t.setCurrentPosSet(0); t.setStartPos(0); t.setEnable(true);
+    auto start=[&]() { return t.startPositionExcitation(5,.01,1,.1,10,100,.1,false,false,0,5); };
+    assert(!start());
+    ecmcExcitationManager::attach(t,g);
+    for(int repeat=0;repeat<3;++repeat) {
+      assert(start());
+      assert(t.positionExcitationActive());
+      for(int j=0;j<100;++j) assert(std::isfinite(t.getNextPosSet()));
+      const double stopped=t.getCurrentPosSet();
+      t.setEnable(false);
+      assert(!t.positionExcitationActive() && !g.active() && !t.getBusy());
+      for(int j=0;j<10;++j) assert(t.getNextPosSet()==stopped);
+      t.setStartPos(stopped); t.setEnable(true);
+      for(int j=0;j<10;++j) assert(t.getNextPosSet()==stopped);
+      assert(!t.positionExcitationActive());
+    }
+    ecmcExcitationManager::detach(t);
+    assert(!start());
+  }
   // Central ownership must survive rejected releases and allow clean reuse.
   {
     ecmcExcitationOwnership owner;
