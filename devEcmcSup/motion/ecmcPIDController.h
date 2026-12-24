@@ -142,7 +142,8 @@ private:
   double controllerErrorOld_;
   double sampleTime_;
   ecmcAxisData *data_;
-  bool settingMade_;
+  // Configuration setters may run concurrently with controller status reads.
+  std::atomic<bool> settingMade_;
   bool resetIAtTrajBusy_;
   bool freezeIAtTrajBusy_;
 
