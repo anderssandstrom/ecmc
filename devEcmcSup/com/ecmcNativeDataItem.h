@@ -21,6 +21,34 @@ public:
     return 0;
   }
   int refreshParam(int force) { return refreshParamRT(force); }
+  int refreshParamRT(int force, size_t bytes) {
+    return refreshParamRT(force, dataItem_.data, bytes);
+  }
+  int refreshParamRT(int force, uint8_t *data, size_t bytes) {
+    // Until descriptor lifetime handling is integrated, only publish the
+    // configured storage and extent. Rebinding requires cyclic exclusion.
+    if (data != dataItem_.data || bytes != dataItem_.dataSize) return 1;
+    return refreshParamRT(force);
+  }
+  int refreshParam(int force, size_t bytes) {
+    return refreshParamRT(force, bytes);
+  }
+  int refreshParam(int force, uint8_t *data, size_t bytes) {
+    return refreshParamRT(force, data, bytes);
+  }
+  int refreshMigratedArrayRT(uint8_t *data, size_t bytes) {
+    return refreshParamRT(1, data, bytes);
+  }
+
+  // Metadata is accessed under the same exclusion contract as data storage.
+  // External alarm-change notifications will be integrated separately.
+  ecmcBackendStatus setAlarmParam(int alarm, int severity) {
+    alarmStatus_ = alarm;
+    alarmSeverity_ = severity;
+    return ecmcBackendSuccess;
+  }
+  int getAlarmStatus() const { return alarmStatus_; }
+  int getAlarmSeverity() const { return alarmSeverity_; }
 
   int addSupportedAsynType(ecmcBackendParamType type) {
     if (asynTypeSupported(type)) return 0;
@@ -58,6 +86,8 @@ public:
 private:
   std::array<ecmcBackendParamType, 16> supported_{};
   size_t supportedCount_ = 0;
+  int alarmStatus_ = 0;
+  int alarmSeverity_ = 0;
   Command command_ = nullptr;
   void *user_ = nullptr;
 };
