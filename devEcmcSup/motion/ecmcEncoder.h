@@ -16,13 +16,6 @@
 #define __STDC_FORMAT_MACROS  // To have PRIx64
 #include <inttypes.h>
 #include "ecmcBackend.h"
-#ifdef ECMC_NATIVE_RUNTIME
-#include "ecmcBackendTypes.h"
-#else
-// Preserve offline fixture and EPICS type definitions.
-using ecmcBackendStatus = asynStatus;
-using ecmcBackendParamType = asynParamType;
-#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <ecrt.h>
@@ -36,6 +29,12 @@ using ecmcBackendParamType = asynParamType;
 #include "ecmcDataLink.h"
 #include "ecmcFilter.h"
 #include "ecmcAxisData.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcBackendTypes.h"
+#else
+using ecmcBackendStatus = asynStatus;
+using ecmcBackendParamType = asynParamType;
+#endif
 #include "ecmcMotionUtils.h"
 #include "ecmcLookupTable.h"
 #include "ecmcEcTiming.h"
