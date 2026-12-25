@@ -47,6 +47,13 @@ int main() {
   if (item.getAlarmStatus() || item.getAlarmSeverity() ||
       item.setAlarmParam(3, 2) != ecmcBackendSuccess ||
       item.getAlarmStatus() != 3 || item.getAlarmSeverity() != 2) return 14;
+  if (!item.enableVariableLength() ||
+      item.refreshParamRT(0, size_t(0)) || o.bytes != 0 ||
+      item.refreshParamRT(0, sizeof(uint32_t)) || o.bytes != sizeof(uint32_t) ||
+      item.refreshParamRT(0, sizeof(array)) || o.bytes != sizeof(array) ||
+      !item.refreshParamRT(0, sizeof(array)+1) ||
+      !item.refreshParamRT(0, ptr, sizeof(array)) ||
+      o.calls != 8 || o.address != arrayPtr) return 17;
   ecmcNativePort port;
   auto *registered = port.addNewAvailParam("axis.position", ecmcBackendFloat64, ptr, sizeof(value), ECMC_EC_F64, false);
   if (!registered || port.find("axis.position") != registered ||
