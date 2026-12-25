@@ -14,6 +14,7 @@
 #define ECMCECSYNCMANAGER_H_
 
 #include <string>
+#include "ecmcBackend.h"
 #include "inttypes.h"
 #include "ecrt.h"
 #include "ecmcDefinitions.h"
@@ -32,7 +33,7 @@
 
 class ecmcEcSyncManager : public ecmcError {
 public:
-  ecmcEcSyncManager(ecmcAsynPortDriver *asynPortDriver,
+  ecmcEcSyncManager(ecmcBackendPort *asynPortDriver,
                     int                 masterId,
                     int                 slaveId,
                     ecmcEcDomain       *domain,
@@ -70,7 +71,7 @@ private:
   ecmcEcDomain *domain_;
   int masterId_;
   int slaveId_;
-  ecmcAsynPortDriver *asynPortDriver_;
+  ecmcBackendPort *asynPortDriver_;
 };
 
 #endif  /* ECMCECSYNCMANAGER_H_ */
