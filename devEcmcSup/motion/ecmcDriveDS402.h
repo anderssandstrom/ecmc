@@ -13,6 +13,7 @@
 #ifndef ECMCDRIVEDS402_H_
 #define ECMCDRIVEDS402_H_
 #include <stdio.h>
+#include "ecmcBackend.h"
 #include <cmath>
 
 #include "ecmcDefinitions.h"
@@ -69,9 +70,9 @@ enum stateMachine_DS402 {
 class ecmcDriveDS402 : public ecmcDriveBase {
   friend class ecmcMotionStateYamlWriter;
 public:
-  explicit ecmcDriveDS402(ecmcAsynPortDriver *asynPortDriver,
+  explicit ecmcDriveDS402(ecmcBackendPort *asynPortDriver,
                           ecmcAxisData       &axisData);
-  ecmcDriveDS402(ecmcAsynPortDriver *asynPortDriver,
+  ecmcDriveDS402(ecmcBackendPort *asynPortDriver,
                  ecmcAxisData       &axisData,
                  double              scale);
   ~ecmcDriveDS402();
