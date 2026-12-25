@@ -20,7 +20,7 @@
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
 #include "ecmcOctetIF.h"  // Logging macros
-#include "ecmcAsynPortDriver.h"
+#include "ecmcBackend.h"
 #include "ecmcEcEntry.h"
 #include "ecmcEcSDO.h"
 #include "ecmcEcSlave.h"
@@ -74,7 +74,7 @@
 
 class ecmcEc : public ecmcError {
 public:
-  ecmcEc(ecmcAsynPortDriver *asynPortDriver);
+  ecmcEc(ecmcBackendPort *asynPortDriver);
   ~ecmcEc();
   int init(int nMasterIndex);
   int addDomain(int exeCycles,
@@ -213,7 +213,7 @@ public:
   void          slowExecute();
   int           reset();
   int           setEcStatusOutputEntry(ecmcEcEntry *entry);
-  int           initAsyn(ecmcAsynPortDriver *asynPortDriver);
+  int           initAsyn(ecmcBackendPort *asynPortDriver);
   int           printAllConfig();
   int           printSlaveConfig(int slaveIndex);
   int           validate();
@@ -331,8 +331,8 @@ private:
   std::vector<ecmcEcDomain *>domains_;
   std::vector<cyclicEntryWrite> cyclicEntryWrites_;
   int domainCounter_;
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *ecAsynParams_[ECMC_ASYN_EC_PAR_COUNT];
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *ecAsynParams_[ECMC_ASYN_EC_PAR_COUNT];
   timespec timeOffset_;
   epicsTimeStamp epicsTime_;
   struct timespec timeRel_;
