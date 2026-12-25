@@ -136,6 +136,7 @@ public:
   const Profile *get(unsigned int id) const { return id ? nullptr : entry.get(); }
 };
 '''
+program += '\n' + (root / 'devEcmcSup/com/ecmcBackend.h').read_text() + '\n'
 program += '\n'.join(line for line in header.splitlines() if not line.startswith('#include'))
 program += '\n' + '\n'.join(method(sig) for sig in (
     'ecmcPVTController::ecmcPVTController(',
