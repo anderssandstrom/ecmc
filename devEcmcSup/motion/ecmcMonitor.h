@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <cmath>
 #include "ecmcError.h"
+#include "ecmcDataLink.h"
+#include "ecmcEncoder.h"
 #include "ecmcTrajectoryTrapetz.h"
 #include "ecmcAxisData.h"
 
