@@ -532,7 +532,7 @@ void cyclic_task(void *usr) {
 
     // Release in reverse acquisition order, only if we acquired the lock.
     if (heldRTMutex) {
-      epicsMutexUnlock(heldRTMutex);
+      ecmcPlatformMutexUnlock(heldRTMutex);
       heldRTMutex = nullptr;
     }
     if (heldAsynPort) {
@@ -554,7 +554,7 @@ void cyclic_task(void *usr) {
 
     // Mutex for motor record access
     if (ecmcRTMutex) {
-      if (epicsMutexLock(ecmcRTMutex) != epicsMutexLockOK) {
+      if (ecmcPlatformMutexLock(ecmcRTMutex) != ecmcPlatformMutexLockOK) {
         ecmcRtLoggerLogError("RT thread: failed to lock motor-access mutex; stopping runtime.\n");
         appModeCmd = ECMC_MODE_CONFIG;
         break;
@@ -904,7 +904,7 @@ void cyclic_task(void *usr) {
 
   // Normal configuration transitions and IOC-exit requests both release locks.
   if (heldRTMutex) {
-    epicsMutexUnlock(heldRTMutex);
+    ecmcPlatformMutexUnlock(heldRTMutex);
   }
   if (heldAsynPort) {
     heldAsynPort->unlock();
