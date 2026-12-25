@@ -21,6 +21,22 @@ public:
     items_.emplace(name, std::move(item));
     return result;
   }
+  // Production-compatible registration signature. Sampling policy is not
+  // implemented yet; native explicit publication remains synchronous.
+  ecmcNativeDataItem *addNewAvailParam(const char *name, ecmcBackendParamType type,
+      uint8_t *data, size_t bytes, ecmcEcDataType dt, double sampleTimeMs,
+      bool dieIfFail) {
+    (void)sampleTimeMs;
+    (void)dieIfFail;
+    auto *item = add(name, data, bytes, dt);
+    if (item) item->addSupportedAsynType(type);
+    return item;
+  }
+  ecmcNativeDataItem *addNewAvailParam(const char *name, ecmcBackendParamType type,
+      uint8_t *data, size_t bytes, ecmcEcDataType dt, bool dieIfFail) {
+    return addNewAvailParam(name, type, data, bytes, dt, 0.0, dieIfFail);
+  }
+  ecmcNativeDataItem *findAvailParam(const char *name) const { return find(name); }
   ecmcNativeDataItem *find(const char *name) const {
     if (!name) return nullptr;
     auto it = items_.find(name);
