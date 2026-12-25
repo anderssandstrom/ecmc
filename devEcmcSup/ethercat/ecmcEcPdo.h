@@ -14,6 +14,7 @@
 #define ECMCECPDO_H_
 
 #include <stdio.h>
+#include "ecmcBackend.h"
 #include <string>
 #include "ecrt.h"
 #include "ecmcDefinitions.h"
@@ -28,7 +29,7 @@
 
 class ecmcEcPdo : public ecmcError {
 public:
-  ecmcEcPdo(ecmcAsynPortDriver *asynPortDriver,
+  ecmcEcPdo(ecmcBackendPort *asynPortDriver,
             int                 masterId,
             int                 slaveId,
             ecmcEcDomain       *domain,
@@ -63,7 +64,7 @@ private:
   ec_slave_config_t *slave_;
   int masterId_;
   int slaveId_;
-  ecmcAsynPortDriver *asynPortDriver_;
+  ecmcBackendPort *asynPortDriver_;
   bool useExistingMapping_;
   uint8_t syncManagerIndex_;
   unsigned int pdoPosition_;
