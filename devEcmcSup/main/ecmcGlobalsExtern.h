@@ -27,6 +27,7 @@
 #include "ecmcPVTController.h"
 #include "ecmcLookupTable.h"
 #include "epicsMutex.h"
+#include "ecmcPlatform.h"
 #include "ecmcMasterSlaveStateMachine.h"
 #include "ecmcMotionSequence.h"
 
@@ -50,7 +51,7 @@ extern ecmcLookupTable<double, double>  *luts[ECMC_MAX_LUTS];
 extern ecmcMasterSlaveStateMachine *masterSlaveSMs[ECMC_MAX_MST_SLVS_SMS];
 
 // Mutex for motor record access
-extern epicsMutexId ecmcRTMutex;
+extern ecmcPlatformMutex ecmcRTMutex;
 extern int axisDiagIndex;
 extern int diagnosticsUpdateFreqHz;
 extern int controllerError;
