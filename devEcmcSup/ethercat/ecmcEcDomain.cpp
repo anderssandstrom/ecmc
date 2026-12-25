@@ -12,6 +12,13 @@
 
 #include <exception>
 #include "ecmcEcDomain.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#define ECMC_DOMAIN_INT32 ecmcBackendInt32
+#define ECMC_DOMAIN_UINT32 ecmcBackendUInt32Digital
+#else
+#define ECMC_DOMAIN_INT32 asynParamInt32
+#define ECMC_DOMAIN_UINT32 asynParamUInt32Digital
+#endif
 #include "ecmcRtLogger.h"
 #include "ecmcRtLoggerPortDriver.h"
 #include <cstdlib>
@@ -161,7 +168,9 @@ void ecmcEcDomain::queue() {
 
 void ecmcEcDomain::updateAsyn() {
   // Legacy asyn links and synchronous ECMC subscribers retain their path.
-  if (!failDiag_ || asynParFailCount_->linkedToAsynClient() ||
+  if (!failDiag_ || #ifndef ECMC_NATIVE_RUNTIME
+      asynParFailCount_->linkedToAsynClient() ||
+#endif
       asynParFailCount_->hasDataUpdatedCallbacks())
     asynParFailCount_->refreshParamRT(0);
   asynParStat_->refreshParamRT(0);
@@ -205,7 +214,7 @@ int ecmcEcDomain::initAsyn() {
   }
   name      = buffer;
   paramTemp = asynPortDriver_->addNewAvailParam(name,
-                                                asynParamInt32,
+                                                ECMC_DOMAIN_INT32,
                                                 (uint8_t *)&(statusWord_),
                                                 sizeof(statusWord_),
                                                 ECMC_EC_U32,
@@ -220,8 +229,8 @@ int ecmcEcDomain::initAsyn() {
       name);
     return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
   }
-  paramTemp->addSupportedAsynType(asynParamInt32);
-  paramTemp->addSupportedAsynType(asynParamUInt32Digital);
+  paramTemp->addSupportedAsynType(ECMC_DOMAIN_INT32);
+  paramTemp->addSupportedAsynType(ECMC_DOMAIN_UINT32);
   paramTemp->setAllowWriteToEcmc(false);
   paramTemp->refreshParam(1);
   asynParStat_ = paramTemp;
@@ -243,7 +252,7 @@ int ecmcEcDomain::initAsyn() {
     return ERROR_EC_REG_ASYN_PAR_BUFFER_OVERFLOW;
   }
   paramTemp = asynPortDriver_->addNewAvailParam(name,
-                                                asynParamInt32,
+                                                ECMC_DOMAIN_INT32,
                                                 (uint8_t *)&(notOKCounterTotal_),
                                                 sizeof(notOKCounterTotal_),
                                                 ECMC_EC_S32,
@@ -271,8 +280,10 @@ int ecmcEcDomain::initAsyn() {
     }
   }
 
+#ifndef ECMC_NATIVE_RUNTIME
   asynPortDriver_->callParamCallbacks(ECMC_ASYN_DEFAULT_LIST,
                                       ECMC_ASYN_DEFAULT_ADDR);
+#endif
 
   return 0;
 }
