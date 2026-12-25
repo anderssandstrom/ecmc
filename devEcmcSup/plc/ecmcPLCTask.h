@@ -14,6 +14,7 @@
 #define ECMC_PLC_TASK_H_
 
 #include <string>
+#include "ecmcBackend.h"
 #include <vector>
 #include "ecmcAsynPortDriver.h"
 #include "exprtkWrap.h"
@@ -38,7 +39,7 @@ public:
   explicit ecmcPLCTask(int                 plcIndex,
                        int                 skipCycles,
                        double              mcuFreq,
-                       ecmcAsynPortDriver *asynPortDriver_);
+                       ecmcBackendPort *asynPortDriver_);
   ~ecmcPLCTask();
   bool         getCompiled();
   void pinDataBindings() { ++dataBindingUsers_; }
@@ -122,9 +123,9 @@ private:
   int libMiscLoaded_;
   int libPluginsLoaded_[ECMC_MAX_PLUGINS];
 
-  ecmcAsynPortDriver *asynPortDriver_;
+  ecmcBackendPort *asynPortDriver_;
   int newExpr_;
-  ecmcAsynDataItem *asynParamExpr_;
+  ecmcBackendDataItem *asynParamExpr_;
   double mcuFreq_;
   ecmcPluginLib *plugins_[ECMC_MAX_PLUGINS];
   std::vector<ecmcPLCLib*> functionLibs_;
