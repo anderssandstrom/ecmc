@@ -140,7 +140,7 @@ struct ecmcEcDomain {};
 struct ecmcEcEntry {};
 struct ecmcAsynDataItem {};
 static size_t getEcDataTypeByteSize(ecmcEcDataType) { return 1; }
-''' + mem_header + r'''
+''' + read('com/ecmcBackend.h') + '\n' + mem_header + r'''
 int ecmcEcMemMap::initAsyn() { return 0; }
 int ecmcEcMemMap::updateAsyn(bool) { return 0; }
 '''
