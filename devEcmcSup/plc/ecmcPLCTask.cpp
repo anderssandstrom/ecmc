@@ -33,7 +33,7 @@
 ecmcPLCTask::ecmcPLCTask(int                 plcIndex,
                          int                 skipCycles,
                          double              mcuFreq,
-                         ecmcAsynPortDriver *asynPortDriver) {
+                         ecmcBackendPort *asynPortDriver) {
   initVars();
   plcIndex_          = plcIndex;
   skipCycles_        = skipCycles;
@@ -1174,7 +1174,7 @@ int ecmcPLCTask::getNewExpr() {
 int ecmcPLCTask::initAsyn(int plcIndex) {
   char  buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   char *name                  = buffer;
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
   int chars                   = 0;
 
   // ECMC_PLC_EXPR_STR
