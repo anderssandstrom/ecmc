@@ -18,7 +18,7 @@
 class ecmcAxisVirt : public ecmcAxisBase {
   friend class ecmcMotionStateYamlWriter;
 public:
-  ecmcAxisVirt(ecmcAsynPortDriver *asynPortDriver,
+  ecmcAxisVirt(ecmcBackendPort *asynPortDriver,
                int                 axisID,
                double              sampleTime,
                ecmcTrajTypes       trajType);
