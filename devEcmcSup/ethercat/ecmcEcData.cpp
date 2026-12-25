@@ -56,7 +56,7 @@ void write_unaligned_bits(uint8_t *buffer,
 
 }  // namespace
 
-ecmcEcData::ecmcEcData(ecmcAsynPortDriver *asynPortDriver,
+ecmcEcData::ecmcEcData(ecmcBackendPort *asynPortDriver,
                        int                 masterId,
                        int                 slaveId,
                        ecmcEcEntry        *startEntry,
