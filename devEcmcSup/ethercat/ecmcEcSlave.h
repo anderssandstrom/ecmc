@@ -23,8 +23,7 @@
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
 #include "ecmcOctetIF.h"  // Logging macros
-#include "ecmcAsynPortDriver.h"
-#include "ecmcAsynDataItem.h"
+#include "ecmcBackend.h"
 #include "ecmcEcEntry.h"
 #include "ecmcEcMemMap.h"
 #include "ecmcEcSyncManager.h"
@@ -79,7 +78,7 @@ typedef struct {
 class ecmcEcSlave : public ecmcError {
 public:
   ecmcEcSlave(
-    ecmcAsynPortDriver *asynPortDriver,  /** Asyn port driver*/
+    ecmcBackendPort *asynPortDriver,  /** Asyn port driver*/
     int                 masterId,
     ec_master_t        *master, /**< EtherCAT master */
     ecmcEcDomain       *domain,
@@ -299,8 +298,8 @@ private:
   std::vector<uint64_t *>simBuffer_;
   std::vector<ecmcEcEntry *>simEntries_;
   ecmcEcDomain *domain_;
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *slaveAsynParams_[ECMC_ASYN_EC_SLAVE_PAR_COUNT];
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *slaveAsynParams_[ECMC_ASYN_EC_SLAVE_PAR_COUNT];
   int masterId_;
 
   // bit 0 online          : The slave is online.
