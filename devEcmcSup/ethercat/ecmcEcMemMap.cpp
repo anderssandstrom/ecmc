@@ -11,6 +11,13 @@
 \*************************************************************************/
 
 #include "ecmcEcMemMap.h"
+#ifdef ECMC_NATIVE_RUNTIME
+constexpr auto asynParamInt8Array = ecmcBackendInt8Array;
+constexpr auto asynParamInt16Array = ecmcBackendInt16Array;
+constexpr auto asynParamInt32Array = ecmcBackendInt32Array;
+constexpr auto asynParamFloat32Array = ecmcBackendFloat32Array;
+constexpr auto asynParamFloat64Array = ecmcBackendFloat64Array;
+#endif
 #include <stdlib.h>
 #include "ecmcErrorsList.h"
 #include "ecmcRtLogger.h"
@@ -81,7 +88,11 @@ ecmcEcMemMap::~ecmcEcMemMap() {
   buffer_ = NULL;
   free(idStringChar_);
   idStringChar_ = NULL;
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) asynPortDriver_->removeItem(memMapAsynParam_);
+#else
   delete memMapAsynParam_;
+#endif
   memMapAsynParam_ = NULL;
 }
 
