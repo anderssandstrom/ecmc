@@ -37,7 +37,7 @@ int main() {
       o.address != reinterpret_cast<uint8_t *>(array) ||
       o.bytes != sizeof(array) || o.calls != 2) return 5;
   ecmcNativePort port;
-  auto *registered = port.add("axis.position", ptr, sizeof(value), ECMC_EC_F64);
+  auto *registered = port.addNewAvailParam("axis.position", ecmcBackendFloat64, ptr, sizeof(value), ECMC_EC_F64, false);
   if (!registered || port.find("axis.position") != registered ||
       port.findAvailDataItem("axis.position") != registered ||
       registered->getAllowWriteToEcmc() ||
@@ -53,6 +53,7 @@ int main() {
   if (registered->setExeCmdFunctPtr(command, &commandResult) != ecmcBackendSuccess ||
       registered->executeNative(&requested, sizeof(requested), ecmcBackendFloat64) != ecmcBackendError) return 9;
   registered->setAllowWriteToEcmc(true);
+  if (registered->executeNative(&requested, sizeof(requested), ecmcBackendInt32) != ecmcBackendError) return 11;
   if (registered->executeNative(&requested, 1, ecmcBackendFloat64) != ecmcBackendError ||
       registered->executeNative(&requested, sizeof(requested), ecmcBackendFloat64) != ecmcBackendSuccess ||
       commandResult != requested || value != 4) return 10;
