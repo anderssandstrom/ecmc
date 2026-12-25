@@ -1,5 +1,6 @@
 #include "ecmcExcitationManager.h"
 #include "ecmcBackend.h"
+#include "ecmcPlatform.h"
 /*************************************************************************\
 * Copyright (c) 2019 European Spallation Source ERIC
 * ecmc is distributed subject to a Software License Agreement found
@@ -490,7 +491,7 @@ void cyclic_task(void *usr) {
 
   // Ownership belongs to this thread, not to the asynchronously changed mode.
   ecmcBackendPort *heldAsynPort = nullptr;
-  epicsMutexId heldRTMutex = nullptr;
+  ecmcPlatformMutex heldRTMutex = nullptr;
 
   // The diagnostic measurement window is fixed for this runtime entry.
   const char *timingMs = getenv("ECMC_THREAD_TIMING_WINDOW_MS");
