@@ -49,7 +49,7 @@
           *((uint8_t *)(DATA)) |= ((VAL &EC_MASK_B4) << (POS));\
         } while (0)
 
-ecmcEcEntry::ecmcEcEntry(ecmcAsynPortDriver *asynPortDriver,
+ecmcEcEntry::ecmcEcEntry(ecmcBackendPort *asynPortDriver,
                          int                 masterId,
                          int                 slaveId,
                          ecmcEcDomain       *domain,
@@ -122,7 +122,7 @@ ecmcEcEntry::ecmcEcEntry(ecmcAsynPortDriver *asynPortDriver,
 }
 
 // Used for pure simulation entries
-ecmcEcEntry::ecmcEcEntry(ecmcAsynPortDriver *asynPortDriver,
+ecmcEcEntry::ecmcEcEntry(ecmcBackendPort *asynPortDriver,
                          int                 masterId,
                          int                 slaveId,
                          uint8_t            *domainAdr,
