@@ -1,0 +1,34 @@
+#ifndef ECMC_NATIVE_PORT_H
+#define ECMC_NATIVE_PORT_H
+#include "ecmcNativeDataItem.h"
+#include <map>
+#include <memory>
+#include <string>
+
+// Configuration-time registry. No lookup or allocation is required for
+// cyclic publication through the returned stable item pointer.
+// All registry access requires configuration or external exclusion.
+class ecmcNativePort {
+public:
+  ecmcNativeDataItem *add(const char *name, uint8_t *data, size_t bytes,
+                          ecmcEcDataType type) {
+    if (!name || !*name || !data || !bytes || find(name)) return nullptr;
+    auto item = std::make_unique<ecmcNativeDataItem>(name);
+    item->setEcmcDataType(type);
+    item->setEcmcDataPointer(data, bytes);
+    item->setAllowWriteToEcmc(false);
+    auto *result = item.get();
+    items_.emplace(name, std::move(item));
+    return result;
+  }
+  ecmcNativeDataItem *find(const char *name) const {
+    if (!name) return nullptr;
+    auto it = items_.find(name);
+    return it == items_.end() ? nullptr : it->second.get();
+  }
+  ecmcDataItem *findAvailDataItem(const char *name) const { return find(name); }
+  bool checkParamExist(const char *name) const { return find(name) != nullptr; }
+private:
+  std::map<std::string, std::unique_ptr<ecmcNativeDataItem>, std::less<>> items_;
+};
+#endif
