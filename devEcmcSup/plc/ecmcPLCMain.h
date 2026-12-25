@@ -14,6 +14,7 @@
 #define ECMC_PLC_MAIN_H_
 
 #include "exprtkWrap.h"
+#include "ecmcBackend.h"
 #include <iostream>
 #include <fstream>
 #include <string>
@@ -66,7 +67,7 @@ class ecmcPLCMain : public ecmcError {
 public:
   explicit ecmcPLCMain(ecmcEc             *ec,
                        double              mcuFreq,
-                       ecmcAsynPortDriver *asynPortDriver);
+                       ecmcBackendPort *asynPortDriver);
   ~ecmcPLCMain();
   int          createPLC(int plcIndex,
                          int skipCycles);
@@ -228,7 +229,7 @@ private:
   ecmcDataStorage *ds_[ECMC_MAX_DATA_STORAGE_OBJECTS];
 
   ecmcEc *ec_;
-  ecmcAsynPortDriver *asynPortDriver_;
+  ecmcBackendPort *asynPortDriver_;
   ecmcPLCDataIF *plcEnable_[ECMC_MAX_PLCS + ECMC_MAX_AXES];
   ecmcPLCDataIF *plcError_[ECMC_MAX_PLCS + ECMC_MAX_AXES];
   ecmcPLCDataIF *plcFirstScan_[ECMC_MAX_PLCS + ECMC_MAX_AXES];
