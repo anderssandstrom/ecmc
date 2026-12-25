@@ -22,7 +22,7 @@
 extern app_mode_type appModeStat;
 
 ecmcEcSlave::ecmcEcSlave(
-  ecmcAsynPortDriver *asynPortDriver,  /** Asyn port driver*/
+  ecmcBackendPort *asynPortDriver,  /** Asyn port driver*/
   int                 masterId,
   ec_master_t        *master, /**< EtherCAT master */
   ecmcEcDomain       *domain, /** <Domain> */
@@ -1641,7 +1641,7 @@ int ecmcEcSlave::getSlaveState(ec_slave_config_state_t *state) {
 int ecmcEcSlave::initAsyn() {
   char  buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   char *name                  = buffer;
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
 
   // "ec%d.s%d.status"
   unsigned int charCount = snprintf(buffer,
