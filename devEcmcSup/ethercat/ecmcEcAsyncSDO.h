@@ -18,7 +18,7 @@
 #include "ecrt.h"
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
-#include "ecmcAsynPortDriver.h"
+#include "ecmcBackend.h"
 #include "ecmcErrorsList.h"
 
 #include "ecmcSdoErrors.h"
@@ -29,7 +29,7 @@
 
 class ecmcEcAsyncSDO : public ecmcError, public ecmcSdoQueueTarget {
 public:
-  ecmcEcAsyncSDO(ecmcAsynPortDriver *asynDriver,
+  ecmcEcAsyncSDO(ecmcBackendPort *asynDriver,
                  int                 masterId,
                  int                 slaveId,
                  ec_slave_config_t  *sc, /**< Slave configuration. */
@@ -99,7 +99,7 @@ private:
   bool startupWriteFailed_ = false, hasStartupWrite_ = false;
   uint64_t lastDesired_ = 0;
   uint8_t startupData_[32] = {};
-  ecmcAsynDataItem *asynParamStartupData_ = nullptr;
+  ecmcBackendDataItem *asynParamStartupData_ = nullptr;
   void rememberStartupWrite(uint64_t value);
   enum QueuePhase { QUEUE_IDLE, QUEUE_WRITE, QUEUE_READ, QUEUE_VERIFY };
   QueuePhase queuePhase_ = QUEUE_IDLE;
@@ -107,7 +107,7 @@ private:
   uint8_t expectedWire_[8] = {};
   uint64_t readBuffer_ = 0;
   bool readValid_ = false;
-  ecmcAsynDataItem *asynParamReadValue_ = nullptr;
+  ecmcBackendDataItem *asynParamReadValue_ = nullptr;
   int initAsyn();
   int writeValue();
   int readValue();
@@ -121,17 +121,17 @@ private:
   size_t arrayInitializedCount_;
   int arrayValidBytes_;
   int32_t arrayReadBytes_;
-  ecmcAsynDataItem *asynParamReadBytes_;
-  ecmcAsynDataItem *asynParamWriteValue_;
+  ecmcBackendDataItem *asynParamReadBytes_;
+  ecmcBackendDataItem *asynParamWriteValue_;
   ec_slave_config_t *sc_;  /**< Slave configuration. */
   uint16_t index_;            /**< SDO index. */
   uint8_t subindex_;             /**< SDO subindex. */
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *asynParamWrite_;
-  ecmcAsynDataItem *asynParamRead_;
-  ecmcAsynDataItem *asynParamValue_;
-  ecmcAsynDataItem *asynParamError_;
-  ecmcAsynDataItem *asynParamBusy_;
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *asynParamWrite_;
+  ecmcBackendDataItem *asynParamRead_;
+  ecmcBackendDataItem *asynParamValue_;
+  ecmcBackendDataItem *asynParamError_;
+  ecmcBackendDataItem *asynParamBusy_;
   ecmcEcDataType dt_;
   size_t size_;
   int masterId_;
