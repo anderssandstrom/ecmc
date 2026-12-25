@@ -25,8 +25,8 @@ jobs:
       - name: Configure production core
         run: |
           cmake -S tools/native-runtime/core -B build/native-core \
-            -DECMC_EXPRTK_ROOT="$PWD/exprtkSupport" \\
-            -DECMC_ETHERLAB_ROOT="$PWD/.native-deps/ethercat" \\
+            -DECMC_EXPRTK_ROOT="$PWD/exprtkSupport" \
+            -DECMC_ETHERLAB_ROOT="$PWD/.native-deps/ethercat" \
             -DECMC_RUCKIG_ROOT="$PWD/.native-deps/ruckig"
       - name: Collect native dependency failures
         shell: bash
