@@ -21,6 +21,7 @@
 #include "ecmcError.h"
 #include "ecmcOctetIF.h"  // Logging macros
 #include "ecmcBackend.h"
+#include "ecmcAsynPortDriver.h"
 #include "ecmcEcEntry.h"
 
 
