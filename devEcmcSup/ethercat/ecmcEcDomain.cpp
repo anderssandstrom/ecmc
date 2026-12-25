@@ -17,7 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 
-ecmcEcDomain::ecmcEcDomain(ecmcAsynPortDriver *asynPortDriver,
+ecmcEcDomain::ecmcEcDomain(ecmcBackendPort *asynPortDriver,
                            ec_master_t        *master,
                            int                 masterIndex,
                            int                 objIndex,
@@ -185,7 +185,7 @@ int ecmcEcDomain::initAsyn() {
   // Asyn  parameters in domain
   char  buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   char *name                  = buffer;
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
 
   // Status word domain
   size_t charCount = snprintf(buffer,
