@@ -183,7 +183,7 @@ int main(int argc, char **argv) {
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
-    (path / 'test.cpp').write_text(stubs + constants + '\n' + checks + cls + implementation + tests)
+    (path / 'test.cpp').write_text(stubs + '\n' + (ROOT / 'devEcmcSup/com/ecmcBackend.h').read_text() + '\n' + constants + '\n' + checks + cls + implementation + tests)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-Wall', '-Wextra',
                     '-Werror', str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test'), directory], check=True)
