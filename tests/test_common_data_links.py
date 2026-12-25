@@ -33,7 +33,7 @@ utils = (SUP / 'com/ecmcAsynPortDriverUtils.cpp').read_text()
 parser = (SUP / 'com/ecmcCmdParser.c').read_text()
 checks = "#define ERROR_PLC_SOURCE_INVALID 0x20603\n" + header[header.index('#define ERROR_PLCS_INDEX_OUT_OF_RANGE'):header.index('  struct Alias')]
 fields = header[header.index('  struct DataInputLink {'):header.index('  int          globalVariableCount_;')]
-fixture = r'''
+fixture = (SUP / 'com/ecmcBackend.h').read_text() + '\n' + r'''
 #include <cassert>
 #include <cstring>
 #include <cctype>
