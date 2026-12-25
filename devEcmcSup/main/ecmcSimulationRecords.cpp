@@ -1,3 +1,9 @@
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcIoConfig.h"
+#include "ecmcErrorsList.h"
+// Native builds have no IOC database. Do not silently report success.
+int loadSimulationRecords(const char *) { return ERROR_MAIN_IO_CONFIG_UNSUPPORTED; }
+#else
 // Configuration-time EPICS records for declared simulated I/O fields.
 // Device models, axis records and hardware-specific templates are independent.
 #include "ecmcIoConfig.h"
@@ -128,3 +134,5 @@ int loadSimulationRecords(const char *prefix) {
     return 0;
   } catch (...) { return ERROR_MAIN_EXCEPTION; }
 }
+
+#endif

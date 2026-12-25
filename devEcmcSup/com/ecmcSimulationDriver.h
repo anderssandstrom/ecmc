@@ -10,8 +10,7 @@
 #include <string>
 #include <vector>
 
-class ecmcAsynPortDriver;
-class ecmcAsynDataItem;
+#include "ecmcBackend.h"
 class ecmcSimulationAsyncSDO;
 
 // Memory-backed I/O only. Device behaviour belongs in external models.
@@ -27,7 +26,7 @@ public:
     int subIndex = 0;
     bool realtime = true;
     std::shared_ptr<ecmcDataAccess> access;
-    ecmcAsynDataItem *simulationParameter = nullptr;
+    ecmcBackendDataItem *simulationParameter = nullptr;
     // The SIM port exclusively owns shadow. The cyclic thread exclusively
     // applies queued SIM writes to the live image and snapshots it back.
     uint64_t shadow = 0;
@@ -39,7 +38,7 @@ public:
     void applyRequest();
     void capture();
     std::string recordsPrefix;
-    ecmcAsynDataItem *parameter = nullptr; // Registered/owned by asyn.
+    ecmcBackendDataItem *parameter = nullptr; // Registered/owned by asyn.
   };
   struct Device {
     int alias = 0;
@@ -52,7 +51,7 @@ public:
     std::map<std::string, std::vector<int64_t>> settings;
   };
 
-  ecmcSimulationDriver(int id, ecmcAsynPortDriver *port);
+  ecmcSimulationDriver(int id, ecmcBackendPort *port);
   ~ecmcSimulationDriver() override;
   int addDevice(int alias, int position, uint32_t vendor, uint32_t product);
   int addEntry(int position, uint32_t vendor, uint32_t product, int direction,
@@ -108,10 +107,10 @@ private:
   std::vector<Entry *> publishedEntries_;
   std::vector<int> deviceOrder_;
   int configurationError_ = 0;
-  ecmcAsynDataItem *healthParameter_ = nullptr;
+  ecmcBackendDataItem *healthParameter_ = nullptr;
   int id_;
-  ecmcAsynPortDriver *port_;
-  ecmcAsynPortDriver *simulationPort_ = nullptr;
+  ecmcBackendPort *port_;
+  ecmcBackendPort *simulationPort_ = nullptr;
   std::shared_ptr<int> healthy_;
   bool active_ = false;
   timespec inputTime_{}, offset_{};
@@ -120,7 +119,7 @@ private:
   // Publication membership is frozen before RT; no cyclic name lookup.
   std::vector<Entry *> cyclicInputs_, cyclicOutputs_;
   std::vector<Device *> cyclicDevices_;
-  std::vector<ecmcAsynDataItem *> diagnosticParameters_;
+  std::vector<ecmcBackendDataItem *> diagnosticParameters_;
   uint32_t masterStatus_ = 0, slaveCount_ = 0, entryCount_ = 0, memmapCount_ = 0;
   uint32_t domainStatus_ = 0, failedCycles_ = 0;
   uint32_t statusOk_ = 0;

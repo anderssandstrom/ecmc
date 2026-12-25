@@ -326,9 +326,9 @@ int compilePVTProfile(int id) {
       return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   }
   if (appModeStat == ECMC_MODE_CONFIG) pvtCtrl_->prepareIndependentBindings();
-  if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+  if (ecmcRTMutex) ecmcPlatformMutexLock(ecmcRTMutex);
   const bool exchanged = pvtCtrl_->exchangeProfile(id, profile);
-  if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+  if (ecmcRTMutex) ecmcPlatformMutexUnlock(ecmcRTMutex);
   if (!exchanged) return ERROR_AXIS_BUSY;
   pvtDrafts[id].reset();
   return 0;
@@ -395,9 +395,9 @@ int loadPVTProfile(const double *data, size_t count) {
       return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
   }
   if (offset != count) return ERROR_MAIN_DATA_STORAGE_INDEX_OUT_OF_RANGE;
-  if (ecmcRTMutex) epicsMutexLock(ecmcRTMutex);
+  if (ecmcRTMutex) ecmcPlatformMutexLock(ecmcRTMutex);
   const bool exchanged = pvtCtrl_->exchangeProfile(id, profile);
-  if (ecmcRTMutex) epicsMutexUnlock(ecmcRTMutex);
+  if (ecmcRTMutex) ecmcPlatformMutexUnlock(ecmcRTMutex);
   return exchanged ? 0 : ERROR_AXIS_BUSY;
 }
 

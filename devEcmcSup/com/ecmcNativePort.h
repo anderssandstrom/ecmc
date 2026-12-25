@@ -1,6 +1,8 @@
 #ifndef ECMC_NATIVE_PORT_H
 #define ECMC_NATIVE_PORT_H
 #include "ecmcNativeDataItem.h"
+#include "ecmcNativePlatform.h"
+#include <atomic>
 #include <map>
 #include <memory>
 #include <string>
@@ -10,6 +12,21 @@
 // All registry access requires configuration or external exclusion.
 class ecmcNativePort {
 public:
+  ecmcNativePort() : mutex_(ecmcPlatformMutexMustCreate()) {}
+  ~ecmcNativePort() { if (ecmcPlatformMutexDestroy(mutex_)) std::abort(); }
+  ecmcNativePort(const ecmcNativePort &) = delete;
+  ecmcNativePort &operator=(const ecmcNativePort &) = delete;
+
+  // Host and cyclic code use the same recursive PI lock. The registry
+  // itself does not acquire a second lock or allocate during publication.
+  ecmcBackendStatus lock() {
+    return ecmcPlatformMutexLock(mutex_) == ecmcPlatformMutexLockOK ? ecmcBackendSuccess : ecmcBackendError;
+  }
+  ecmcBackendStatus unlock() {
+    return ecmcPlatformMutexUnlock(mutex_) == ecmcPlatformMutexLockOK ? ecmcBackendSuccess : ecmcBackendError;
+  }
+  bool getAllowRtThreadCom() const { return allowRtThreadCom_.load(std::memory_order_acquire); }
+  void setAllowRtThreadCom(bool allow) { allowRtThreadCom_.store(allow, std::memory_order_release); }
   ecmcNativeDataItem *add(const char *name, uint8_t *data, size_t bytes,
                           ecmcEcDataType type) {
     if (!name || !*name || !data || !bytes || find(name)) return nullptr;
@@ -76,6 +93,8 @@ public:
   ecmcDataItem *findAvailDataItem(const char *name) const { return find(name); }
   bool checkParamExist(const char *name) const { return find(name) != nullptr; }
 private:
+  ecmcPlatformMutex mutex_;
+  std::atomic<bool> allowRtThreadCom_{false};
   void eraseAliases(const ecmcNativeDataItem *item) {
     for (auto it = aliases_.begin(); it != aliases_.end();) {
       if (it->second == item) it = aliases_.erase(it);

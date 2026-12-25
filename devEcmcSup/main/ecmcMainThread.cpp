@@ -65,6 +65,7 @@
 #include "ecmcFastSamplerService.h"
 #include "ecmcThreadTiming.h"
 #include "ecmcAsynRefreshCycle.h"
+#include "ecmcBackendTypes.h"
 #include "ecmcPlcDiagnostic.h"
 #include "ecmcPlcProfile.h"
 #include "ecmcPluginProfile.h"
@@ -179,6 +180,12 @@ void updateAsynParams(int force) {
         (uint8_t *)controllerErrorMsg, strlen(controllerErrorMsg));
   }
 
+#ifdef ECMC_NATIVE_RUNTIME
+  // Native subscribers are called by each explicit item refresh; there is
+  // no queued EPICS scalar batch to dispatch or throttle here.
+  ecmcUpdatedCounter++;
+  mainAsynParams[ECMC_ASYN_MAIN_PAR_UPDATE_READY_ID]->refreshParamRT(1);
+#else
   // Asyn callbacks for all parameters (except arrays)
   if (asynSkipUpdateCounterFastest && !force) {
     asynSkipUpdateCounterFastest--;
@@ -207,6 +214,7 @@ void updateAsynParams(int force) {
       mainAsynParams[ECMC_ASYN_MAIN_PAR_UPDATE_READY_ID]->refreshParamRT(1);
     }
   }
+#endif
 }
 
 int requestIocExitFromRt(int exitCode) {
@@ -552,7 +560,7 @@ void cyclic_task(void *usr) {
 
     // Startup may still hold the asyn port while waiting for the RT thread.
     if ((appModeStat == ECMC_MODE_RUNTIME) && localAsynPort) {
-      if (localAsynPort->lock() != asynSuccess) {
+      if (localAsynPort->lock() != ecmcBackendSuccess) {
         ecmcRtLoggerLogError("RT thread: failed to lock asyn port; stopping runtime.\n");
         appModeCmd = ECMC_MODE_CONFIG;
         break;
@@ -880,7 +888,11 @@ void cyclic_task(void *usr) {
     ecmcPlcDiagnostic::tickRT();
     ecmcSampler.tick(samplerCycle++);
 
+#ifdef ECMC_NATIVE_RUNTIME
+    if (localAsynPort && ecmcIocRunning()) {
+#else
     if (localAsynPort && localAsynPort->getEpicsState() >= 14) {
+#endif
       updateAsynParams(0);
     }
 

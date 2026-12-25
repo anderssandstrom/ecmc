@@ -14,6 +14,16 @@ static ecmcBackendStatus command(void *data, size_t bytes, ecmcBackendParamType 
   return ecmcBackendSuccess;
 }
 int main() {
+  {
+    ecmcNativePort port;
+    if (port.getAllowRtThreadCom() || port.lock() != ecmcBackendSuccess ||
+        port.lock() != ecmcBackendSuccess || port.unlock() != ecmcBackendSuccess ||
+        port.unlock() != ecmcBackendSuccess) return 50;
+    port.setAllowRtThreadCom(true);
+    if (!port.getAllowRtThreadCom()) return 51;
+    port.setAllowRtThreadCom(false);
+    if (port.getAllowRtThreadCom()) return 52;
+  }
   double value = 2.5, out = 0;
   ecmcNativeDataItem item("axis.position");
   auto *ptr = reinterpret_cast<uint8_t *>(&value);

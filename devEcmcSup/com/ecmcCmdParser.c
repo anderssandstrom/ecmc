@@ -39,8 +39,10 @@
 #include "ecmcPLC.h"
 #include "ecmcPlugin.h"
 #include "ecmcCppLogicCmd.h"
+#ifndef ECMC_NATIVE_RUNTIME
 #include <iocsh.h>
 #include <iocInit.h>
+#endif
 
 extern int blockCmdParserInRt;
 
@@ -785,7 +787,11 @@ static int allowNetworkHostCommands = 0;
 
 int ecmcSetAllowNetworkHostCommands(int allow) {
   if (allow != 0 && allow != 1) return ERROR_MAIN_PARSER_INVALID_FORMAT;
+#ifdef ECMC_NATIVE_RUNTIME
+  if (ecmcIocRunning() || appModeStat != ECMC_MODE_CONFIG) {
+#else
   if (getIocState() != iocVoid || appModeStat == ECMC_MODE_RUNTIME) {
+#endif
     return ERROR_MAIN_PARSER_CMD_LOCAL_ONLY;
   }
   allowNetworkHostCommands = allow;
@@ -4880,7 +4886,11 @@ parse_cfg_setaxisdrv:
   nvals = sscanf(myarg_1, "IocshCmd=%[^\n]", cExprBuffer);
 
   if (nvals == 1) {
+#ifdef ECMC_NATIVE_RUNTIME
+    return ERROR_MAIN_IO_CONFIG_UNSUPPORTED;
+#else
     return iocshCmd(cExprBuffer);
+#endif
   }
 
   return ERROR_MAIN_PARSER_UNKOWN_CMD;

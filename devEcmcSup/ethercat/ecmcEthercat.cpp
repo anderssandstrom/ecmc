@@ -16,6 +16,7 @@
 #include "ecmcRtLogger.h"
 
 #include "ecmcEthercat.h"
+#include "ecmcAsynPortDriverUtils.h"
 #include "ecmcEc.h"
 #include "ecmcEcPdo.h"
 #include "ecmcEcSlave.h"

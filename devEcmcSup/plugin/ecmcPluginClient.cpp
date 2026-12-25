@@ -1075,10 +1075,14 @@ double getEcmcSampleTimeMS() {
 }
 
 int getEcmcEpicsIOCState() {
+#ifdef ECMC_NATIVE_RUNTIME
+  return -1; // No EPICS IOC state in this build.
+#else
   if (!asynPort) {
     return -1;
   }
   return asynPort->getEpicsState();
+#endif
 }
 
 void publishEcmcDebugText(const char* message) {

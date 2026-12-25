@@ -1,5 +1,10 @@
 #include "ecmcSimulationDriver.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
+#include "ecmcBackendTypes.h"
 #include "ecmcErrorsList.h"
 #include "ecmcDataErrors.h"
 #include <chrono>
@@ -25,7 +30,7 @@ int bitsOf(ecmcEcDataType type) {
 
 class ecmcSimulationAsyncSDO {
 public:
-  ecmcSimulationAsyncSDO(ecmcAsynPortDriver *port, int master, int slave,
+  ecmcSimulationAsyncSDO(ecmcBackendPort *port, int master, int slave,
                          ecmcEcDataType type, const char *alias, size_t bytes,
                          std::vector<uint8_t> *storage, bool array)
     : port_(port), type_(type), bytes_(bytes), storage_(storage), array_(array),
@@ -34,21 +39,21 @@ public:
     if (!port_) return;
     const std::string base = "ec" + std::to_string(master) + ".s" +
       std::to_string(slave) + ".sdo." + alias;
-    value_ = add(base + ".value", array ? asynParamInt8Array : asynParamInt32,
+    value_ = add(base + ".value", array ? ecmcBackendInt8Array : ecmcBackendInt32,
                  read_.data(), array ? bytes : sizeof(uint64_t), !array);
-    error_ = add(base + ".error", asynParamInt32,
+    error_ = add(base + ".error", ecmcBackendInt32,
                  reinterpret_cast<uint8_t *>(&errorValue_), sizeof(errorValue_), false);
-    readCmd_ = add(base + ".readcmd", asynParamInt32,
+    readCmd_ = add(base + ".readcmd", ecmcBackendInt32,
                    reinterpret_cast<uint8_t *>(&readTrigger_), sizeof(readTrigger_), true);
-    writeCmd_ = add(base + ".writecmd", asynParamInt32,
+    writeCmd_ = add(base + ".writecmd", ecmcBackendInt32,
                     reinterpret_cast<uint8_t *>(&writeTrigger_), sizeof(writeTrigger_), true);
-    busy_ = add(base + ".busy", asynParamInt32,
+    busy_ = add(base + ".busy", ecmcBackendInt32,
                 reinterpret_cast<uint8_t *>(&busyValue_), sizeof(busyValue_), false);
     if (array) {
-      writeValue_ = add(base + ".writevalue", asynParamInt8Array,
+      writeValue_ = add(base + ".writevalue", ecmcBackendInt8Array,
                         write_.data(), bytes, true);
       readBytes_ = static_cast<int32_t>(bytes);
-      bytesParam_ = add(base + ".bytes", asynParamInt32,
+      bytesParam_ = add(base + ".bytes", ecmcBackendInt32,
                         reinterpret_cast<uint8_t *>(&readBytes_), sizeof(readBytes_), false);
       writeValue_->setExeCmdFunctPtr(writeArray, this);
     }
@@ -57,11 +62,11 @@ public:
     value_->setEcmcDataSize(array ? bytes : bytes_);
     value_->setEcmcBitCount(bytes_ * 8);
     if (!array) {
-      value_->addSupportedAsynType(asynParamFloat64);
+      value_->addSupportedAsynType(ecmcBackendFloat64);
       if (type != ECMC_EC_F32 && type != ECMC_EC_F64)
-        value_->addSupportedAsynType(asynParamUInt32Digital);
-#ifdef ECMC_ASYN_ASYNPARAMINT64
-      if (bytes_ == sizeof(uint64_t)) value_->addSupportedAsynType(asynParamInt64);
+        value_->addSupportedAsynType(ecmcBackendUInt32Digital);
+#if defined(ECMC_NATIVE_RUNTIME) || defined(ECMC_ASYN_ASYNPARAMINT64)
+      if (bytes_ == sizeof(uint64_t)) value_->addSupportedAsynType(ecmcBackendInt64);
 #endif
     }
     readCmd_->setExeCmdFunctPtr(readCommand, this);
@@ -73,55 +78,55 @@ public:
   }
 
 private:
-  ecmcAsynDataItem *add(const std::string &name, asynParamType asynType,
+  ecmcBackendDataItem *add(const std::string &name, ecmcBackendParamType asynType,
                         uint8_t *data, size_t bytes, bool writable) {
     auto *item = port_->addNewAvailParam(name.c_str(), asynType, data, bytes, type_, 0);
     if (item) { item->setAllowWriteToEcmc(writable); item->refreshParam(1); }
     return item;
   }
-  static asynStatus readCommand(void *data, size_t bytes, asynParamType type, void *object) {
+  static ecmcBackendStatus readCommand(void *data, size_t bytes, ecmcBackendParamType type, void *object) {
     return static_cast<ecmcSimulationAsyncSDO *>(object)->command(data, bytes, type, false);
   }
-  static asynStatus writeCommand(void *data, size_t bytes, asynParamType type, void *object) {
+  static ecmcBackendStatus writeCommand(void *data, size_t bytes, ecmcBackendParamType type, void *object) {
     return static_cast<ecmcSimulationAsyncSDO *>(object)->command(data, bytes, type, true);
   }
-  static asynStatus writeArray(void *data, size_t bytes, asynParamType type, void *object) {
+  static ecmcBackendStatus writeArray(void *data, size_t bytes, ecmcBackendParamType type, void *object) {
     auto *self = static_cast<ecmcSimulationAsyncSDO *>(object);
-    if (!data || type != asynParamInt8Array || bytes != self->bytes_) return asynError;
+    if (!data || type != ecmcBackendInt8Array || bytes != self->bytes_) return ecmcBackendError;
     memcpy(self->write_.data(), data, bytes);
-    return asynSuccess;
+    return ecmcBackendSuccess;
   }
-  asynStatus command(void *data, size_t bytes, asynParamType type, bool write) {
-    if (!data || bytes != sizeof(int32_t) || type != asynParamInt32) return asynError;
+  ecmcBackendStatus command(void *data, size_t bytes, ecmcBackendParamType type, bool write) {
+    if (!data || bytes != sizeof(int32_t) || type != ecmcBackendInt32) return ecmcBackendError;
     int32_t trigger = 0; memcpy(&trigger, data, sizeof(trigger));
     int32_t &old = write ? writeTrigger_ : readTrigger_;
     const bool rising = trigger && !old; old = trigger;
-    if (!rising) return asynSuccess;
+    if (!rising) return ecmcBackendSuccess;
     if (write) {
       if (array_) *storage_ = write_;
       else storage_->assign(read_.begin(), read_.begin() + bytes_);
     } else {
-      if (storage_->size() != bytes_) { errorValue_ = ERROR_MAIN_ECMC_LINK_INVALID; return asynError; }
+      if (storage_->size() != bytes_) { errorValue_ = ERROR_MAIN_ECMC_LINK_INVALID; return ecmcBackendError; }
       memcpy(read_.data(), storage_->data(), bytes_);
       value_->refreshParam(1);
       if (bytesParam_) bytesParam_->refreshParam(1);
     }
     errorValue_ = 0; error_->refreshParam(1);
-    return asynSuccess;
+    return ecmcBackendSuccess;
   }
-  ecmcAsynPortDriver *port_;
+  ecmcBackendPort *port_;
   ecmcEcDataType type_; size_t bytes_; std::vector<uint8_t> *storage_; bool array_;
   std::vector<uint8_t> read_, write_;
   int32_t errorValue_ = 0, readTrigger_ = 0, writeTrigger_ = 0, busyValue_ = 0, readBytes_ = 0;
-  ecmcAsynDataItem *value_ = nullptr, *error_ = nullptr, *readCmd_ = nullptr,
+  ecmcBackendDataItem *value_ = nullptr, *error_ = nullptr, *readCmd_ = nullptr,
     *writeCmd_ = nullptr, *busy_ = nullptr, *writeValue_ = nullptr, *bytesParam_ = nullptr;
 };
 
-ecmcSimulationDriver::ecmcSimulationDriver(int id, ecmcAsynPortDriver *port)
+ecmcSimulationDriver::ecmcSimulationDriver(int id, ecmcBackendPort *port)
   : id_(id), port_(port), healthy_(std::make_shared<int>(1)) {
   if (port_) {
     const std::string name = "ec" + std::to_string(id_) + ".simulation.healthy";
-    healthParameter_ = port_->addNewAvailParam(name.c_str(), asynParamInt32,
+    healthParameter_ = port_->addNewAvailParam(name.c_str(), ecmcBackendInt32,
       reinterpret_cast<uint8_t *>(healthy_.get()), sizeof(int), ECMC_EC_S32, 0);
     if (!healthParameter_) { configurationError_ = ERROR_MAIN_ASYN_CREATE_PARAM_FAIL; return; }
     healthParameter_->setAllowWriteToEcmc(true);
@@ -141,13 +146,13 @@ ecmcSimulationDriver::ecmcSimulationDriver(int id, ecmcAsynPortDriver *port)
 
 int ecmcSimulationDriver::registerDiagnostic(const std::string &name, uint32_t *value) {
   if (!port_) return 0;
-  auto *parameter = port_->addNewAvailParam(name.c_str(), asynParamInt32,
+  auto *parameter = port_->addNewAvailParam(name.c_str(), ecmcBackendInt32,
     reinterpret_cast<uint8_t *>(value), sizeof(*value), ECMC_EC_U32, 0);
   if (!parameter) {
     configurationError_ = ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
     return configurationError_;
   }
-  parameter->addSupportedAsynType(asynParamUInt32Digital);
+  parameter->addSupportedAsynType(ecmcBackendUInt32Digital);
   parameter->setAllowWriteToEcmc(false);
   parameter->refreshParam(1);
   diagnosticParameters_.push_back(parameter);
@@ -171,13 +176,13 @@ uint64_t asynWord(const ecmcSimulationDriver::Entry &entry, uint64_t word) {
 
 // Serialized by the auxiliary asyn port. Multiple writes before a scan
 // coalesce to the most recent value, including identical repeated writes.
-asynStatus queueSimulationWrite(void *data, size_t bytes, asynParamType, void *object) {
-  if (!object) return asynError;
+ecmcBackendStatus queueSimulationWrite(void *data, size_t bytes, ecmcBackendParamType, void *object) {
+  if (!object) return ecmcBackendError;
   auto &entry = *static_cast<ecmcSimulationDriver::Entry *>(object);
-  if (!data || bytes < entry.width || bytes > sizeof(entry.shadow)) return asynError;
+  if (!data || bytes < entry.width || bytes > sizeof(entry.shadow)) return ecmcBackendError;
   uint64_t word = 0;
   if (entry.float32) {
-    if (bytes != sizeof(double)) return asynError;
+    if (bytes != sizeof(double)) return ecmcBackendError;
     double value;
     std::memcpy(&value, data, sizeof(value));
     const float converted = static_cast<float>(value);
@@ -190,7 +195,7 @@ asynStatus queueSimulationWrite(void *data, size_t bytes, asynParamType, void *o
   entry.sequence.store(seq + 1, std::memory_order_relaxed);
   entry.request.store(word, std::memory_order_release);
   entry.sequence.store(seq + 2, std::memory_order_release);
-  return asynSuccess;
+  return ecmcBackendSuccess;
 }
 }
 
@@ -231,7 +236,7 @@ void ecmcSimulationDriver::publishSimulation() {
   // publisher share only the auxiliary lock. RT never acquires it.
   while (!stopping_.load()) {
     const auto next = steady_clock::now() + milliseconds(10);
-    if (simulationPort_->getAllowRtThreadCom() && simulationPort_->lock() == asynSuccess) {
+    if (simulationPort_->getAllowRtThreadCom() && simulationPort_->lock() == ecmcBackendSuccess) {
       for (auto *entry : publishedEntries_) {
         if (entry->applied.load(std::memory_order_acquire) !=
             entry->sequence.load(std::memory_order_relaxed)) continue;
@@ -255,7 +260,7 @@ ecmcSimulationDriver::~ecmcSimulationDriver() {
   stopPublisher();
   // Detach callbacks before freeing their Entry contexts. Clients can
   // still hold asyn links during IOC teardown.
-  if (simulationPort_ && simulationPort_->lock() == asynSuccess) {
+  if (simulationPort_ && simulationPort_->lock() == ecmcBackendSuccess) {
     for (auto &device : devices_) for (auto &item : device.second.entries) {
       auto &parameter = item.second->simulationParameter;
       if (!parameter) continue;
@@ -369,16 +374,16 @@ int ecmcSimulationDriver::addEntryInternal(int position, uint32_t vendor,
   access.validityOwner = healthy_; access.validity = healthy_.get();
   if (port_ && realtime && (position >= 0 || id_ != 0)) {
     const std::string path = "ec" + std::to_string(id_) + ".s" + std::to_string(position) + "." + name;
-    auto *parameter = port_->addNewAvailParam(path.c_str(), asynParamInt32,
+    auto *parameter = port_->addNewAvailParam(path.c_str(), ecmcBackendInt32,
       access.data, sharedData ? (bits + 7) / 8 : sizeof(entry->value), type, 0);
     if (!parameter) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
     entry->parameter = parameter;
-    parameter->addSupportedAsynType(asynParamFloat64);
+    parameter->addSupportedAsynType(ecmcBackendFloat64);
     if (type != ECMC_EC_F32 && type != ECMC_EC_F64)
-      parameter->addSupportedAsynType(asynParamUInt32Digital);
-#ifdef ECMC_ASYN_ASYNPARAMINT64
+      parameter->addSupportedAsynType(ecmcBackendUInt32Digital);
+#if defined(ECMC_NATIVE_RUNTIME) || defined(ECMC_ASYN_ASYNPARAMINT64)
     if (type == ECMC_EC_U64 || type == ECMC_EC_S64)
-      parameter->addSupportedAsynType(asynParamInt64);
+      parameter->addSupportedAsynType(ecmcBackendInt64);
 #endif
     parameter->setEcmcDataSize((bits + 7) / 8);
     parameter->setEcmcBitCount(bits);
@@ -562,29 +567,46 @@ int ecmcSimulationDriver::setObjectTyped(int position, int index, int subIndex,
   return error ? error : setObject(position, index, subIndex, &word, (bitsOf(type) + 7) / 8);
 }
 
-const char *ecmcSimulationDriver::portName() const { return port_ ? port_->portName : nullptr; }
+const char *ecmcSimulationDriver::portName() const {
+#ifdef ECMC_NATIVE_RUNTIME
+  return nullptr; // No IOC port name.
+#else
+  return port_ ? port_->portName : nullptr;
+#endif
+}
 
 const char *ecmcSimulationDriver::simulationPortName() const {
+#ifdef ECMC_NATIVE_RUNTIME
+  return nullptr;
+#else
   return simulationPort_ ? simulationPort_->portName : nullptr;
+#endif
 }
 
 int ecmcSimulationDriver::prepareSimulationParameter(int position, const char *name) {
+#ifdef ECMC_NATIVE_RUNTIME
+  // This method prepares an auxiliary EPICS record port. Native simulation
+  // still exposes its in-memory I/O and generic data items.
+  (void)position;
+  (void)name;
+  return ERROR_MAIN_IO_CONFIG_UNSUPPORTED;
+#else
   auto *entry = findEntry(position, name);
   if (!entry || !port_) return ERROR_MAIN_EC_ENTRY_NULL;
   if (entry->simulationParameter) return 0;
   stopPublisher();
   active_ = false;
   const auto type = entry->access->type;
-  asynParamType asynType = asynParamUInt32Digital;
-  if (type == ECMC_EC_F32 || type == ECMC_EC_F64) asynType = asynParamFloat64;
+  ecmcBackendParamType asynType = ecmcBackendUInt32Digital;
+  if (type == ECMC_EC_F32 || type == ECMC_EC_F64) asynType = ecmcBackendFloat64;
   else if (entry->access->getBits() == 64) {
-#ifdef ECMC_ASYN_ASYNPARAMINT64
-    asynType = asynParamInt64;
+#if defined(ECMC_NATIVE_RUNTIME) || defined(ECMC_ASYN_ASYNPARAMINT64)
+    asynType = ecmcBackendInt64;
 #else
     return ERROR_MAIN_IO_CONFIG_UNSUPPORTED;
 #endif
   } else if (type == ECMC_EC_S8 || type == ECMC_EC_S16 || type == ECMC_EC_S32)
-    asynType = asynParamInt32;
+    asynType = ecmcBackendInt32;
   size_t count = 0;
   for (const auto &device : devices_) count += device.second.entries.size();
   // Reserve for the default access parameter and future record connections.
@@ -609,6 +631,7 @@ int ecmcSimulationDriver::prepareSimulationParameter(int position, const char *n
   parameter->setAllowWriteToEcmc(true); // Private simulation view; outputs have manual -Set records.
   parameter->refreshParam(1);
   return 0;
+#endif
 }
 
 int ecmcSimulationDriver::validate() {

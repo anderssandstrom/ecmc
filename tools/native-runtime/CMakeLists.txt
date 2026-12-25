@@ -23,6 +23,7 @@ target_compile_definitions(native-data-item-smoke PRIVATE ECMC_NATIVE_RUNTIME)
 add_test(NAME native_data_item_smoke COMMAND native-data-item-smoke)
 
 find_package(Threads REQUIRED)
+target_link_libraries(native-data-item-smoke PRIVATE Threads::Threads)
 add_executable(native-platform-smoke platformSmoke.cpp)
 target_include_directories(native-platform-smoke PRIVATE "${SUP}/com")
 target_compile_definitions(native-platform-smoke PRIVATE ECMC_NATIVE_RUNTIME)

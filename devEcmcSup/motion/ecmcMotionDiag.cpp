@@ -1020,6 +1020,7 @@ public:
     pointer("pvtController", pvtCtrl_);
     if (pvtCtrl_) dumpPvtController(*pvtCtrl_, "pvtController");
     pointer("motorRecordController", asynPortMotorRecord);
+#ifndef ECMC_NATIVE_RUNTIME
     if (asynPortMotorRecord) {
       dumpMotorRecordController(*asynPortMotorRecord, "motorRecordController");
       for (int i = 0; i < ECMC_MAX_AXES; ++i) {
@@ -1031,6 +1032,7 @@ public:
         }
       }
     }
+#endif
   }
 
 private:
@@ -1622,6 +1624,7 @@ private:
     }
   }
 
+#ifndef ECMC_NATIVE_RUNTIME
   void dumpMotorRecordAxis(const ecmcMotorRecordAxis& o, const ecmcDiagPath& p) {
 #define D(name) value(child(p, #name), o.name)
 #define P(name) pointer(child(p, #name), o.name)
@@ -1737,6 +1740,8 @@ private:
 #undef D
   }
 
+#endif
+
   void dumpMasterSlave(const ecmcMasterSlaveStateMachine& o, const ecmcDiagPath& p) {
     dumpErrorBase(static_cast<const ecmcError&>(o), child(p, "errorBase"));
 #define D(name) value(child(p, #name), o.name)
@@ -1779,15 +1784,15 @@ namespace {
 class MotionSnapshotLock {
 public:
   MotionSnapshotLock() : mutex_(ecmcRTMutex), acquired_(true) {
-    if (mutex_ && epicsMutexLock(mutex_) != epicsMutexLockOK) {
+    if (mutex_ && ecmcPlatformMutexLock(mutex_) != ecmcPlatformMutexLockOK) {
       mutex_ = nullptr;
       acquired_ = false;
     }
   }
-  ~MotionSnapshotLock() { if (mutex_) epicsMutexUnlock(mutex_); }
+  ~MotionSnapshotLock() { if (mutex_) ecmcPlatformMutexUnlock(mutex_); }
   bool acquired() const { return acquired_; }
 private:
-  epicsMutexId mutex_;
+  ecmcPlatformMutex mutex_;
   bool acquired_;
   MotionSnapshotLock(const MotionSnapshotLock&) = delete;
   MotionSnapshotLock& operator=(const MotionSnapshotLock&) = delete;
