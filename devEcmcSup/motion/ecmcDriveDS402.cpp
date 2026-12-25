@@ -20,13 +20,13 @@
 #define ecmcRtLoggerLogWarning(...) \
   ECMC_RT_LOG_AXIS_DRV_WARNING((data_ ? data_->status_.axisId : -1), __VA_ARGS__)
 
-ecmcDriveDS402::ecmcDriveDS402(ecmcAsynPortDriver *asynPortDriver,
+ecmcDriveDS402::ecmcDriveDS402(ecmcBackendPort *asynPortDriver,
                                ecmcAxisData       &axisData) :
   ecmcDriveBase(asynPortDriver, axisData) {
   initVars();
 }
 
-ecmcDriveDS402::ecmcDriveDS402(ecmcAsynPortDriver *asynPortDriver,
+ecmcDriveDS402::ecmcDriveDS402(ecmcBackendPort *asynPortDriver,
                                ecmcAxisData       &axisData,
                                double              scale) :
   ecmcDriveBase(asynPortDriver, axisData) {
