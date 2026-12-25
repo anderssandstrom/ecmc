@@ -4,8 +4,9 @@
 // Initial backend boundary. The EPICS build deliberately uses the exact
 // existing concrete types, preserving overloads, ABI and RT callbacks.
 // A native backend will be introduced only after its contract is established.
-#include "ecmcAsynDataItem.h"
-#include "ecmcAsynPortDriver.h"
+// Keep declarations independent of concrete asyn headers for offline builds.
+class ecmcAsynDataItem;
+class ecmcAsynPortDriver;
 #include <type_traits>
 
 using ecmcBackendDataItem = ecmcAsynDataItem;
