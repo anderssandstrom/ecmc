@@ -30,6 +30,7 @@ enum ecmcPVTSMType {
 //#define ECMC_PVT_EC_ENTRY_TRIGGER_TIME "pvtctrl.trigg.timestamp"
 
 #include "ecmcErrorsList.h"
+#include "ecmcBackend.h"
 #include "ecmcDataLink.h"
 #include "ecmcAxisPVTSequence.h"
 #include "ecmcAxisBase.h"
@@ -43,7 +44,7 @@ class ecmcEcEntry;
 class ecmcPVTController: public ecmcDataLink {
   friend class ecmcMotionStateYamlWriter;
   public:
-    ecmcPVTController(ecmcAsynPortDriver *asynPortDriver,double sampleTime);
+    ecmcPVTController(ecmcBackendPort *asynPortDriver,double sampleTime);
     ~ecmcPVTController();
     void   addAxis(ecmcAxisBase* axis);
     void   clearPVTAxes();    
@@ -164,8 +165,8 @@ class ecmcPVTController: public ecmcDataLink {
     bool   axesBusyState_;
     bool   axesBusyStateValid_;
     double halfSampleTime_;
-    ecmcAsynPortDriver *asynPortDriver_;
-    ecmcAsynDataItem *asynSoftTrigger_;
+    ecmcBackendPort *asynPortDriver_;
+    ecmcBackendDataItem *asynSoftTrigger_;
     int softTrigger_;
 };
 #endif  /* ECMCPVTCONTROLLER_H_ */
