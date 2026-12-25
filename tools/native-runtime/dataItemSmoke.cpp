@@ -68,5 +68,9 @@ int main() {
   if (registered->executeNative(&requested, 1, ecmcBackendFloat64) != ecmcBackendError ||
       registered->executeNative(&requested, sizeof(requested), ecmcBackendFloat64) != ecmcBackendSuccess ||
       commandResult != requested || value != 4) return 10;
+  if (!port.removeParam("0") || port.find("0") ||
+      port.removeParam("0") || port.removeParam(nullptr) ||
+      port.find("axis.position") != registered) return 15;
+  if (!port.add("0", ptr, sizeof(value), ECMC_EC_F64)) return 16;
   return 0;
 }
