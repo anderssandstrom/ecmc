@@ -36,6 +36,15 @@ public:
       uint8_t *data, size_t bytes, ecmcEcDataType dt, bool dieIfFail) {
     return addNewAvailParam(name, type, data, bytes, dt, 0.0, dieIfFail);
   }
+  // Configuration/teardown only. Callers must exclude cyclic execution
+  // and release external references before removing a registered item.
+  bool removeParam(const char *name) {
+    if (!name) return false;
+    auto it = items_.find(name);
+    if (it == items_.end()) return false;
+    items_.erase(it);
+    return true;
+  }
   ecmcNativeDataItem *findAvailParam(const char *name) const { return find(name); }
   ecmcNativeDataItem *find(const char *name) const {
     if (!name) return nullptr;
