@@ -15,6 +15,7 @@
 
 #define __STDC_FORMAT_MACROS  // To have PRIx64
 #include <inttypes.h>
+#include "ecmcBackend.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <ecrt.h>
@@ -64,7 +65,7 @@ class ecmcMotionStateYamlWriter;
 class ecmcEncoder : public ecmcDataLink {
   friend class ecmcMotionStateYamlWriter;
 public:
-  ecmcEncoder(ecmcAsynPortDriver *asynPortDriver,
+  ecmcEncoder(ecmcBackendPort *asynPortDriver,
               ecmcAxisData       &axisData,
               double              sampleTime,
               int                 index);
@@ -279,7 +280,7 @@ protected:
                                      ecmcEcDataType ecmcType,
                                      uint8_t *data,
                                      size_t bytes,
-                                     ecmcAsynDataItem **asynParamOut);
+                                     ecmcBackendDataItem **asynParamOut);
   int      readHwActPos(bool masterOK,
                         bool domainOK);
   int      readHwWarningError(bool domainOK);
@@ -309,7 +310,7 @@ protected:
   bool powerIdleOff_;
   int powerControl_; // bit 0: Force ON; zero: Auto; other bits reserved
   bool powerReleasePending_;
-  ecmcAsynDataItem *statusWordParam_;
+  ecmcBackendDataItem *statusWordParam_;
   
   encoderType encType_;
   ecmcFilter *velocityFilter_;
@@ -420,10 +421,10 @@ protected:
   int encLocalErrorIdOld_;
 
   // Asyn
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *encPosAct_;
-  ecmcAsynDataItem *encVelAct_;
-  ecmcAsynDataItem *encErrId_;
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *encPosAct_;
+  ecmcBackendDataItem *encVelAct_;
+  ecmcBackendDataItem *encErrId_;
   bool touchProbeAsynParamsCreated_;
   int32_t touchProbeAsynValid_;
   uint64_t touchProbeAsynSequence_;
@@ -432,13 +433,13 @@ protected:
   uint64_t touchProbeAsynTimestampRaw_;
   uint64_t touchProbeAsynEventTimeNs_;
   uint32_t encoderControlWord_;
-  ecmcAsynDataItem *touchProbeAsynValidParam_;
-  ecmcAsynDataItem *touchProbeAsynSequenceParam_;
-  ecmcAsynDataItem *touchProbeAsynPositionParam_;
-  ecmcAsynDataItem *touchProbeAsynTimestampValidParam_;
-  ecmcAsynDataItem *touchProbeAsynTimestampRawParam_;
-  ecmcAsynDataItem *touchProbeAsynEventTimeParam_;
-  ecmcAsynDataItem *encoderControlWordParam_;
+  ecmcBackendDataItem *touchProbeAsynValidParam_;
+  ecmcBackendDataItem *touchProbeAsynSequenceParam_;
+  ecmcBackendDataItem *touchProbeAsynPositionParam_;
+  ecmcBackendDataItem *touchProbeAsynTimestampValidParam_;
+  ecmcBackendDataItem *touchProbeAsynTimestampRawParam_;
+  ecmcBackendDataItem *touchProbeAsynEventTimeParam_;
+  ecmcBackendDataItem *encoderControlWordParam_;
   void updateControlWord();
 
   int hwReadyInvert_;
