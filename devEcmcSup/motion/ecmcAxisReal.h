@@ -21,7 +21,7 @@
 class ecmcAxisReal : public ecmcAxisBase {
   friend class ecmcMotionStateYamlWriter;
 public:
-  ecmcAxisReal(ecmcAsynPortDriver *asynPortDriver,
+  ecmcAxisReal(ecmcBackendPort *asynPortDriver,
                int                 axisID,
                double              sampleTime,
                ecmcDriveTypes      drvType,
