@@ -11,6 +11,10 @@
 \*************************************************************************/
 
 #include "ecmcEc.h"
+#ifdef ECMC_NATIVE_RUNTIME
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -194,7 +198,11 @@ ecmcEc::~ecmcEc() {
   }
 
   for (int i = 0; i < ECMC_ASYN_EC_PAR_COUNT; i++) {
+#ifdef ECMC_NATIVE_RUNTIME
+    if (asynPortDriver_) asynPortDriver_->removeItem(ecAsynParams_[i]);
+#else
     delete ecAsynParams_[i];
+#endif
     ecAsynParams_[i] = NULL;
   }
 
