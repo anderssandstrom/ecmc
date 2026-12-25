@@ -168,7 +168,8 @@ void ecmcEcDomain::queue() {
 
 void ecmcEcDomain::updateAsyn() {
   // Legacy asyn links and synchronous ECMC subscribers retain their path.
-  if (!failDiag_ || #ifndef ECMC_NATIVE_RUNTIME
+  if (!failDiag_ ||
+#ifndef ECMC_NATIVE_RUNTIME
       asynParFailCount_->linkedToAsynClient() ||
 #endif
       asynParFailCount_->hasDataUpdatedCallbacks())
