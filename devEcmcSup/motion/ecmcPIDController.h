@@ -21,6 +21,8 @@
 #include "ecmcAxisData.h"
 #include "ecmcDefinitions.h"
 #include "ecmcAsynPortDriver.h"
+using ecmcBackendStatus = asynStatus;
+using ecmcBackendParamType = asynParamType;
 #include "ecmcErrorsList.h"
 
 class ecmcMotionStateYamlWriter;
@@ -93,25 +95,25 @@ public:
   int    validate();
 
 private:
-  static asynStatus asynWriteKp(void         *data,
+  static ecmcBackendStatus asynWriteKp(void         *data,
                                 size_t        bytes,
-                                asynParamType asynParType,
+                                ecmcBackendParamType asynParType,
                                 void         *userObj);
-  static asynStatus asynWriteKi(void         *data,
+  static ecmcBackendStatus asynWriteKi(void         *data,
                                 size_t        bytes,
-                                asynParamType asynParType,
+                                ecmcBackendParamType asynParType,
                                 void         *userObj);
-  static asynStatus asynWriteKd(void         *data,
+  static ecmcBackendStatus asynWriteKd(void         *data,
                                 size_t        bytes,
-                                asynParamType asynParType,
+                                ecmcBackendParamType asynParType,
                                 void         *userObj);
-  static asynStatus asynWriteKff(void         *data,
+  static ecmcBackendStatus asynWriteKff(void         *data,
                                  size_t        bytes,
-                                 asynParamType asynParType,
+                                 ecmcBackendParamType asynParType,
                                  void         *userObj);
-  asynStatus writeGainFromAsyn(void         *data,
+  ecmcBackendStatus writeGainFromAsyn(void         *data,
                                size_t        bytes,
-                               asynParamType asynParType,
+                               ecmcBackendParamType asynParType,
                                const char   *name,
                                void (ecmcPIDController::*setter)(double));
   void       logRuntimeGainChange(const char *name,
