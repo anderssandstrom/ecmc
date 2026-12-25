@@ -18,6 +18,9 @@
 #include <algorithm>
 #include "ecmcEcAsyncSDO.h"
 #ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcAsynPortDriverUtils.h"
+#endif
+#ifdef ECMC_NATIVE_RUNTIME
 constexpr auto asynParamInt32 = ecmcBackendInt32;
 constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
 constexpr auto asynParamFloat64 = ecmcBackendFloat64;
