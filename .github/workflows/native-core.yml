@@ -1,42 +1,124 @@
-name: Native core dependency build
+name: ECMC full builds
 on:
   push:
+    branches: [control-system-independent]
+  pull_request:
     branches: [control-system-independent]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: native-core-${{ github.ref }}
+  group: full-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  native-core:
+  full-build:
+    name: Full build (${{ matrix.backend }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [epics, native]
+    defaults:
+      run:
+        shell: bash
+    env:
+      CC: gcc
+      CXX: g++
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          submodules: false
+      - name: Install build tools
+        run: |
+          mkdir -p .ci-deps build-logs
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake autoconf automake libtool pkg-config libreadline-dev libncurses-dev libtirpc-dev perl
+          gcc --version
+          cmake --version
       - name: Initialize expression engine
         run: git submodule update --init -- exprtkSupport
-      - name: Fetch EtherLab and Ruckig headers
+      - name: Build actual EtherLab userspace library
         run: |
-          git clone --depth 1 --branch stable-1.6 https://gitlab.com/etherlab.org/ethercat.git .native-deps/ethercat
-          git clone --depth 1 --branch v0.15.3 https://github.com/pantor/ruckig.git .native-deps/ruckig
-      - name: Configure production core
+          git clone --depth 1 --branch stable-1.6 https://gitlab.com/etherlab.org/ethercat.git .ci-deps/ethercat
+          git -C .ci-deps/ethercat rev-parse HEAD
+          prefix="$PWD/.ci-deps/etherlab"
+          (
+            cd .ci-deps/ethercat
+            ./bootstrap
+            ./configure --prefix="$prefix" --libdir="$prefix/lib" --disable-kernel --disable-eoe --disable-initd --with-systemdsystemunitdir=no
+            make -j2
+            make install
+          ) 2>&1 | tee build-logs/etherlab.log
+          test -f "$prefix/include/ecrt.h"
+          test -f "$prefix/lib/libethercat.so"
+      - name: Build Ruckig v0.15.3
+        run: |
+          git clone --depth 1 --branch v0.15.3 https://github.com/pantor/ruckig.git .ci-deps/ruckig
+          cmake -S .ci-deps/ruckig -B .ci-deps/ruckig/build \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+            -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DBUILD_CLOUD_CLIENT=OFF
+          cmake --build .ci-deps/ruckig/build --parallel 2 2>&1 | tee build-logs/ruckig.log
+          test -f .ci-deps/ruckig/build/libruckig.so
+      - name: Build EPICS Base 7.0.10
+        if: matrix.backend == 'epics'
+        run: |
+          git clone --depth 1 --branch R7.0.10 --recurse-submodules --shallow-submodules https://github.com/epics-base/epics-base.git .ci-deps/epics-base
+          make -C .ci-deps/epics-base -j2 2>&1 | tee build-logs/epics-base.log
+      - name: Build asyn R4-45
+        if: matrix.backend == 'epics'
+        run: |
+          git clone --depth 1 --branch R4-45 https://github.com/epics-modules/asyn.git .ci-deps/asyn
+          printf 'EPICS_BASE = %s\n' "$PWD/.ci-deps/epics-base" > .ci-deps/asyn/configure/RELEASE.local
+          printf 'TIRPC = YES\n' > .ci-deps/asyn/configure/CONFIG_SITE.local
+          make -C .ci-deps/asyn -j2 2>&1 | tee build-logs/asyn.log
+      - name: Build ESS motor support
+        if: matrix.backend == 'epics'
+        run: |
+          git init .ci-deps/motor
+          git -C .ci-deps/motor remote add origin https://github.com/EuropeanSpallationSource/motor.git
+          git -C .ci-deps/motor fetch --depth 1 origin 7da30b10b9ea160647e312b8ccef4b67fd32f82c
+          git -C .ci-deps/motor checkout --detach FETCH_HEAD
+          # ECMC needs the motor record and asyn motor support, not vendor drivers.
+          printf 'ASYN = %s\nEPICS_BASE = %s\n' "$PWD/.ci-deps/asyn" "$PWD/.ci-deps/epics-base" > .ci-deps/motor/configure/RELEASE.local
+          make -C .ci-deps/motor -j2 2>&1 | tee build-logs/motor.log
+      - name: Build production EPICS ECMC library and example IOC
+        if: matrix.backend == 'epics'
+        run: |
+          cat > configure/RELEASE.local <<EOF
+          ASYN = $PWD/.ci-deps/asyn
+          MOTOR = $PWD/.ci-deps/motor
+          RUCKIG = $PWD/.ci-deps/ruckig
+          ETHERLAB = $PWD/.ci-deps/etherlab
+          EPICS_BASE = $PWD/.ci-deps/epics-base
+          EOF
+          cp configure/RELEASE.local ecmcExampleTop/configure/RELEASE.local
+          make -k -j2 2>&1 | tee build-logs/ecmc-epics.log
+          arch=$(.ci-deps/epics-base/startup/EpicsHostArch)
+          test -s "lib/$arch/libecmc.so"
+          test -x "ecmcExampleTop/bin/$arch/ecmcIoc"
+          ldd "ecmcExampleTop/bin/$arch/ecmcIoc" | tee build-logs/ecmc-epics-dependencies.log
+          if grep -F 'not found' build-logs/ecmc-epics-dependencies.log; then exit 1; fi
+      - name: Configure production native core
+        if: matrix.backend == 'native'
         run: |
           cmake -S tools/native-runtime/core -B build/native-core \
+            -DCMAKE_BUILD_TYPE=Release \
             -DECMC_EXPRTK_ROOT="$PWD/exprtkSupport" \
-            -DECMC_ETHERLAB_ROOT="$PWD/.native-deps/ethercat" \
-            -DECMC_RUCKIG_ROOT="$PWD/.native-deps/ruckig"
-      - name: Collect native dependency failures
-        shell: bash
+            -DECMC_ETHERLAB_ROOT="$PWD/.ci-deps/etherlab" \
+            -DECMC_RUCKIG_ROOT="$PWD/.ci-deps/ruckig"
+      - name: Build and link production native core without EPICS
+        if: matrix.backend == 'native'
         run: |
-          set -o pipefail
-          cmake --build build/native-core -- -k -j2 2>&1 | tee native-core-build.log
-      - name: Upload compiler diagnostics
+          cmake --build build/native-core -- -k -j2 2>&1 | tee build-logs/ecmc-native.log
+          test -s build/native-core/libecmc-native-core.so
+          ldd -r build/native-core/libecmc-native-core.so | tee build-logs/ecmc-native-dependencies.log
+          if grep -E 'not found|undefined symbol|lib(Com|ca|asyn|motor|dbCore|dbRecStd|pvAccess|pvData)\.so' build-logs/ecmc-native-dependencies.log; then exit 1; fi
+      - name: Upload full build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: native-core-build-log
-          path: native-core-build.log
+          name: full-build-${{ matrix.backend }}-logs
+          path: build-logs/
           if-no-files-found: warn
