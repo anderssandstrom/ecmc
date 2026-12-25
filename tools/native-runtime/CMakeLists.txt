@@ -15,3 +15,6 @@ target_include_directories(ecmc-native PRIVATE
 target_compile_definitions(ecmc-native PRIVATE ECMC_NATIVE_RUNTIME)
 enable_testing()
 add_test(NAME native_trajectory_smoke COMMAND ecmc-native)
+add_executable(native-data-item-smoke dataItemSmoke.cpp "${SUP}/com/ecmcDataItem.cpp")
+target_include_directories(native-data-item-smoke PRIVATE "${SUP}/com" "${SUP}/main")
+add_test(NAME native_data_item_smoke COMMAND native-data-item-smoke)
