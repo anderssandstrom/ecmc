@@ -11,6 +11,7 @@
 \*************************************************************************/
 
 #include <stdexcept>
+#include "ecmcBackend.h"
 #include "ecmcPLC.h"
 #include "ecmcOctetIF.h"        // Log Macros
 #include "ecmcErrorsList.h"
@@ -35,7 +36,7 @@ extern ecmcAxisGroup *axisGroups[ECMC_MAX_AXES];
 extern ecmcEc *ec;
 extern ecmcDataStorage *dataStorages[ECMC_MAX_DATA_STORAGE_OBJECTS];
 extern ecmcPLCMain     *plcs;
-extern ecmcAsynPortDriver *asynPort;
+extern ecmcBackendPort *asynPort;
 extern double mcuFrequency;
 extern int    sampleRateChangeAllowed;
 extern ecmcPluginLib *plugins[ECMC_MAX_PLUGINS];
