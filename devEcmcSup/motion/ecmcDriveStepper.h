@@ -14,6 +14,7 @@
 #define ECMCDRIVESTEPPER_H_
 
 #include <stdio.h>
+#include "ecmcBackend.h"
 #include <cmath>
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
@@ -24,9 +25,9 @@
 class ecmcDriveStepper : public ecmcDriveBase {
   friend class ecmcMotionStateYamlWriter;
 public:
-  explicit ecmcDriveStepper(ecmcAsynPortDriver *asynPortDriver,
+  explicit ecmcDriveStepper(ecmcBackendPort *asynPortDriver,
                             ecmcAxisData       &axisData);
-  ecmcDriveStepper(ecmcAsynPortDriver *asynPortDriver,
+  ecmcDriveStepper(ecmcBackendPort *asynPortDriver,
                    ecmcAxisData       &axisData,
                    double              scale);
   ~ecmcDriveStepper();
