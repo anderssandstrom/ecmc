@@ -12,6 +12,7 @@
 
 #include "ecmcEncoder.h"
 #include "ecmcBackend.h"
+#include "ecmcBackendTypes.h"
 #include "ecmcAsynPortDriver.h"
 #include "ecmcRtLogger.h"
 #include <algorithm>
@@ -19,12 +20,12 @@
 #include <cmath>
 
 namespace {
-asynStatus asynWriteEncoderControl(void *data,
+ecmcBackendStatus asynWriteEncoderControl(void *data,
                                      size_t bytes,
-                                     asynParamType asynParType,
+                                     ecmcBackendParamType asynParType,
                                      void *userObj) {
   if (!userObj) {
-    return asynError;
+    return ecmcBackendError;
   }
   return static_cast<ecmcEncoder*>(userObj)->
          encoderAsynWriteControl(data, bytes, asynParType);
@@ -2196,7 +2197,7 @@ int ecmcEncoder::initAsyn() {
 
   name      = buffer;
   paramTemp = asynPortDriver_->addNewAvailParam(name,
-                                                asynParamFloat64,
+                                                ecmcBackendFloat64,
                                                 getActPosPtr(),
                                                 8,
                                                 ECMC_EC_F64,
@@ -2238,7 +2239,7 @@ int ecmcEncoder::initAsyn() {
 
   name      = buffer;
   paramTemp = asynPortDriver_->addNewAvailParam(name,
-                                                asynParamFloat64,
+                                                ecmcBackendFloat64,
                                                 getActVelPtr(),
                                                 8,
                                                 ECMC_EC_F64,
@@ -2282,7 +2283,7 @@ int ecmcEncoder::initAsyn() {
 
   name      = buffer;
   paramTemp = asynPortDriver_->addNewAvailParam(name,
-                                                asynParamInt32,
+                                                ecmcBackendInt32,
                                                 (uint8_t*)&encLocalErrorId_,
                                                 4,
                                                 ECMC_EC_S32,
@@ -2302,13 +2303,13 @@ int ecmcEncoder::initAsyn() {
   paramTemp->setAllowWriteToEcmc(false);
   paramTemp->refreshParam(1);
   encErrId_ = paramTemp;
-  int error = createAsynParam("enc.status", asynParamInt32, ECMC_EC_U32,
+  int error = createAsynParam("enc.status", ecmcBackendInt32, ECMC_EC_U32,
                               reinterpret_cast<uint8_t*>(&statusWord_), sizeof(statusWord_),
                               &statusWordParam_);
   if (error) return error;
   // One shared control parameter per encoder, including those without a probe.
   error = createAsynParam("enc.control",
-                         asynParamUInt32Digital,
+                         ecmcBackendUInt32Digital,
                          ECMC_EC_U32,
                          reinterpret_cast<uint8_t*>(&encoderControlWord_),
                          sizeof(encoderControlWord_),
@@ -2336,7 +2337,7 @@ int ecmcEncoder::createTouchProbeAsynParams() {
 
   int error = 0;
   error = createAsynParam("enc.touchprobe.valid",
-                                    asynParamInt32,
+                                    ecmcBackendInt32,
                                     ECMC_EC_S32,
                                     reinterpret_cast<uint8_t*>(
                                       &touchProbeAsynValid_),
@@ -2344,7 +2345,7 @@ int ecmcEncoder::createTouchProbeAsynParams() {
                                     &touchProbeAsynValidParam_);
   if (error) return error;
   error = createAsynParam("enc.touchprobe.sequence",
-                                    asynParamInt64,
+                                    ecmcBackendInt64,
                                     ECMC_EC_U64,
                                     reinterpret_cast<uint8_t*>(
                                       &touchProbeAsynSequence_),
@@ -2352,7 +2353,7 @@ int ecmcEncoder::createTouchProbeAsynParams() {
                                     &touchProbeAsynSequenceParam_);
   if (error) return error;
   error = createAsynParam("enc.touchprobe.position",
-                                    asynParamFloat64,
+                                    ecmcBackendFloat64,
                                     ECMC_EC_F64,
                                     reinterpret_cast<uint8_t*>(
                                       &touchProbeAsynPosition_),
@@ -2360,7 +2361,7 @@ int ecmcEncoder::createTouchProbeAsynParams() {
                                     &touchProbeAsynPositionParam_);
   if (error) return error;
   error = createAsynParam("enc.touchprobe.timestampvalid",
-                                    asynParamInt32,
+                                    ecmcBackendInt32,
                                     ECMC_EC_S32,
                                     reinterpret_cast<uint8_t*>(
                                       &touchProbeAsynTimestampValid_),
@@ -2368,7 +2369,7 @@ int ecmcEncoder::createTouchProbeAsynParams() {
                                     &touchProbeAsynTimestampValidParam_);
   if (error) return error;
   error = createAsynParam("enc.touchprobe.timestampraw",
-                                    asynParamInt64,
+                                    ecmcBackendInt64,
                                     ECMC_EC_U64,
                                     reinterpret_cast<uint8_t*>(
                                       &touchProbeAsynTimestampRaw_),
@@ -2376,7 +2377,7 @@ int ecmcEncoder::createTouchProbeAsynParams() {
                                     &touchProbeAsynTimestampRawParam_);
   if (error) return error;
   error = createAsynParam("enc.touchprobe.eventtimens",
-                                    asynParamInt64,
+                                    ecmcBackendInt64,
                                     ECMC_EC_U64,
                                     reinterpret_cast<uint8_t*>(
                                       &touchProbeAsynEventTimeNs_),
@@ -2390,7 +2391,7 @@ int ecmcEncoder::createTouchProbeAsynParams() {
 
 int ecmcEncoder::createAsynParam(
   const char *name,
-  asynParamType asynType,
+  ecmcBackendParamType asynType,
   ecmcEcDataType ecmcType,
   uint8_t *data,
   size_t bytes,
@@ -2447,13 +2448,13 @@ void ecmcEncoder::updateControlWord() {
                         (powerControl_ ? POWER_FORCE_ON : 0u);
 }
 
-asynStatus ecmcEncoder::encoderAsynWriteControl(void *data,
+ecmcBackendStatus ecmcEncoder::encoderAsynWriteControl(void *data,
                                                size_t bytes,
-                                               asynParamType asynParType) {
+                                               ecmcBackendParamType asynParType) {
   if (!data || bytes != sizeof(uint32_t) ||
-      asynParType != asynParamUInt32Digital ||
+      asynParType != ecmcBackendUInt32Digital ||
       data_->control_.controlWord_.blockCom) {
-    return asynError;
+    return ecmcBackendError;
   }
   uint32_t control = 0;
   memcpy(&control, data, sizeof(control));
@@ -2461,10 +2462,10 @@ asynStatus ecmcEncoder::encoderAsynWriteControl(void *data,
   const uint32_t supported = probeBits | POWER_FORCE_ON;
   if (control & ~supported ||
       ((control & probeBits) && !touchProbeFunctEnabled_ && !encLatchFunctEnabled_)) {
-    return asynError;
+    return ecmcBackendError;
   }
   const int forceOn = (control & POWER_FORCE_ON) != 0;
-  if (forceOn != powerControl_ && setPowerControl(forceOn)) return asynError;
+  if (forceOn != powerControl_ && setPowerControl(forceOn)) return ecmcBackendError;
   const bool enable = (control & TOUCH_PROBE_ENABLE) != 0;
   // Clearing enable always disarms, even when the masked write preserves arm.
   const bool arm = enable && (control & TOUCH_PROBE_ARM);
@@ -2477,7 +2478,7 @@ asynStatus ecmcEncoder::encoderAsynWriteControl(void *data,
     setArmLatch(arm);
   }
   updateControlWord();
-  return asynSuccess;
+  return ecmcBackendSuccess;
 }
 
 void ecmcEncoder::refreshTouchProbeAsyn(uint64_t nearbyDcTimeNs, bool force) {
