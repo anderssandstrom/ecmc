@@ -16,6 +16,13 @@
 #define __STDC_FORMAT_MACROS  // To have PRIx64
 #include <inttypes.h>
 #include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcBackendTypes.h"
+#else
+// Preserve offline fixture and EPICS type definitions.
+using ecmcBackendStatus = asynStatus;
+using ecmcBackendParamType = asynParamType;
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <ecrt.h>
@@ -155,9 +162,9 @@ public:
     TOUCH_PROBE_AUTO_REARM = 1u << 2,
     POWER_FORCE_ON = 1u << 3
   };
-  asynStatus            encoderAsynWriteControl(void *data,
+  ecmcBackendStatus            encoderAsynWriteControl(void *data,
                                                   size_t bytes,
-                                                  asynParamType asynParType);
+                                                  ecmcBackendParamType asynParType);
   uint64_t              getTouchProbeSequence() const;
   uint64_t              getTouchProbeTimestampRaw() const;
   int                   getTouchProbeTimestampBits() const;
@@ -276,7 +283,7 @@ protected:
   uint8_t* getActVelPtr();
   int      initAsyn();
   int      createAsynParam(const char *name,
-                                     asynParamType asynType,
+                                     ecmcBackendParamType asynType,
                                      ecmcEcDataType ecmcType,
                                      uint8_t *data,
                                      size_t bytes,
