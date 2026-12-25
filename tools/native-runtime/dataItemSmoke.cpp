@@ -7,6 +7,11 @@ static void observe(uint8_t *data, size_t bytes, ecmcEcDataType type, void *ctx)
   auto &o = *static_cast<Observation *>(ctx);
   o = {data, bytes, type, o.calls + 1};
 }
+static ecmcBackendStatus command(void *data, size_t bytes, ecmcBackendParamType type, void *ctx) {
+  if (bytes != sizeof(double) || type != ecmcBackendFloat64) return ecmcBackendError;
+  std::memcpy(ctx, data, bytes);
+  return ecmcBackendSuccess;
+}
 int main() {
   double value = 2.5, out = 0;
   ecmcNativeDataItem item("axis.position");
@@ -44,5 +49,12 @@ int main() {
   }
   if (port.find("axis.position") != registered ||
       registered->getDataPtr() != reinterpret_cast<char *>(ptr)) return 8;
+  double commandResult = 0, requested = 9;
+  if (registered->setExeCmdFunctPtr(command, &commandResult) != ecmcBackendSuccess ||
+      registered->executeNative(&requested, sizeof(requested), ecmcBackendFloat64) != ecmcBackendError) return 9;
+  registered->setAllowWriteToEcmc(true);
+  if (registered->executeNative(&requested, 1, ecmcBackendFloat64) != ecmcBackendError ||
+      registered->executeNative(&requested, sizeof(requested), ecmcBackendFloat64) != ecmcBackendSuccess ||
+      commandResult != requested || value != 4) return 10;
   return 0;
 }
