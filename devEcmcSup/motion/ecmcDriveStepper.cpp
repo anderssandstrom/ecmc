@@ -12,13 +12,13 @@
 
 #include "ecmcDriveStepper.h"
 
-ecmcDriveStepper::ecmcDriveStepper(ecmcAsynPortDriver *asynPortDriver,
+ecmcDriveStepper::ecmcDriveStepper(ecmcBackendPort *asynPortDriver,
                                    ecmcAxisData       &axisData) :
   ecmcDriveBase(asynPortDriver, axisData) {
   initVars();
 }
 
-ecmcDriveStepper::ecmcDriveStepper(ecmcAsynPortDriver *asynPortDriver,
+ecmcDriveStepper::ecmcDriveStepper(ecmcBackendPort *asynPortDriver,
                                    ecmcAxisData       &axisData,
                                    double              scale) :
   ecmcDriveBase(asynPortDriver, axisData) {
