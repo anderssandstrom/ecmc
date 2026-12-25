@@ -17,7 +17,9 @@
 #include <cmath>
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
+#ifndef ECMC_NATIVE_RUNTIME
 #include "ecmcEncoder.h"
+#endif
 #include "ecmcAxisData.h"
 #include "ecmcPositionExcitation.h"
 
