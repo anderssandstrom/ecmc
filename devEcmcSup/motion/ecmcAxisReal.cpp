@@ -425,7 +425,7 @@ void warnIfCsvVelocityExceedsRawRange(ecmcAxisData  &data,
 
 }  // namespace
 
-ecmcAxisReal::ecmcAxisReal(ecmcAsynPortDriver *asynPortDriver,
+ecmcAxisReal::ecmcAxisReal(ecmcBackendPort *asynPortDriver,
                            int                 axisID,
                            double              sampleTime,
                            ecmcDriveTypes      drvType,
