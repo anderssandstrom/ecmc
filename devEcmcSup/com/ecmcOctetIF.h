@@ -17,7 +17,11 @@
 # include <inttypes.h>
 
 /* asynPrintf() */
-# include "asynDriver.h"
+# ifdef ECMC_NATIVE_RUNTIME
+#  include <stddef.h>
+# else
+#  include "asynDriver.h"
+# endif
 
 # ifdef __cplusplus
 extern "C" {
@@ -30,7 +34,14 @@ extern "C" {
 /* global to be used by all printing */
 
 // extern  asynUser *pPrintOutAsynUser;
+# ifdef ECMC_NATIVE_RUNTIME
+extern int ecmcNativePrint(int level, const char *format, ...);
+#  define ASYN_TRACE_ERROR 1
+#  define ECMC_OCTET_PRINT(user, level, ...) ecmcNativePrint(level, __VA_ARGS__)
+# else
 extern  asynUser *pPrintOutAsynUser;
+#  define ECMC_OCTET_PRINT asynPrint
+# endif
 
 /*
  * logging stuff
@@ -98,7 +109,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO(fmt, ...)\
         {\
-          (void)asynPrint(pPrintOutAsynUser,\
+          (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                           ASYN_TRACE_INFO,\
                           fmt,\
                           ## __VA_ARGS__);\
@@ -106,7 +117,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGWARNING(fmt, ...)\
         {\
-          (void)asynPrint(pPrintOutAsynUser,\
+          (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                           ASYN_TRACE_WARNING,\
                           fmt,\
                           ## __VA_ARGS__);\
@@ -114,7 +125,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGDEBUG(fmt, ...)\
         {\
-          (void)asynPrint(pPrintOutAsynUser,\
+          (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                           ASYN_TRACE_DEBUG,\
                           fmt,\
                           ## __VA_ARGS__);\
@@ -122,7 +133,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO4(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT4()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT4()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    fmt,\
                                                    ## __VA_ARGS__);\
@@ -130,7 +141,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO5(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT5()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT5()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    fmt,\
                                                    ## __VA_ARGS__);\
@@ -138,7 +149,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO6(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT6()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT6()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    fmt,\
                                                    ## __VA_ARGS__);\
@@ -146,7 +157,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO7(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT7()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT7()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    fmt,\
                                                    ## __VA_ARGS__);\
@@ -154,7 +165,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO8(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT8()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT8()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    fmt,\
                                                    ## __VA_ARGS__);\
@@ -162,7 +173,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO9(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT9()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT9()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    fmt,\
                                                    ## __VA_ARGS__);\
@@ -170,7 +181,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO10(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT10()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT10()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                     ASYN_TRACE_INFO,\
                                                     fmt,\
                                                     ## __VA_ARGS__);\
@@ -178,7 +189,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO11(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT11()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT11()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                     ASYN_TRACE_INFO,\
                                                     fmt,\
                                                     ## __VA_ARGS__);\
@@ -186,7 +197,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO12(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT12()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT12()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                     ASYN_TRACE_INFO,\
                                                     fmt,\
                                                     ## __VA_ARGS__);\
@@ -194,7 +205,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO13(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT13()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT13()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                     ASYN_TRACE_INFO,\
                                                     fmt,\
                                                     ## __VA_ARGS__);\
@@ -202,7 +213,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGINFO14(fmt, ...)\
         do {\
-          if (PRINT_STDOUT_BIT14()) (void)asynPrint(pPrintOutAsynUser,\
+          if (PRINT_STDOUT_BIT14()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                     ASYN_TRACE_INFO,\
                                                     fmt,\
                                                     ## __VA_ARGS__);\
@@ -211,7 +222,7 @@ extern unsigned int die_on_error_flags;
 # define LOGINFO15(fmt, ...)\
         do {\
           if (PRINT_STDOUT_BIT15()) {\
-            (void)asynPrint(pPrintOutAsynUser,\
+            (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                             ASYN_TRACE_INFO,\
                             fmt,\
                             ## __VA_ARGS__);\
@@ -220,7 +231,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGERR(fmt, ...)\
         {\
-          (void)asynPrint(pPrintOutAsynUser,\
+          (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                           ASYN_TRACE_ERROR,\
                           fmt,\
                           ## __VA_ARGS__);\
@@ -229,7 +240,7 @@ extern unsigned int die_on_error_flags;
 
 # define LOGERR_ERRNO(fmt, ...)\
         {\
-          (void)asynPrint(pPrintOutAsynUser,\
+          (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                           ASYN_TRACE_INFO,\
                           fmt,\
                           ## __VA_ARGS__);\
@@ -240,11 +251,11 @@ extern unsigned int die_on_error_flags;
         do {\
           cmd_buf_printf(buffer, ECMC_RETURN_ERROR_STRING);\
           cmd_buf_printf(buffer, fmt, ## __VA_ARGS__);\
-          if (DIE_ON_ERROR_BIT0()) (void)asynPrint(pPrintOutAsynUser,\
+          if (DIE_ON_ERROR_BIT0()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    fmt,\
                                                    ## __VA_ARGS__);\
-          if (DIE_ON_ERROR_BIT0()) (void)asynPrint(pPrintOutAsynUser,\
+          if (DIE_ON_ERROR_BIT0()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    "%s",\
                                                    "\n");\
@@ -257,11 +268,11 @@ extern unsigned int die_on_error_flags;
         do {\
           cmd_buf_printf(buffer, "Error: ");\
           cmd_buf_printf(buffer, fmt, ## __VA_ARGS__);\
-          if (DIE_ON_ERROR_BIT0()) (void)asynPrint(pPrintOutAsynUser,\
+          if (DIE_ON_ERROR_BIT0()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    fmt,\
                                                    ## __VA_ARGS__);\
-          if (DIE_ON_ERROR_BIT0()) (void)asynPrint(pPrintOutAsynUser,\
+          if (DIE_ON_ERROR_BIT0()) (void)ECMC_OCTET_PRINT(pPrintOutAsynUser,\
                                                    ASYN_TRACE_INFO,\
                                                    "%s",\
                                                    "\n");\
