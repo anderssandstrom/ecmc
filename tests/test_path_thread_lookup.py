@@ -129,7 +129,10 @@ static int lockMem(int) { ++locks; return lockResult; }
 '''
 a = thread.index('typedef void (*rtTHREADFUNC)')
 b = thread.index('\nstruct timespec timespec_add', a)
-thread_code = common + thread_prelude + thread[a:b] + method(thread, 'int startRTthread()') + r'''
+platform = (ROOT / 'devEcmcSup/com/ecmcPlatform.h').read_text()
+thread_binding = next(line for line in platform.splitlines()
+                      if line.startswith('#define ecmcPlatformThreadCreate ')) + '\n'
+thread_code = common + thread_prelude + thread_binding + thread[a:b] + method(thread, 'int startRTthread()') + r'''
 int main() {
   for (int fail = 0; fail <= 6; ++fail) {
     step = destroys = frees = allocations = creates = 0; failAt = fail;
