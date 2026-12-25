@@ -21,7 +21,7 @@ ecmcPLCDataIF::ecmcPLCDataIF(int                 plcIndex,
                              double              plcSampleRateMs,
                              ecmcAxisBase       *axis,
                              char               *axisVarName,
-                             ecmcAsynPortDriver *asynPortDriver) {
+                             ecmcBackendPort *asynPortDriver) {
   errorReset();
   initVars();
   plcIndex_       = plcIndex;
@@ -57,7 +57,7 @@ ecmcPLCDataIF::ecmcPLCDataIF(int                 plcIndex,
                              double              plcSampleRateMs,
                              ecmcDataStorage    *ds,
                              char               *dsVarName,
-                             ecmcAsynPortDriver *asynPortDriver) {
+                             ecmcBackendPort *asynPortDriver) {
   errorReset();
   initVars();
   plcIndex_       = plcIndex;
@@ -87,7 +87,7 @@ ecmcPLCDataIF::ecmcPLCDataIF(int                 plcIndex,
                              double              plcSampleRateMs,
                              ecmcEc             *ec,
                              char               *ecVarName,
-                             ecmcAsynPortDriver *asynPortDriver) {
+                             ecmcBackendPort *asynPortDriver) {
   errorReset();
   initVars();
   plcIndex_       = plcIndex;
@@ -113,7 +113,7 @@ ecmcPLCDataIF::ecmcPLCDataIF(int                 plcIndex,
                              double              plcSampleRateMs,
                              char               *varName,
                              ecmcDataSourceType  dataSource,
-                             ecmcAsynPortDriver *asynPortDriver) {
+                             ecmcBackendPort *asynPortDriver) {
   errorReset();
   initVars();
   plcIndex_       = plcIndex;
