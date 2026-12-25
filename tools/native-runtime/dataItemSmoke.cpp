@@ -71,6 +71,9 @@ int main() {
   if (!port.removeParam("0") || port.find("0") ||
       port.removeParam("0") || port.removeParam(nullptr) ||
       port.find("axis.position") != registered) return 15;
-  if (!port.add("0", ptr, sizeof(value), ECMC_EC_F64)) return 16;
+  auto *replacement = port.add("0", ptr, sizeof(value), ECMC_EC_F64);
+  if (!replacement || port.removeItem(&item) || port.removeItem(nullptr) ||
+      !port.removeItem(replacement) || port.find("0") ||
+      port.find("axis.position") != registered) return 16;
   return 0;
 }
