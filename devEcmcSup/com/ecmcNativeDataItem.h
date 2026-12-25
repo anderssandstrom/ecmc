@@ -14,6 +14,13 @@ public:
   ecmcNativeDataItem(const ecmcNativeDataItem &) = delete;
   ecmcNativeDataItem &operator=(const ecmcNativeDataItem &) = delete;
 
+  // Opt in during configuration, before exporting any scalar descriptor.
+  // The backing allocation must remain stable for the item's lifetime.
+  bool enableVariableLength() {
+    if (dataAccess_ || !dataItem_.data || !ecmcMaxSize_) return false;
+    variableLength_ = true;
+    return true;
+  }
   int refreshParamRT(int force) {
     (void)force; // Native subscribers receive every explicit publication.
     if (!dataItem_.data || !dataItem_.dataPointerValid) return 1;
@@ -27,7 +34,11 @@ public:
   int refreshParamRT(int force, uint8_t *data, size_t bytes) {
     // Until descriptor lifetime handling is integrated, only publish the
     // configured storage and extent. Rebinding requires cyclic exclusion.
-    if (data != dataItem_.data || bytes != dataItem_.dataSize) return 1;
+    if (!data || data != dataItem_.data || !dataItem_.dataPointerValid) return 1;
+    if (bytes != dataItem_.dataSize) {
+      if (!variableLength_ || bytes > ecmcMaxSize_ || dataAccess_) return 1;
+      dataItem_.dataSize = bytes;
+    }
     return refreshParamRT(force);
   }
   int refreshParam(int force, size_t bytes) {
@@ -84,6 +95,7 @@ public:
     return read(out, bytes);
   }
 private:
+  bool variableLength_ = false;
   std::array<ecmcBackendParamType, 16> supported_{};
   size_t supportedCount_ = 0;
   int alarmStatus_ = 0;
