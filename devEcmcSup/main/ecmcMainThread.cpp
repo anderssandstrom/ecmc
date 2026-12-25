@@ -1100,7 +1100,7 @@ int startRTthread() {
   LOGINFO4("%s/%s:%d\n", __FILE__, __FUNCTION__, __LINE__);
   int prio = ECMC_PRIO_HIGH;
 
-  if (epicsThreadCreate(ECMC_RT_THREAD_NAME, prio, ECMC_STACK_SIZE,
+  if (ecmcPlatformThreadCreate(ECMC_RT_THREAD_NAME, prio, ECMC_STACK_SIZE,
                         cyclic_task, NULL) == NULL) {
     LOGERR(
       "ERROR: Can't create high priority thread, fallback to low priority\n");
@@ -1108,7 +1108,7 @@ int startRTthread() {
     threadDiag.status = 0;
     ecmcRtLoggerPortDriverSetMcuThreadStatus(threadDiag.status);
   mainAsynParams[ECMC_ASYN_MAIN_PAR_STATUS_ID]->refreshParamRT(1);
-    if (epicsThreadCreate(ECMC_RT_THREAD_NAME, prio, ECMC_STACK_SIZE,
+    if (ecmcPlatformThreadCreate(ECMC_RT_THREAD_NAME, prio, ECMC_STACK_SIZE,
                           cyclic_task, NULL) == NULL) {
       LOGERR("ERROR: Failed to create cyclic task thread (0x%x).\n",
              ERROR_MAIN_RT_THREAD_CREATE_FAILED);
