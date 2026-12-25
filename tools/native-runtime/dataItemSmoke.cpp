@@ -36,6 +36,17 @@ int main() {
   if (handle < 0 || item.refreshParamRT(0) ||
       o.address != reinterpret_cast<uint8_t *>(array) ||
       o.bytes != sizeof(array) || o.calls != 2) return 5;
+  auto *arrayPtr = reinterpret_cast<uint8_t *>(array);
+  if (item.refreshParamRT(0, sizeof(array)) ||
+      item.refreshParam(1, arrayPtr, sizeof(array)) ||
+      item.refreshMigratedArrayRT(arrayPtr, sizeof(array)) ||
+      o.calls != 5 || o.address != arrayPtr) return 12;
+  if (!item.refreshParamRT(0, sizeof(array) - 1) ||
+      !item.refreshMigratedArrayRT(ptr, sizeof(array)) ||
+      o.calls != 5 || item.getEcmcDataSize() != sizeof(array)) return 13;
+  if (item.getAlarmStatus() || item.getAlarmSeverity() ||
+      item.setAlarmParam(3, 2) != ecmcBackendSuccess ||
+      item.getAlarmStatus() != 3 || item.getAlarmSeverity() != 2) return 14;
   ecmcNativePort port;
   auto *registered = port.addNewAvailParam("axis.position", ecmcBackendFloat64, ptr, sizeof(value), ECMC_EC_F64, false);
   if (!registered || port.find("axis.position") != registered ||
