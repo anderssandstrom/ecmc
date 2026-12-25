@@ -43,7 +43,7 @@ const char* pvtStateToString(ecmcPVTSMType state) {
 }
 }  // namespace
 
-ecmcPVTController::ecmcPVTController(ecmcAsynPortDriver *asynPortDriver,
+ecmcPVTController::ecmcPVTController(ecmcBackendPort *asynPortDriver,
                                      double sampleTime) {
   asynPortDriver_ = asynPortDriver;
   asynSoftTrigger_ = NULL;
@@ -956,7 +956,7 @@ int ecmcPVTController::initAsyn() {
            return ERROR_AXIS_ASYN_PORT_OBJ_NULL;
   }
 
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
 
   paramTemp = asynPortDriver_->addNewAvailParam("pvt.softtrigger",
                               asynParamInt32,
