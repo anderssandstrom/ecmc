@@ -14,6 +14,7 @@
 #define ecmcPLCDataIF_H_
 
 #include <string>
+#include "ecmcBackend.h"
 #include <sstream>
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
@@ -47,22 +48,22 @@ public:
                 double              plcSampleRateMs,
                 ecmcAxisBase       *axis,
                 char               *axisVarName,
-                ecmcAsynPortDriver *asynPortDriver);
+                ecmcBackendPort *asynPortDriver);
   ecmcPLCDataIF(int                 plcIndex,
                 double              plcSampleRateMs,
                 ecmcDataStorage    *ds,
                 char               *dsVarName,
-                ecmcAsynPortDriver *asynPortDriver);
+                ecmcBackendPort *asynPortDriver);
   ecmcPLCDataIF(int                 plcIndex,
                 double              plcSampleRateMs,
                 ecmcEc             *ec,
                 char               *ecVarName,
-                ecmcAsynPortDriver *asynPortDriver);
+                ecmcBackendPort *asynPortDriver);
   ecmcPLCDataIF(int                 plcIndex,
                 double              plcSampleRateMs,
                 char               *varName,
                 ecmcDataSourceType  dataSource,
-                ecmcAsynPortDriver *asynPortDriver);
+                ecmcBackendPort *asynPortDriver);
   ~ecmcPLCDataIF();
   int                 read();
   int                 write();
@@ -125,8 +126,8 @@ private:
   enum { configurationDiagnostic = 2 };
   int readOnly_;
   int plcIndex_;
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *asynDataItem_;
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *asynDataItem_;
   int asynWriteAllow_;
   int isBool_;
   double sampleRateMs_;
