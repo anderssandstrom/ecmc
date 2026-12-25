@@ -82,7 +82,7 @@ static asynStatus asynWriteSDOArray(void *data, size_t bytes,
   return static_cast<ecmcEcAsyncSDO *>(userObj)->asynWriteArray(data, bytes, type);
 }
 
-ecmcEcAsyncSDO::ecmcEcAsyncSDO(ecmcAsynPortDriver *asynDriver,
+ecmcEcAsyncSDO::ecmcEcAsyncSDO(ecmcBackendPort *asynDriver,
                                int                 masterId,
                                int                 slaveId,
                                ec_slave_config_t  *sc, /**< Slave configuration. */
