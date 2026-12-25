@@ -829,7 +829,7 @@ legacy_axis_reader = "int ecmcAxisBase::legacyReadDataSource(ecmcAxisDataType so
 with tempfile.TemporaryDirectory() as directory:
     cpp, exe = Path(directory) / 'links.cpp', Path(directory) / 'links'
     cpp.write_text(fixture.replace('#include "ecmcEcEntryLink.h"',
-        '#include "' + str(SUP / 'ethercat/ecmcEcEntryLink.h') + '"') + implementation + legacy_axis_reader + tests)
+        '#include "' + str(SUP / 'ethercat/ecmcEcEntryLink.h') + '"') + '\n' + (SUP / 'com/ecmcBackend.h').read_text() + '\n' + implementation + legacy_axis_reader + tests)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-O2', '-Wall', '-Wextra',
                     '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                     '-fno-omit-frame-pointer',
