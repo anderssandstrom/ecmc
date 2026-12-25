@@ -19,6 +19,7 @@
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
 #include "ecmcBackend.h"
+#include "ecmcAsynPortDriver.h"
 #include "ecmcErrorsList.h"
 
 #include "ecmcSdoErrors.h"
