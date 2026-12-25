@@ -9,7 +9,12 @@
 
 #include "ecmcCppLogicLib.h"
 
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#include "ecmcMainThread.h"
+#else
 #include "asynPortDriver.h"
+#endif
 #include "ecmcCppLogic.h"
 #include "ecmcPluginClient.h"
 #include "ecmcDataItem.h"
@@ -44,6 +49,7 @@
 #include <pthread.h>
 #include <unistd.h>
 
+#ifndef ECMC_NATIVE_RUNTIME
 #ifndef VERSION_INT
 #  define VERSION_INT(V, R, M, P) (((V) << 24) | ((R) << 16) | ((M) << 8) | (P))
 #endif
@@ -51,6 +57,8 @@
 #define ECMC_ASYN_VERSION_INT VERSION_INT(ASYN_VERSION, ASYN_REVISION, ASYN_MODIFICATION, 0)
 #if ECMC_ASYN_VERSION_INT >= VERSION_INT_4_37
 #  define ECMC_NATIVE_ASYN_PARAM_INT64
+#endif
+
 #endif
 
 // Fixed IOC-lifetime diagnostic snapshots. The cyclic producer never calls asyn
@@ -144,7 +152,9 @@ struct ExportedParamBinding {
   void* data {nullptr};
   size_t bytes {0u};
   bool isArray {false};
+#ifndef ECMC_NATIVE_RUNTIME
   asynParamType asynType {asynParamNotDefined};
+#endif
   int float64AliasParamId {-1};
   std::string float64AliasName;
   std::vector<uint8_t> lastValue;
@@ -154,7 +164,11 @@ struct ExportedParamBinding {
 class CppLogicAsynPort;
 
 inline bool isEpicsStarted() {
+#ifdef ECMC_NATIVE_RUNTIME
+  return ecmcIocRunning() != 0;
+#else
   return allowCallbackEpicsState != 0;
+#endif
 }
 
 double currentCycleTimeS();
@@ -212,6 +226,7 @@ bool cppLogicTypeMatchesItemType(uint32_t cppType, ecmcEcDataType itemType) {
   }
 }
 
+#ifndef ECMC_NATIVE_RUNTIME
 asynParamType exportParamType(uint32_t type, size_t bytes) {
   const uint32_t scalarBytes = cppLogicTypeSize(type);
   const bool isArray = scalarBytes > 0u && bytes > scalarBytes;
@@ -262,6 +277,8 @@ asynParamType exportParamType(uint32_t type, size_t bytes) {
     return asynParamFloat64Array;
   }
 }
+
+#endif
 
 std::string resolveCppLogicItemName(const std::string& name) {
   if (name.rfind("ec.s", 0) != 0) {
@@ -456,6 +473,7 @@ double monotonicTimeMs() {
   return static_cast<double>(now.tv_sec) * 1000.0 + static_cast<double>(now.tv_nsec) / 1.0e6;
 }
 
+#ifndef ECMC_NATIVE_RUNTIME
 class CppLogicAsynPort : public asynPortDriver {
  public:
   explicit CppLogicAsynPort(ecmcCppLogicLib::Impl* impl);
@@ -528,6 +546,8 @@ class CppLogicAsynPort : public asynPortDriver {
   bool stopCallbackThread_ {false};
   std::vector<int> pendingArrayParamIds_;
 };
+
+#endif
 
 }  // namespace
 
@@ -657,11 +677,15 @@ int32_t setCurrentDebugEnable(int32_t enable) {
   updateControlStateFromWord(impl);
   updateStatusWord(impl);
 
+#ifdef ECMC_NATIVE_RUNTIME
+  if (!impl->enteredRt) publishCppDiagnostics(impl);
+#else
   if (impl->asynPort) {
     impl->asynPort->syncExportedParams(&impl->builtinParams, false, g_activeCppLogic!=nullptr);
     if (!impl->enteredRt) publishCppDiagnostics(impl);
 
   }
+#endif
 
   return 0;
 }
@@ -810,7 +834,15 @@ bool addBoundParam(CppLogicAsynPort* port,
                    size_t bytes,
                    std::vector<ExportedParamBinding>* out,
                    std::string* errorOut) {
+#ifdef ECMC_NATIVE_RUNTIME
+  (void)port;
+  const auto scalarBytes = cppLogicTypeSize(type);
+  if (!name || !*name || !data || !bytes || !out || !scalarBytes || bytes % scalarBytes ||
+      std::any_of(out->begin(), out->end(), [name](const ExportedParamBinding& b){return b.name == name;})) {
+    if (errorOut) *errorOut = "Invalid or duplicate native export";
+#else
   if (!port || !name || !data || bytes == 0u || !out) {
+#endif
     return false;
   }
 
@@ -821,6 +853,7 @@ bool addBoundParam(CppLogicAsynPort* port,
   binding.data = data;
   binding.bytes = bytes;
   binding.isArray = bytes > cppLogicTypeSize(type);
+#ifndef ECMC_NATIVE_RUNTIME
   binding.asynType = exportParamType(type, bytes);
 
   if (port->createParam(binding.name.c_str(), binding.asynType, &binding.paramId) != asynSuccess) {
@@ -830,6 +863,7 @@ bool addBoundParam(CppLogicAsynPort* port,
     return false;
   }
 
+#endif
   out->push_back(binding);
   return true;
 }
@@ -852,6 +886,7 @@ bool copyBindingToItem(const ResolvedItemBinding& binding) {
 
 }  // namespace
 
+#ifndef ECMC_NATIVE_RUNTIME
 CppLogicAsynPort::CppLogicAsynPort(ecmcCppLogicLib::Impl* impl)
   : asynPortDriver(impl && !impl->config.asynPortName.empty() ? impl->config.asynPortName.c_str()
                                                               : "CPP.LOGIC",
@@ -1759,6 +1794,8 @@ asynStatus CppLogicAsynPort::drvUserCreate(asynUser* pasynUser,
                                        psize);
 }
 
+#endif
+
 ecmcCppLogicLib::ecmcCppLogicLib(int index)
   : impl_(new Impl(this, index)) {}
 
@@ -1769,7 +1806,11 @@ ecmcCppLogicLib::~ecmcCppLogicLib() {
 }
 
 const char* ecmcCppLogicLib::getPortName() const {
+#ifdef ECMC_NATIVE_RUNTIME
+  return ""; // Native host accesses exports directly, not via an IOC port.
+#else
   return impl_ ? impl_->config.asynPortName.c_str() : "";
+#endif
 }
 
 const char* ecmcCppLogicLib::getLastErrorMessage() const {
@@ -1982,11 +2023,14 @@ int ecmcCppLogicLib::load(const char* libFilenameWP, const char* configStr) {
   }
 
   impl_->logicName = (impl_->api->name && impl_->api->name[0]) ? impl_->api->name : impl_->libFilename;
+#ifndef ECMC_NATIVE_RUNTIME
   impl_->asynPort = new CppLogicAsynPort(impl_);
   if (!impl_->asynPort) {
     unload();
     return setErrorID(ERROR_MAIN_CPP_LOGIC_ASYN_CREATE_FAIL);
   }
+
+#endif
 
   impl_->builtinParams.clear();
   impl_->exportedParams.clear();
@@ -2094,18 +2138,30 @@ int ecmcCppLogicLib::load(const char* libFilenameWP, const char* configStr) {
     return setErrorID(ERROR_MAIN_CPP_LOGIC_ASYN_CREATE_FAIL);
   }
 
+#ifndef ECMC_NATIVE_RUNTIME
   if (impl_->asynPort->createParam(kBuiltinDebugTextName, asynParamOctet, &impl_->debugTextParamId) !=
       asynSuccess) {
     unload();
     return setErrorID(ERROR_MAIN_CPP_LOGIC_ASYN_CREATE_FAIL);
   }
 
+#endif
+
   const ecmcCppLogicExportedVar* exportedVars =
     impl_->api->getExportedVars ? impl_->api->getExportedVars(impl_->instance) : nullptr;
   const uint32_t exportedVarCount =
     impl_->api->getExportedVarCount ? impl_->api->getExportedVarCount(impl_->instance) : 0u;
+#ifdef ECMC_NATIVE_RUNTIME
+  if (exportedVarCount && !exportedVars) { unload(); return setErrorID(ERROR_MAIN_CPP_LOGIC_ASYN_CREATE_FAIL); }
+#endif
   impl_->exportedParams.reserve(exportedVarCount);
   for (uint32_t i = 0u; i < exportedVarCount; ++i) {
+#ifdef ECMC_NATIVE_RUNTIME
+    if (!exportedVars[i].name || std::any_of(impl_->builtinParams.begin(), impl_->builtinParams.end(),
+        [&](const ExportedParamBinding& b){return b.name == exportedVars[i].name;})) {
+      unload(); return setErrorID(ERROR_MAIN_CPP_LOGIC_ASYN_CREATE_FAIL);
+    }
+#endif
     if (!addBoundParam(impl_->asynPort,
                        exportedVars[i].name,
                        exportedVars[i].type,
@@ -2133,8 +2189,12 @@ int ecmcCppLogicLib::load(const char* libFilenameWP, const char* configStr) {
   publishCppDiagnostics(impl_);
   impl_->diagnosticReady.store(true,std::memory_order_release);
 
+#ifndef ECMC_NATIVE_RUNTIME
   impl_->asynPort->syncExportedParams(&impl_->builtinParams, true, false);
+#endif
+#ifndef ECMC_NATIVE_RUNTIME
   impl_->asynPort->syncExportedParams(&impl_->exportedParams, true, false);
+#endif
 
   return 0;
 }
@@ -2152,10 +2212,12 @@ void ecmcCppLogicLib::unload() {
   impl_->debugText.clear();
   publishCppDiagnostics(impl_);
 
+#ifndef ECMC_NATIVE_RUNTIME
   if (impl_->asynPort) {
     delete impl_->asynPort;
     impl_->asynPort = nullptr;
   }
+#endif
 
   impl_->builtinParams.clear();
   impl_->exportedParams.clear();
@@ -2238,8 +2300,12 @@ int ecmcCppLogicLib::exeEnterRTFunc() {
   impl_->debugText.clear();
   updateStatusWord(impl_);
   publishCppDiagnostics(impl_);
+#ifndef ECMC_NATIVE_RUNTIME
   impl_->asynPort->syncExportedParams(&impl_->builtinParams, true, false);
+#endif
+#ifndef ECMC_NATIVE_RUNTIME
   impl_->asynPort->syncExportedParams(&impl_->exportedParams, true, false);
+#endif
 
   if (impl_->api->enterRealtime) {
     g_hostServiceCppLogic = impl_;
@@ -2265,7 +2331,9 @@ int ecmcCppLogicLib::exeExitRTFunc() {
     g_hostServiceCppLogic = nullptr;
   }
   publishCppDiagnostics(impl_);
+#ifndef ECMC_NATIVE_RUNTIME
   impl_->asynPort->syncExportedParams(&impl_->builtinParams, false, false);
+#endif
   return 0;
 }
 
@@ -2368,10 +2436,52 @@ int ecmcCppLogicLib::exeRTFunc(int controllerErrorCode) {
   }
 
   if (publishDue) {
+#ifndef ECMC_NATIVE_RUNTIME
     impl_->asynPort->syncExportedParams(&impl_->exportedParams, false, true);
+#endif
     publishCppDiagnostics(impl_);
 
     impl_->executeCountPublishDue = false;
   }
   return 0;
 }
+
+#ifdef ECMC_NATIVE_RUNTIME
+namespace {
+ExportedParamBinding *nativeExport(ecmcCppLogicLib::Impl *impl, const char *name) {
+  if (!impl || !impl->loaded || !name || !*name) return nullptr;
+  for (auto *bindings : {&impl->builtinParams, &impl->exportedParams})
+    for (auto &binding : *bindings)
+      if (binding.name == name) return &binding;
+  return nullptr;
+}
+}
+bool ecmcCppLogicLib::readNativeExport(const char *name, uint32_t type, void *data, size_t bytes) {
+  auto *binding = nativeExport(impl_, name);
+  if (!binding || !data || binding->type != type || binding->bytes != bytes) return false;
+  std::memcpy(data, binding->data, bytes);
+  return true;
+}
+bool ecmcCppLogicLib::writeNativeExport(const char *name, uint32_t type, const void *data, size_t bytes) {
+  auto *binding = nativeExport(impl_, name);
+  if (!binding || !binding->writable || !data || binding->type != type || binding->bytes != bytes) return false;
+  if (binding->name == kBuiltinControlWordName) {
+    std::memcpy(&impl_->controlWord, data, bytes);
+    updateControlStateFromWord(impl_);
+    if (!impl_->timingEnabled)
+      impl_->lastExecTimeMs=impl_->lastInputTimeMs=impl_->lastOutputTimeMs=impl_->lastTotalTimeMs=0.0;
+    updateStatusWord(impl_);
+  } else if (binding->name == kBuiltinRequestedRateMsName) {
+    double value; std::memcpy(&value, data, sizeof(value));
+    if (!applyRuntimeSampleRateMs(impl_, value, nullptr) ||
+        !applyRuntimeUpdateRateMs(impl_, impl_->requestedUpdateRateMs, nullptr)) return false;
+  } else if (binding->name == kBuiltinRequestedUpdateRateMsName) {
+    double value; std::memcpy(&value, data, sizeof(value));
+    if (!applyRuntimeUpdateRateMs(impl_, value, nullptr)) return false;
+  } else {
+    std::memcpy(binding->data, data, bytes);
+  }
+  if (!impl_->enteredRt) publishCppDiagnostics(impl_);
+  return true;
+}
+#endif

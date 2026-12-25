@@ -66,6 +66,7 @@ struct ecmcAsynPortDriver {
     auto i = items.find(name); return i == items.end() ? nullptr : i->second;
   }
 } port, *asynPort = &port;
+using ecmcBackendPort = ecmcAsynPortDriver;
 struct Axis {
   double pos = 0, vel = 3, acc = 4, dec = 5;
   Axis* getSeq() { return this; }

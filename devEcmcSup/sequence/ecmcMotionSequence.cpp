@@ -18,7 +18,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
+#include "ecmcBackend.h"
 #include "ecmcAxisBase.h"
 #include "ecmcAxisData.h"
 #include "ecmcDataItem.h"
@@ -81,6 +86,7 @@ void releaseSequenceMotion(ecmcMotionSequence *sequence, bool stop) {
   }
 }
 
+#ifndef ECMC_NATIVE_RUNTIME
 enum class SeqParamKind {
   Int32,
   AtomicInt32,
@@ -97,6 +103,8 @@ struct SeqParamBinding {
   asynStatus (*callback)(void *, size_t, asynParamType, void *) = nullptr;
   void *callbackUser = nullptr;
 };
+
+#endif
 
 void copyText(char *dst, size_t dstSize, const char *src) {
   if (!dst || dstSize == 0) {
@@ -327,12 +335,15 @@ bool readDoubleKey(const std::vector<std::string> &tokens,
   return text.empty() ? false : parseDoubleText(text, value);
 }
 
+#ifndef ECMC_NATIVE_RUNTIME
 bool commandWriteAsserted(void *data, size_t bytes, asynParamType type) {
   if (type != asynParamInt32 || !data || bytes < sizeof(epicsInt32)) {
     return true;
   }
   return *static_cast<epicsInt32 *>(data) != 0;
 }
+
+#endif
 
 bool readStepTargetArg(const char *args,
                        const char *key,
@@ -513,7 +524,7 @@ int integerBitWidth(ecmcEcDataType type) {
 
 // Exact names take precedence. Only a final decimal component can be a
 // bit selector, and it is resolved once at Compile, never in RT.
-ecmcDataItem *resolveSequenceItem(ecmcAsynPortDriver *port, const std::string &name,
+ecmcDataItem *resolveSequenceItem(ecmcBackendPort *port, const std::string &name,
                                   int32_t &bit) {
   bit = -1;
   if (!port) return nullptr;
@@ -563,6 +574,7 @@ void incrementTriggerCounter(int32_t &count) {
 
 }  // namespace
 
+#ifndef ECMC_NATIVE_RUNTIME
 class ecmcMotionSequencePort : public asynPortDriver {
 public:
   explicit ecmcMotionSequencePort(const char *portName, int maxParams)
@@ -723,6 +735,8 @@ private:
   std::vector<SeqParamBinding> bindings_;
 };
 
+#endif
+
 ecmcMotionSequence *motionSeqs[ECMC_MAX_MOTION_SEQUENCES] = {nullptr};
 
 ecmcMotionSequence::ecmcMotionSequence(int index, int maxSteps, const char *portName)
@@ -743,10 +757,13 @@ ecmcMotionSequence::ecmcMotionSequence(int index, int maxSteps, const char *port
 
 ecmcMotionSequence::~ecmcMotionSequence() {
   stopCompileWorker();
+#ifndef ECMC_NATIVE_RUNTIME
   delete seqAsynPort_;
   seqAsynPort_ = nullptr;
+#endif
 }
 
+#ifndef ECMC_NATIVE_RUNTIME
 std::string ecmcMotionSequence::paramName(const char *suffix) const {
   return std::string(suffix ? suffix : "");
 }
@@ -889,6 +906,8 @@ int ecmcMotionSequence::createAsynParams(ecmcMotionSequencePort *port) {
   return 0;
 }
 
+#endif
+
 int ecmcMotionSequence::setError(int errorId, const char *message) {
   statErrorId_ = errorId;
   statState_ = ECMC_SEQ_STATE_ERROR;
@@ -901,19 +920,24 @@ int ecmcMotionSequence::setError(int errorId, const char *message) {
 
 void ecmcMotionSequence::setValidationText(const char *message) {
   copyText(statValidationText_, sizeof(statValidationText_), message);
+#ifndef ECMC_NATIVE_RUNTIME
   if (seqAsynPort_ && statValidationTextParam_ >= 0) {
     seqAsynPort_->refreshParam(statValidationTextParam_);
   }
+#endif
 }
 
 void ecmcMotionSequence::setCommandLineResult(const char *message) {
   copyText(cmdLineResult_, sizeof(cmdLineResult_), message);
+#ifndef ECMC_NATIVE_RUNTIME
   if (seqAsynPort_ && cmdLineResultParam_ >= 0) {
     seqAsynPort_->refreshParam(cmdLineResultParam_);
   }
+#endif
 }
 
 void ecmcMotionSequence::refreshEditParams() {
+#ifndef ECMC_NATIVE_RUNTIME
   if (!seqAsynPort_) {
     return;
   }
@@ -930,6 +954,7 @@ void ecmcMotionSequence::refreshEditParams() {
   seqAsynPort_->refreshParam(editTransitionParam_);
   seqAsynPort_->refreshParam(editOnErrorParam_);
   seqAsynPort_->refreshParam(editArgsParam_);
+#endif
 }
 
 int ecmcMotionSequence::parseCommandLine(const char *line) {
@@ -1994,6 +2019,7 @@ int ecmcMotionSequence::readStep() {
   }
   formatStepCommandLine(readIndex_, read_, readCommandLine_, sizeof(readCommandLine_));
 
+#ifndef ECMC_NATIVE_RUNTIME
   if (seqAsynPort_) {
     seqAsynPort_->refreshParam(readIndexParam_);
     seqAsynPort_->refreshParam(readEnabledParam_);
@@ -2010,6 +2036,7 @@ int ecmcMotionSequence::readStep() {
     seqAsynPort_->refreshParam(readArgsParam_);
     seqAsynPort_->refreshParam(readCommandLineParam_);
   }
+#endif
   return 0;
 }
 
@@ -2045,9 +2072,11 @@ int ecmcMotionSequence::copyReadToCommandLine() {
   edit_ = read_;
   refreshEditParams();
   setCommandLineResult("Read step loaded for editing.");
+#ifndef ECMC_NATIVE_RUNTIME
   if (seqAsynPort_ && cmdLineParam_ >= 0) {
     seqAsynPort_->refreshParam(cmdLineParam_);
   }
+#endif
   return 0;
 }
 
@@ -2062,14 +2091,22 @@ int ecmcMotionSequence::requestCompile(bool waitForCompletion) {
   const int requestGeneration =
     compileRequestGeneration_.fetch_add(1, std::memory_order_acq_rel) + 1;
   compileRequestPending_.store(1, std::memory_order_release);
+#ifdef ECMC_NATIVE_RUNTIME
+  ecmcPlatformEventSignal(compileRequestEvent_);
+#else
   epicsEventSignal(compileRequestEvent_);
+#endif
 
   if (!waitForCompletion) {
     return 0;
   }
 
   while (compileCompletedGeneration_.load(std::memory_order_acquire) < requestGeneration) {
+#ifdef ECMC_NATIVE_RUNTIME
+    ecmcPlatformEventWait(compileDoneEvent_);
+#else
     epicsEventWait(compileDoneEvent_);
+#endif
   }
   return compileResult_.load(std::memory_order_acquire);
 }
@@ -2152,7 +2189,11 @@ int ecmcMotionSequence::runCompile() {
 
 void ecmcMotionSequence::compileLoop() {
   while (!compileStop_.load(std::memory_order_acquire)) {
+#ifdef ECMC_NATIVE_RUNTIME
+    ecmcPlatformEventWait(compileRequestEvent_);
+#else
     epicsEventWait(compileRequestEvent_);
+#endif
     if (compileStop_.load(std::memory_order_acquire)) {
       break;
     }
@@ -2169,13 +2210,22 @@ void ecmcMotionSequence::compileLoop() {
       std::memory_order_release);
     statCompileBusy_ = 0;
     refreshStatus();
+#ifdef ECMC_NATIVE_RUNTIME
+    ecmcPlatformEventSignal(compileDoneEvent_);
+#else
     epicsEventSignal(compileDoneEvent_);
+#endif
   }
 }
 
 int ecmcMotionSequence::startCompileWorker() {
+#ifdef ECMC_NATIVE_RUNTIME
+  compileRequestEvent_ = ecmcPlatformEventCreate(ecmcPlatformEventEmpty);
+  compileDoneEvent_ = ecmcPlatformEventCreate(ecmcPlatformEventEmpty);
+#else
   compileRequestEvent_ = epicsEventCreate(epicsEventEmpty);
   compileDoneEvent_ = epicsEventCreate(epicsEventEmpty);
+#endif
   if (!compileRequestEvent_ || !compileDoneEvent_) {
     setValidationText("Compile worker unavailable. Compile runs synchronously.");
     return 0;
@@ -2183,11 +2233,17 @@ int ecmcMotionSequence::startCompileWorker() {
 
   char threadName[ECMC_SEQ_TEXT_LEN] = {0};
   snprintf(threadName, sizeof(threadName), "ecmcSeq%dCompile", index_);
+#ifdef ECMC_NATIVE_RUNTIME
+  compileThread_ = ecmcPlatformThreadCreateJoinable(threadName,
+      ecmcPlatformThreadPriorityLow, ecmcPlatformThreadGetStackSize(ecmcPlatformThreadStackSmall),
+      compileThreadEntry, this);
+#else
   compileThread_ = epicsThreadCreate(threadName,
                                      epicsThreadPriorityLow,
                                      epicsThreadGetStackSize(epicsThreadStackSmall),
                                      compileThreadEntry,
                                      this);
+#endif
   if (!compileThread_) {
     setValidationText("Compile worker unavailable. Compile runs synchronously.");
     return 0;
@@ -2198,8 +2254,18 @@ int ecmcMotionSequence::startCompileWorker() {
 void ecmcMotionSequence::stopCompileWorker() {
   compileStop_.store(1, std::memory_order_release);
   if (compileRequestEvent_) {
+#ifdef ECMC_NATIVE_RUNTIME
+    ecmcPlatformEventSignal(compileRequestEvent_);
+#else
     epicsEventSignal(compileRequestEvent_);
+#endif
   }
+#ifdef ECMC_NATIVE_RUNTIME
+  // Object-owned worker must be joined before destroying events or state.
+  if (compileThread_) { ecmcPlatformThreadJoin(compileThread_); compileThread_ = {}; }
+  if (compileRequestEvent_) { ecmcPlatformEventDestroy(compileRequestEvent_); compileRequestEvent_ = nullptr; }
+  if (compileDoneEvent_) { ecmcPlatformEventDestroy(compileDoneEvent_); compileDoneEvent_ = nullptr; }
+#endif
 }
 
 int ecmcMotionSequence::arm() {
@@ -3329,6 +3395,7 @@ int ecmcMotionSequence::report(int stepIndex) {
 }
 
 void ecmcMotionSequence::refreshStatus() {
+#ifndef ECMC_NATIVE_RUNTIME
   if (!seqAsynPort_) {
     return;
   }
@@ -3353,8 +3420,10 @@ void ecmcMotionSequence::refreshStatus() {
     seqAsynPort_->refreshParam(statSoftTriggerCountParams_[i]);
     seqAsynPort_->refreshParam(statSoftTriggerPulseParams_[i]);
   }
+#endif
 }
 
+#ifndef ECMC_NATIVE_RUNTIME
 asynStatus ecmcMotionSequence::asynWriteApply(void *data, size_t bytes, asynParamType type, void *userObj) {
   if (!commandWriteAsserted(data, bytes, type)) return asynSuccess;
   return static_cast<ecmcMotionSequence *>(userObj)->applyEditStep() ? asynError : asynSuccess;
@@ -3427,6 +3496,8 @@ asynStatus ecmcMotionSequence::asynWriteReadToCommandLine(void *data, size_t byt
   return static_cast<ecmcMotionSequence *>(userObj)->copyReadToCommandLine() ? asynError : asynSuccess;
 }
 
+#endif
+
 void ecmcMotionSequence::compileThreadEntry(void *userObj) {
   static_cast<ecmcMotionSequence *>(userObj)->compileLoop();
 }
@@ -3481,6 +3552,11 @@ int createMotionSeq(int index, int maxSteps, const char *portName) {
     return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
   }
 
+#ifdef ECMC_NATIVE_RUNTIME
+  // Native callers use the existing sequence command and status API.
+  const int error = seq->startCompileWorker();
+  if (error) { delete seq; return error; }
+#else
   const int seqParamCount = 128;
   seq->seqAsynPort_ = new (std::nothrow) ecmcMotionSequencePort(resolvedPortName,
                                                                 seqParamCount);
@@ -3494,6 +3570,7 @@ int createMotionSeq(int index, int maxSteps, const char *portName) {
     delete seq;
     return error;
   }
+#endif
   motionSeqs[index] = seq;
   return 0;
 }

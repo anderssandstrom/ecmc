@@ -11,6 +11,8 @@
 #define ECMC_CPP_LOGIC_LIB_H_
 
 #include "ecmcError.h"
+#include <stddef.h>
+#include <stdint.h>
 
 class ecmcCppLogicLib : public ecmcError {
  public:
@@ -30,6 +32,12 @@ class ecmcCppLogicLib : public ecmcError {
 
   const char* getPortName() const;
   const char* getLastErrorMessage() const;
+#ifdef ECMC_NATIVE_RUNTIME
+  // Non-RT exact-type copies. Host must exclude cyclic execution and unload
+  // (using the main native port lock during runtime); no borrowed pointers.
+  bool readNativeExport(const char *name, uint32_t type, void *data, size_t bytes);
+  bool writeNativeExport(const char *name, uint32_t type, const void *data, size_t bytes);
+#endif
 
  private:
   Impl* impl_;
