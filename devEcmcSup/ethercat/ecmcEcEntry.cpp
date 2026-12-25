@@ -11,6 +11,18 @@
 \*************************************************************************/
 
 #include "ecmcEcEntry.h"
+#ifdef ECMC_NATIVE_RUNTIME
+// Local compatibility names; native alarms retain communication/invalid meaning.
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
+constexpr auto asynParamFloat64 = ecmcBackendFloat64;
+constexpr auto asynParamInt64 = ecmcBackendInt64;
+constexpr auto asynSuccess = ecmcBackendSuccess;
+using asynStatus = ecmcBackendStatus;
+constexpr int COMM_ALARM = 9;
+constexpr int INVALID_ALARM = 3;
+constexpr int NO_ALARM = 0;
+#endif
 #include "ecmcEcData.h"
 #include <stdlib.h>
 #include <typeinfo>
@@ -574,6 +586,9 @@ int ecmcEcEntry::updateAsyn(bool force) {
     return 0;
   }
 
+#ifdef ECMC_NATIVE_RUNTIME
+  return entryAsynParam_->refreshParamRT(force, (uint8_t *)&buffer_, usedSizeBytes_);
+#else
   switch (entryAsynParam_->getAsynParameterType()) {
   case asynParamInt32:
 
@@ -593,7 +608,7 @@ int ecmcEcEntry::updateAsyn(bool force) {
                                     usedSizeBytes_);
     break;
 
-#ifdef ECMC_ASYN_ASYNPARAMINT64
+#if defined(ECMC_ASYN_ASYNPARAMINT64) || defined(ECMC_NATIVE_RUNTIME)
 
   case asynParamInt64:
 
@@ -611,6 +626,7 @@ int ecmcEcEntry::updateAsyn(bool force) {
     break;
   }
   return 0;
+#endif
 }
 
 int ecmcEcEntry::getByteOffset() {
@@ -885,7 +901,7 @@ int ecmcEcEntry::initAsyn() {
     entryAsynParam_->addSupportedAsynType(asynParamUInt32Digital);
     entryAsynParam_->addSupportedAsynType(asynParamFloat64);
 
-#ifdef ECMC_ASYN_ASYNPARAMINT64
+#if defined(ECMC_ASYN_ASYNPARAMINT64) || defined(ECMC_NATIVE_RUNTIME)
     entryAsynParam_->addSupportedAsynType(asynParamInt64);
 #endif //ECMC_ASYN_ASYNPARAMINT64
 
@@ -897,7 +913,7 @@ int ecmcEcEntry::initAsyn() {
     entryAsynParam_->addSupportedAsynType(asynParamUInt32Digital);
     entryAsynParam_->addSupportedAsynType(asynParamFloat64);
 
-#ifdef ECMC_ASYN_ASYNPARAMINT64
+#if defined(ECMC_ASYN_ASYNPARAMINT64) || defined(ECMC_NATIVE_RUNTIME)
     entryAsynParam_->addSupportedAsynType(asynParamInt64);
 #endif //ECMC_ASYN_ASYNPARAMINT64
 
@@ -909,7 +925,7 @@ int ecmcEcEntry::initAsyn() {
     entryAsynParam_->addSupportedAsynType(asynParamUInt32Digital);
     entryAsynParam_->addSupportedAsynType(asynParamFloat64);
 
-#ifdef ECMC_ASYN_ASYNPARAMINT64
+#if defined(ECMC_ASYN_ASYNPARAMINT64) || defined(ECMC_NATIVE_RUNTIME)
     entryAsynParam_->addSupportedAsynType(asynParamInt64);
 #endif //ECMC_ASYN_ASYNPARAMINT64
 
@@ -937,8 +953,10 @@ int ecmcEcEntry::initAsyn() {
   }
 
   entryAsynParam_->refreshParam(1);
+#ifndef ECMC_NATIVE_RUNTIME
   asynPortDriver_->callParamCallbacks(ECMC_ASYN_DEFAULT_LIST,
                                       ECMC_ASYN_DEFAULT_ADDR);
+#endif
   return 0;
 }
 
