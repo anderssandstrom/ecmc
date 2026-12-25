@@ -19,7 +19,7 @@
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
 #include "ecmcOctetIF.h"  // Logging macros
-#include "ecmcAsynPortDriver.h"
+#include "ecmcBackend.h"
 #include "ecmcEcEntry.h"
 
 #define ERROR_MEM_MAP_SIZE_OUT_OF_RANGE 0x211000
@@ -29,7 +29,7 @@
 
 class ecmcEcMemMap : public ecmcError {
 public:
-  ecmcEcMemMap(ecmcAsynPortDriver *asynPortDriver,
+  ecmcEcMemMap(ecmcBackendPort *asynPortDriver,
                int                 masterId,
                int                 slaveId,
                ecmcEcDomain       *domain,
@@ -78,8 +78,8 @@ private:
   std::string idString_;
   char *idStringChar_;
   ecmcEcEntry *startEntry_;
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *memMapAsynParam_;
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *memMapAsynParam_;
   ecmcEcDataType dataType_;
   int8_t *int8Ptr_;
   uint8_t *uint8Ptr_;
