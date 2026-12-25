@@ -12,6 +12,7 @@
 
 #include "ecmcEncoder.h"
 #include "ecmcBackend.h"
+#include "ecmcAsynPortDriver.h"
 #include "ecmcRtLogger.h"
 #include <algorithm>
 #include <cstring>
