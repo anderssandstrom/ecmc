@@ -354,10 +354,10 @@ bool ecmcPIDController::warnRuntimeKpZero(const char *name,
   return true;
 }
 
-asynStatus ecmcPIDController::writeGainFromAsyn(
+ecmcBackendStatus ecmcPIDController::writeGainFromAsyn(
   void         *data,
   size_t        bytes,
-  asynParamType asynParType,
+  ecmcBackendParamType asynParType,
   const char   *name,
   void (ecmcPIDController::*setter)(double)) {
   if (!data || bytes != sizeof(epicsFloat64) ||
@@ -375,9 +375,9 @@ asynStatus ecmcPIDController::writeGainFromAsyn(
   return asynSuccess;
 }
 
-asynStatus ecmcPIDController::asynWriteKp(void         *data,
+ecmcBackendStatus ecmcPIDController::asynWriteKp(void         *data,
                                           size_t        bytes,
-                                          asynParamType asynParType,
+                                          ecmcBackendParamType asynParType,
                                           void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -386,9 +386,9 @@ asynStatus ecmcPIDController::asynWriteKp(void         *data,
     data, bytes, asynParType, "controller.kp", &ecmcPIDController::setKp);
 }
 
-asynStatus ecmcPIDController::asynWriteKi(void         *data,
+ecmcBackendStatus ecmcPIDController::asynWriteKi(void         *data,
                                           size_t        bytes,
-                                          asynParamType asynParType,
+                                          ecmcBackendParamType asynParType,
                                           void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -397,9 +397,9 @@ asynStatus ecmcPIDController::asynWriteKi(void         *data,
     data, bytes, asynParType, "controller.ki", &ecmcPIDController::setKi);
 }
 
-asynStatus ecmcPIDController::asynWriteKd(void         *data,
+ecmcBackendStatus ecmcPIDController::asynWriteKd(void         *data,
                                           size_t        bytes,
-                                          asynParamType asynParType,
+                                          ecmcBackendParamType asynParType,
                                           void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -408,9 +408,9 @@ asynStatus ecmcPIDController::asynWriteKd(void         *data,
     data, bytes, asynParType, "controller.kd", &ecmcPIDController::setKd);
 }
 
-asynStatus ecmcPIDController::asynWriteKff(void         *data,
+ecmcBackendStatus ecmcPIDController::asynWriteKff(void         *data,
                                            size_t        bytes,
-                                           asynParamType asynParType,
+                                           ecmcBackendParamType asynParType,
                                            void         *userObj) {
   if (!userObj) {
     return asynError;
