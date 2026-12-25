@@ -42,6 +42,7 @@ public:
     if (!name) return false;
     auto it = items_.find(name);
     if (it == items_.end()) return false;
+    eraseAliases(it->second.get());
     items_.erase(it);
     return true;
   }
@@ -55,15 +56,32 @@ public:
     }
     return false;
   }
+  // Native publication is synchronous per item; no queued scalar callbacks.
+  int callParamCallbacks(int, int) { return 0; }
+  int addParamAlias(const char *name, const char *alias) {
+    auto *item = find(name);
+    if (!item || !alias || !*alias || find(alias)) return 1;
+    aliases_.emplace(alias, item);
+    return 0;
+  }
   ecmcNativeDataItem *findAvailParam(const char *name) const { return find(name); }
   ecmcNativeDataItem *find(const char *name) const {
     if (!name) return nullptr;
     auto it = items_.find(name);
-    return it == items_.end() ? nullptr : it->second.get();
+    if (it != items_.end()) return it->second.get();
+    auto alias = aliases_.find(name);
+    return alias == aliases_.end() ? nullptr : alias->second;
   }
   ecmcDataItem *findAvailDataItem(const char *name) const { return find(name); }
   bool checkParamExist(const char *name) const { return find(name) != nullptr; }
 private:
+  void eraseAliases(const ecmcNativeDataItem *item) {
+    for (auto it = aliases_.begin(); it != aliases_.end();) {
+      if (it->second == item) it = aliases_.erase(it);
+      else ++it;
+    }
+  }
+  std::map<std::string, ecmcNativeDataItem *, std::less<>> aliases_;
   std::map<std::string, std::unique_ptr<ecmcNativeDataItem>, std::less<>> items_;
 };
 #endif
