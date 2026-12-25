@@ -194,7 +194,12 @@ ecmcEcEntry::~ecmcEcEntry() {
   if (dataAccess_) { dataAccess_->data = nullptr; dataAccess_->publish = nullptr; }
   free(idStringChar_);
   idStringChar_ = NULL;
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_ && entryAsynParam_)
+    asynPortDriver_->removeItem(entryAsynParam_);
+#else
   delete entryAsynParam_;
+#endif
   entryAsynParam_ = NULL;
 }
 
