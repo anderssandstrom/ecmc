@@ -12,6 +12,7 @@
 
 #include "ecmcDriveBase.h"
 #include "ecmcBackend.h"
+#include "ecmcAsynPortDriver.h"
 #include "ecmcErrorsList.h"
 #include "ecmcRtLogger.h"
 
