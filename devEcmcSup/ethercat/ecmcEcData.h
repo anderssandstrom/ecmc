@@ -20,7 +20,7 @@
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
 #include "ecmcOctetIF.h"  // Logging macros
-#include "ecmcAsynPortDriver.h"
+#include "ecmcBackend.h"
 #include "ecmcEcEntry.h"
 
 
@@ -32,7 +32,7 @@
 
 class ecmcEcData : public ecmcEcEntry {
 public:
-  ecmcEcData(ecmcAsynPortDriver *asynPortDriver,
+  ecmcEcData(ecmcBackendPort *asynPortDriver,
              int                 masterId,
              int                 slaveId,
              ecmcEcEntry        *startEntry,
