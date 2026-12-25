@@ -19,7 +19,13 @@
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
 #include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+using asynStatus = ecmcBackendStatus;
+using asynParamType = ecmcBackendParamType;
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
 #include "ecmcErrorsList.h"
 
 #include "ecmcSdoErrors.h"
