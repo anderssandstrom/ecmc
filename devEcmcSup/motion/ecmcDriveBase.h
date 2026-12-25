@@ -14,6 +14,7 @@
 #define ECMCDRIVEBASE_H_
 
 #include <stdio.h>
+#include "ecmcBackend.h"
 #include <cmath>
 
 #include "ecmcDefinitions.h"
@@ -44,7 +45,7 @@ class ecmcMotionStateYamlWriter;
 class ecmcDriveBase : public ecmcDataLink {
   friend class ecmcMotionStateYamlWriter;
 public:
-  explicit ecmcDriveBase(ecmcAsynPortDriver *asynPortDriver,
+  explicit ecmcDriveBase(ecmcBackendPort *asynPortDriver,
                          ecmcAxisData       &axisData);
 
   /*ecmcDriveBase(ecmcAxisData *axisData,
@@ -139,9 +140,9 @@ private:
   ecmcBrakeStates brakeState_;
   int brakeCounter_;
   bool enableCmdOld_;
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *asynControlWd_;
-  ecmcAsynDataItem *asynStatusWd_;
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *asynControlWd_;
+  ecmcBackendDataItem *asynStatusWd_;
   double cspRawActPos_;
   double cspActPos_;
   double cspRawPosOffset_;
