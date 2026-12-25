@@ -20,6 +20,7 @@
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
 #include "ecmcAsynPortDriver.h"
+#include "ecmcBackend.h"
 #include "ecmcDriveBase.h"
 #include "ecmcDriveStepper.h"
 #include "ecmcDriveDS402.h"
@@ -57,7 +58,7 @@ typedef struct {
 class ecmcAxisBase : public ecmcError {
   friend class ecmcMotionStateYamlWriter;
 public:
-  ecmcAxisBase(ecmcAsynPortDriver *asynPortDriver,
+  ecmcAxisBase(ecmcBackendPort *asynPortDriver,
                int                 axisID,
                double              sampleTime,
                ecmcTrajTypes       trajType);
@@ -443,7 +444,7 @@ protected:
                              ecmcEcDataType     ecmcType,
                              uint8_t           *data,
                              size_t             bytes,
-                             ecmcAsynDataItem **asynParamOut);
+                             ecmcBackendDataItem **asynParamOut);
   void refreshStatusWd();
   void initControlWord();
   void initEncoders();  
@@ -478,7 +479,7 @@ protected:
   axisState axisState_;
 
   // Axis default parameters over asyn I/O intr
-  ecmcAsynPortDriver *asynPortDriver_;
+  ecmcBackendPort *asynPortDriver_;
   std::shared_ptr<ecmcDataAccess> statusOutputEntry_;
   ecmcFilter *extTrajVeloFilter_;
   ecmcFilter *extEncVeloFilter_;
@@ -522,7 +523,7 @@ protected:
   bool autoDisableAtTargetLatched_;
   double positionTargetAsyn_;
   bool autoExecuteOnTargetPos_;
-  ecmcAsynDataItem *statusWord2Param_;
+  ecmcBackendDataItem *statusWord2Param_;
   double invSampleTime_;
   bool masterSlaveBlocked_;
   bool enableAutoResetError_;
