@@ -3,6 +3,7 @@
 
 #include "ecmcDataItem.h"
 #include "ecmcBackendTypes.h"
+#include <array>
 
 // Native publication over existing ECMC storage and subscriber dispatch.
 // Registration, binding and destruction require cyclic-thread exclusion.
@@ -21,6 +22,18 @@ public:
   }
   int refreshParam(int force) { return refreshParamRT(force); }
 
+  int addSupportedAsynType(ecmcBackendParamType type) {
+    if (asynTypeSupported(type)) return 0;
+    if (supportedCount_ == supported_.size()) return 1;
+    supported_[supportedCount_++] = type;
+    return 0;
+  }
+  bool asynTypeSupported(ecmcBackendParamType type) const {
+    for (size_t i = 0; i < supportedCount_; ++i)
+      if (supported_[i] == type) return true;
+    return false;
+  }
+
   using Command = ecmcBackendStatus (*)(void *, size_t, ecmcBackendParamType, void *);
   ecmcBackendStatus setExeCmdFunctPtr(Command command, void *user) {
     if (!command) return ecmcBackendError;
@@ -31,7 +44,7 @@ public:
 
   // Command-only writes: never fall back to raw storage mutation.
   ecmcBackendStatus executeNative(void *data, size_t bytes, ecmcBackendParamType type) {
-    if (!data || !bytes || !command_ || !getAllowWriteToEcmc())
+    if (!data || !bytes || !command_ || !getAllowWriteToEcmc() || !asynTypeSupported(type))
       return ecmcBackendError;
     return command_(data, bytes, type, user_);
   }
@@ -43,6 +56,8 @@ public:
     return read(out, bytes);
   }
 private:
+  std::array<ecmcBackendParamType, 16> supported_{};
+  size_t supportedCount_ = 0;
   Command command_ = nullptr;
   void *user_ = nullptr;
 };
