@@ -14,7 +14,7 @@
 #include "ecmcErrorsList.h"
 #include "ecmcRtLogger.h"
 
-ecmcEcPdo::ecmcEcPdo(ecmcAsynPortDriver *asynPortDriver,
+ecmcEcPdo::ecmcEcPdo(ecmcBackendPort *asynPortDriver,
                      int                 masterId,
                      int                 slaveId,
                      ecmcEcDomain       *domain,
