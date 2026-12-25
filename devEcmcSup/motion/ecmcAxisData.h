@@ -17,7 +17,11 @@
 #include <stdio.h>
 #include "string.h"
 #include "ecmcDefinitions.h"
+#ifdef ECMC_NATIVE_RUNTIME
+class ecmcAsynDataItem;
+#else
 #include "ecmcAsynDataItem.h"
+#endif
 
 typedef struct {
   bool enableCmd          : 1;
