@@ -24,6 +24,7 @@
 #include "ecmcEcDomain.h"
 #include "ecmcOctetIF.h"
 #include "ecmcBackend.h"
+#include "ecmcAsynPortDriver.h"
 #include "alarm.h"  // EPICS alarms
 
 #include "asynPortDriver.h"
