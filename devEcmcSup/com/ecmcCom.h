@@ -33,6 +33,9 @@ int  ecmcInit(void *asynPortObject);
  * \note There's no ascii command in ecmcCmdParser.c for this method.\n
  */
 int  ecmcAddDefaultAsynParams();
+#ifdef ECMC_NATIVE_RUNTIME
+void ecmcPublishNativeControllerErrorText(const char *text);
+#endif
 
 /** Read configured scalar publication group for axN or ecM.sN (non-RT). */
 int ecmcGetAsynGroup(const char *object, int *group);

@@ -4,11 +4,15 @@
 #include "ecmcAxisBase.h"
 #include "ecmcAsynPortDriverUtils.h"
 #include "ecmcIoConfig.h"
+#ifndef ECMC_NATIVE_RUNTIME
 #include "asynPortDriver.h"
 #include "epicsThread.h"
 #include "epicsExit.h"
-#include <thread>
 #include "envDefs.h"
+#else
+#include "ecmcNativePlatform.h"
+#endif
+#include <thread>
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -88,6 +92,7 @@ bool resolve(const std::string &name, ecmcSamplerRuntime::Sampler::Binding &bind
   return static_cast<bool>(binding.access);
 }
 
+#ifndef ECMC_NATIVE_RUNTIME
 class Port final: public asynPortDriver {
 public:
   Port():asynPortDriver("ecmcSampler",1,
@@ -395,3 +400,47 @@ void ecmcFastSamplerRuntimeClose() {
     while (!ecmcSampler.closed()) epicsThreadSleep(.001);
   wakePublisher.notify_one();
 }
+
+#else // ECMC_NATIVE_RUNTIME
+}
+
+// Native host is the sole consumer; no EPICS publisher thread is created.
+// This entry point resolves names once before admitting the cyclic sampler.
+bool ecmcNativeSamplerArm(const char *const *names, unsigned channels,
+                          unsigned divisor, unsigned samples,
+                          unsigned timeoutCycles, bool stream) {
+  std::lock_guard<std::mutex> guard(control);
+  if (!accepting || !names || !channels || channels > Core::MaxChannels ||
+      !divisor || !samples) return false;
+  if (ecmcSampler.state() != Core::Idle) return false;
+  ecmcSamplerRuntime::Sampler::Bindings bindings{};
+  try {
+    for (unsigned i=0; i<channels; ++i) {
+      if (!names[i] || !*names[i] || strnlen(names[i],97)>96 ||
+          !resolve(names[i],bindings[i]) ||
+          !ecmcSamplerRuntime::Sampler::supported(bindings[i])) return false;
+    }
+  } catch (...) { return false; }
+  return stream ? ecmcSampler.armStream(bindings,channels,divisor,samples)
+                : ecmcSampler.arm(bindings,channels,divisor,samples,timeoutCycles);
+}
+void ecmcNativeSamplerRequestStop() {
+  std::lock_guard<std::mutex> guard(control);
+  ecmcSampler.requestStop();
+}
+bool ecmcNativeSamplerRelease() {
+  std::lock_guard<std::mutex> guard(control);
+  return ecmcSampler.release();
+}
+int ecmcFastSamplerPortStart() { return 0; } // Native service has no transport port.
+void ecmcFastSamplerRuntimeOpen() {
+  std::lock_guard<std::mutex> guard(control);
+  accepting=ecmcSampler.open();
+}
+void ecmcFastSamplerRuntimeClose() {
+  std::lock_guard<std::mutex> guard(control);
+  accepting=false;
+  if (!ecmcSampler.close())
+    while (!ecmcSampler.closed()) ecmcPlatformThreadSleep(.001);
+}
+#endif

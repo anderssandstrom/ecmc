@@ -22,9 +22,14 @@
 #include <sys/ipc.h>
 #include <sys/shm.h>
 #include <unistd.h>
+#include <atomic>
+#include <algorithm>
+#include <cstring>
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include <epicsExit.h>
 #include <epicsThread.h>
-#include <atomic>
 
 
 // Below for asyn version and 64 bit ints
@@ -43,15 +48,49 @@
 #if ECMC_ASYN_VERSION_INT >= VERSION_INT_4_37
 #define ECMC_ASYN_ASYNPARAMINT64
 #endif // if ECMC_ASYN_VERSION_INT >= VERSION_INT_4_37
+#endif // ECMC_NATIVE_RUNTIME
+#include "ecmcBackendTypes.h"
+#ifdef ECMC_NATIVE_RUNTIME
+using asynStatus = ecmcBackendStatus;
+using asynParamType = ecmcBackendParamType;
+constexpr auto asynSuccess = ecmcBackendSuccess;
+constexpr auto asynError = ecmcBackendError;
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
+constexpr auto asynParamFloat64 = ecmcBackendFloat64;
+constexpr auto asynParamInt8Array = ecmcBackendInt8Array;
+constexpr auto asynParamInt16Array = ecmcBackendInt16Array;
+constexpr auto asynParamInt32Array = ecmcBackendInt32Array;
+constexpr auto asynParamFloat32Array = ecmcBackendFloat32Array;
+constexpr auto asynParamFloat64Array = ecmcBackendFloat64Array;
+constexpr auto asynParamInt64Array = ecmcBackendInt64Array;
+#endif
 
 
 // TODO: REMOVE GLOBALS
 #include "ecmcGlobalsExtern.h"
 #include <signal.h>
 
+static std::atomic<unsigned int> globalMotionCommands {0};
+#ifdef ECMC_NATIVE_RUNTIME
+namespace {
+// Fixed, configuration-time storage. Error text changes do not rebind an
+// exported data pointer or allocate in the cyclic thread.
+char nativeControllerErrorText[512]{};
+size_t copyControllerErrorText(const char *text) {
+  const size_t bytes = strnlen(text, sizeof(nativeControllerErrorText)-1);
+  memcpy(nativeControllerErrorText, text, bytes);
+  nativeControllerErrorText[bytes] = 0;
+  return bytes;
+}
+}
+void ecmcPublishNativeControllerErrorText(const char *text) {
+  const auto bytes = copyControllerErrorText(text);
+  mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID]->refreshParamRT(1, bytes);
+}
+#else
 static volatile sig_atomic_t ecmcShutdownRequested = 0;
 static int                   ecmcShutdownThreadStarted = 0;
-static std::atomic<unsigned int> globalMotionCommands {0};
 
 static void ecmcSigIntHandler(int signum) {
   ecmcShutdownRequested = signum;
@@ -69,10 +108,14 @@ static void ecmcShutdownTask(void *arg) {
     epicsThreadSleep(0.1);
   }
 }
+#endif
 
 int ecmcInit(void *asynPortObject) {
   LOGINFO4("%s/%s:%d\n", __FILE__, __FUNCTION__, __LINE__);
 
+#ifdef ECMC_NATIVE_RUNTIME
+  if (!asynPortObject) return ERROR_MAIN_ASYN_PORT_DRIVER_NULL;
+#else
   signal(SIGINT, ecmcSigIntHandler);
 
   if (!ecmcShutdownThreadStarted) {
@@ -88,7 +131,9 @@ int ecmcInit(void *asynPortObject) {
   }
 
 
-  ecmcRTMutex = epicsMutexCreate();
+#endif
+  // Native hosts own process signal policy; no signal handler is installed.
+  ecmcRTMutex = ecmcPlatformMutexCreate();
 
   if (!ecmcRTMutex) {
     LOGERR("ERROR: Failed to create Mutex (epicsMutexCreate())  (0x%x)",
@@ -96,7 +141,7 @@ int ecmcInit(void *asynPortObject) {
     return ERROR_MAIN_RT_MUTEX_NULL;
   }
 
-  asynPort = reinterpret_cast<ecmcAsynPortDriver *>(asynPortObject);
+  asynPort = reinterpret_cast<ecmcBackendPort *>(asynPortObject);
   ec       = new ecmcEc(asynPort);
 
   if (!ec) {
@@ -127,7 +172,7 @@ int ecmcInit(void *asynPortObject) {
 }
 
 #define ECMC_TEST_ASYN_ARRAY_ELEMENT_SIZE 128
-ecmcAsynDataItem *testAsynParams[10];
+ecmcBackendDataItem *testAsynParams[10];
 double  testDouble = 0;
 int32_t testInt32  = 0;
 int8_t  testInt8Array[ECMC_TEST_ASYN_ARRAY_ELEMENT_SIZE];
@@ -156,7 +201,7 @@ int ecmcAddTestParams() {
 
   // Test int 32
   name = "ecmc.test.int32";
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
   paramTemp = asynPort->addNewAvailParam(name,
                                          asynParamInt32,
                                          (uint8_t *)&(testInt32),
@@ -320,12 +365,23 @@ int ecmcAddTestParams() {
 
 void ecmcDelDefaultAsynParams() {
   for (int i = 0; i < ECMC_ASYN_MAIN_PAR_COUNT; i++) {
+#ifdef ECMC_NATIVE_RUNTIME
+    // Native registry owns the items (and their aliases).
+    if (asynPort && mainAsynParams[i]) asynPort->removeItem(mainAsynParams[i]);
+#else
     delete mainAsynParams[i];
+#endif
     mainAsynParams[i] = NULL;
   }
 }
 
 void ecmcCleanup(int signum) {
+#ifdef ECMC_NATIVE_RUNTIME
+  // This is a stop request, not destruction of the embedded host or an
+  // unload/restart API. An RT-originated exit has already stopped the loop.
+  requestIocExitFromRt(signum);
+  return;
+#else
   ecmcFastSamplerRuntimeClose();
   setAppMode(ECMC_MODE_CONFIG);
 
@@ -379,6 +435,7 @@ void ecmcCleanup(int signum) {
   printf("ecmc closes...\n");
   epicsExit(0);
   exit(signum);
+#endif
 }
 
 /**
@@ -393,7 +450,7 @@ asynStatus asynWriteReset(void         *data,
                           asynParamType asynParType,
                           void         *userObj) {
   // userobj = NULL
-  if ((asynParType != asynParamInt32) || (bytes != sizeof(asynParamInt32))) {
+  if (!data || (asynParType != asynParamInt32) || (bytes != sizeof(asynParamInt32))) {
     return asynError;
   }
   const unsigned int commands =
@@ -409,7 +466,11 @@ asynStatus asynWriteReset(void         *data,
     std::memory_order_release);
 
   if (commands & ECMC_GLOBAL_CMD_RESET_ALL_ERRORS) {
+#ifdef ECMC_NATIVE_RUNTIME
+    return controllerErrorReset() ? asynError : asynSuccess;
+#else
     return (asynStatus)controllerErrorReset();
+#endif
   }
   return asynSuccess;
 }
@@ -440,7 +501,7 @@ int ecmcAddDefaultAsynParams() {
 
   const char *name;
 
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
 
   // ECMC_ASYN_MAIN_PAR_APP_MODE_NAME
   name      = ECMC_ASYN_MAIN_PAR_APP_MODE_NAME;
@@ -513,6 +574,10 @@ int ecmcAddDefaultAsynParams() {
   // ECMC_ASYN_MAIN_PAR_ERROR_MSG_NAME
   controllerErrorMsg = getErrorString(controllerError);
   name               = ECMC_ASYN_MAIN_PAR_ERROR_MSG_NAME;
+#ifdef ECMC_NATIVE_RUNTIME
+  paramTemp = asynPort->addNewAvailParam(name, asynParamInt8Array,
+      reinterpret_cast<uint8_t *>(nativeControllerErrorText), sizeof(nativeControllerErrorText), ECMC_EC_S8, 0);
+#else
   paramTemp          = asynPort->addNewAvailParam(name,
                                                   asynParamInt8Array,
                                                   (uint8_t *)(
@@ -520,6 +585,7 @@ int ecmcAddDefaultAsynParams() {
                                                   strlen(controllerErrorMsg),
                                                   ECMC_EC_S8,
                                                   0);
+#endif
 
   if (!paramTemp) {
     LOGERR(
@@ -532,13 +598,19 @@ int ecmcAddDefaultAsynParams() {
   }
   paramTemp->setAllowWriteToEcmc(false);
   paramTemp->setArrayCheckSize(false);
+#ifdef ECMC_NATIVE_RUNTIME
+  if (!paramTemp->enableVariableLength()) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
+  mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID] = paramTemp;
+  ecmcPublishNativeControllerErrorText(controllerErrorMsg);
+#else
   paramTemp->refreshParam(1, (uint8_t *)controllerErrorMsg,
                           strlen(controllerErrorMsg));
   mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID] = paramTemp;
+#endif
 
   // ECMC_ASYN_MAIN_PAR_UPDATE_READY_NAME
   name = ECMC_ASYN_MAIN_PAR_UPDATE_READY_NAME;
-#ifdef ECMC_ASYN_ASYNPARAMINT64
+#if defined(ECMC_NATIVE_RUNTIME) || defined(ECMC_ASYN_ASYNPARAMINT64)
   paramTemp = asynPort->addNewAvailParam(name,
                                          asynParamInt64Array,
                                          (uint8_t *)(&ecmcUpdatedCounter),

@@ -176,8 +176,12 @@ void updateAsynParams(int force) {
     controllerErrorMsg = getErrorString(controllerError);
     ecmcRtLoggerPortDriverSetMcuError(controllerError);
     (void)mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_ID_ID]->refreshParamRT(1);
+#ifdef ECMC_NATIVE_RUNTIME
+    ecmcPublishNativeControllerErrorText(controllerErrorMsg);
+#else
     (void)mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID]->refreshMigratedArrayRT(
         (uint8_t *)controllerErrorMsg, strlen(controllerErrorMsg));
+#endif
   }
 
 #ifdef ECMC_NATIVE_RUNTIME
