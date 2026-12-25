@@ -21,7 +21,11 @@
 #include "ecmcError.h"
 #include "ecmcOctetIF.h"  // Logging macros
 #include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
 #include "ecmcEcEntry.h"
 
 
