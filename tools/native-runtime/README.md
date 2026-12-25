@@ -2,8 +2,7 @@
 
 Hybrid development: retain production ECMC algorithms and the existing EPICS runtime.
 This first executable links the actual trapezoidal trajectory, axis data and error
-implementations without EPICS libraries. It currently uses existing offline test
-headers and support code as a temporary dependency bridge, not a production backend.
+implementations without EPICS libraries. It uses native synchronous logging and opaque parameter pointers, without offline test headers or support code. The logger is not suitable for real-time scheduling.
 It runs logical 1 ms samples as fast as possible; no real-time scheduling, full axis,
 hardware, or Tango support is claimed.
 
