@@ -192,16 +192,6 @@ int getPVTCtrlFuncType(char *objPath,
 } asynParamType;
 */
 
-ecmcEcDataType getEcDataTypeFromStr(const char *dt);
-size_t         getEcDataTypeBits(ecmcEcDataType dt);
-ecmcEcDataType getEcDataType(size_t bitLength,
-                             bool   signedVal);
-int            getEcDataTypeSigned(ecmcEcDataType dt);
-int64_t        getEcDataTypeMinVal(ecmcEcDataType dt);
-uint64_t       getEcDataTypeMaxVal(ecmcEcDataType dt);
-const char*    getEcDataTypeStr(ecmcEcDataType dt);
-size_t         getEcDataTypeByteSize(ecmcEcDataType dt);
-int            getEcDataTypeIsFloat(ecmcEcDataType dt);
-int            getEcDataTypeIsInt(ecmcEcDataType dt);
+#include "ecmcDataTypeUtils.h"
 
 #endif  /* ECMC_ASYN_PORT_DRIVER_UTILS_H_ */

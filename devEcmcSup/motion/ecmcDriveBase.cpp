@@ -25,7 +25,7 @@ constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
 #include "ecmcAsynPortDriver.h"
 #endif
 #include "ecmcErrorsList.h"
-#include "ecmcAsynPortDriverUtils.h"
+#include "ecmcDataTypeUtils.h"
 #include "ecmcRtLogger.h"
 
 #define ecmcRtLoggerLogInfo(...) \
