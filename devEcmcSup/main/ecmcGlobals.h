@@ -14,6 +14,7 @@
 #define ECMC_GLOBALS_H_
 #include "ecmcErrorsList.h"
 #include "ecmcBackend.h"
+#include "ecmcPlatform.h"
 #include "ecmcEc.h"
 #include "ecmcAxisBase.h"
 #include "ecmcAxisGroup.h"
@@ -49,7 +50,7 @@ ecmcLookupTable<double, double>  *luts[ECMC_MAX_LUTS];
 ecmcMasterSlaveStateMachine *masterSlaveSMs[ECMC_MAX_MST_SLVS_SMS];
 
 // Mutex for motor record access
-epicsMutexId ecmcRTMutex;
+ecmcPlatformMutex ecmcRTMutex;
 int axisDiagIndex;
 int diagnosticsUpdateFreqHz;
 int controllerError              = ERROR_MAIN_IN_STARTUP_PHASE;
