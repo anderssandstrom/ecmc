@@ -17,6 +17,15 @@
 #include <limits>
 #include <algorithm>
 #include "ecmcEcAsyncSDO.h"
+#ifdef ECMC_NATIVE_RUNTIME
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
+constexpr auto asynParamFloat64 = ecmcBackendFloat64;
+constexpr auto asynParamInt64 = ecmcBackendInt64;
+constexpr auto asynParamInt8Array = ecmcBackendInt8Array;
+constexpr auto asynSuccess = ecmcBackendSuccess;
+constexpr auto asynError = ecmcBackendError;
+#endif
 #include "ecmcRtLogger.h"
 
 
@@ -182,6 +191,19 @@ ecmcEcAsyncSDO::ecmcEcAsyncSDO(ecmcBackendPort *asynDriver,
 }
 
 ecmcEcAsyncSDO::~ecmcEcAsyncSDO() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) {
+    asynPortDriver_->removeItem(asynParamStartupData_);
+    asynPortDriver_->removeItem(asynParamReadValue_);
+    asynPortDriver_->removeItem(asynParamReadBytes_);
+    asynPortDriver_->removeItem(asynParamWriteValue_);
+    asynPortDriver_->removeItem(asynParamWrite_);
+    asynPortDriver_->removeItem(asynParamRead_);
+    asynPortDriver_->removeItem(asynParamValue_);
+    asynPortDriver_->removeItem(asynParamError_);
+    asynPortDriver_->removeItem(asynParamBusy_);
+  }
+#endif
   free(idStringChar_);
 }
 
@@ -449,6 +471,10 @@ int ecmcEcAsyncSDO::initAsyn() {
 
   if (!arrayReadBuffer_.empty()) {
     asynParamValue_->setAllowWriteToEcmc(false);
+#ifdef ECMC_NATIVE_RUNTIME
+    if (!asynParamValue_->enableVariableLength())
+      return ERROR_EC_SDO_ASYNC_ASYN_OBJ_FAIL;
+#endif
     asynParamValue_->refreshParam(1, size_t(0));
     const std::string prefix = "ec" + std::to_string(masterId_) + ".s" +
       std::to_string(slaveId_) + ".sdo." + idString_;
@@ -571,7 +597,7 @@ int ecmcEcAsyncSDO::initAsyn() {
       asynParamValue_->addSupportedAsynType(asynParamUInt32Digital);
       asynParamValue_->addSupportedAsynType(asynParamFloat64);
 
-  #ifdef ECMC_ASYN_ASYNPARAMINT64
+  #if defined(ECMC_ASYN_ASYNPARAMINT64) || defined(ECMC_NATIVE_RUNTIME)
       asynParamValue_->addSupportedAsynType(asynParamInt64);
   #endif //ECMC_ASYN_ASYNPARAMINT64
 
@@ -583,7 +609,7 @@ int ecmcEcAsyncSDO::initAsyn() {
       asynParamValue_->addSupportedAsynType(asynParamUInt32Digital);
       asynParamValue_->addSupportedAsynType(asynParamFloat64);
 
-  #ifdef ECMC_ASYN_ASYNPARAMINT64
+  #if defined(ECMC_ASYN_ASYNPARAMINT64) || defined(ECMC_NATIVE_RUNTIME)
       asynParamValue_->addSupportedAsynType(asynParamInt64);
   #endif //ECMC_ASYN_ASYNPARAMINT64
 
@@ -595,7 +621,7 @@ int ecmcEcAsyncSDO::initAsyn() {
       asynParamValue_->addSupportedAsynType(asynParamUInt32Digital);
       asynParamValue_->addSupportedAsynType(asynParamFloat64);
 
-  #ifdef ECMC_ASYN_ASYNPARAMINT64
+  #if defined(ECMC_ASYN_ASYNPARAMINT64) || defined(ECMC_NATIVE_RUNTIME)
       asynParamValue_->addSupportedAsynType(asynParamInt64);
   #endif //ECMC_ASYN_ASYNPARAMINT64
 
@@ -1117,7 +1143,7 @@ int ecmcEcAsyncSDO::configureQueue(ecmcSdoQueue *queue, bool writeOnValue,
     asynParamReadValue_->setEcmcDataSize(usedSizeBytes_);
     asynParamReadValue_->addSupportedAsynType(asynParamFloat64);
     asynParamReadValue_->addSupportedAsynType(asynParamUInt32Digital);
-#ifdef ECMC_ASYN_ASYNPARAMINT64
+#if defined(ECMC_ASYN_ASYNPARAMINT64) || defined(ECMC_NATIVE_RUNTIME)
     asynParamReadValue_->addSupportedAsynType(asynParamInt64);
 #endif
     asynParamReadValue_->setAllowWriteToEcmc(false);
@@ -1143,7 +1169,7 @@ int ecmcEcAsyncSDO::stageScalar(void *data, size_t bytes, asynParamType type) {
     int32_t raw; memcpy(&raw,data,4);
     value=(dt_==ECMC_EC_U32 || dt_==ECMC_EC_S32_TO_U32) ?
       static_cast<double>(static_cast<uint32_t>(raw)) : static_cast<double>(raw);
-#ifdef ECMC_ASYN_ASYNPARAMINT64
+#if defined(ECMC_ASYN_ASYNPARAMINT64) || defined(ECMC_NATIVE_RUNTIME)
   } else if (type==asynParamInt64 && bytes==8) {
     int64_t raw; memcpy(&raw,data,8);
     if (dt_==ECMC_EC_U64 || dt_==ECMC_EC_S64 || dt_==ECMC_EC_S64_TO_U64) {
