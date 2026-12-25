@@ -13,6 +13,7 @@
 #ifndef ECMC_GLOBALS_H_
 #define ECMC_GLOBALS_H_
 #include "ecmcErrorsList.h"
+#include "ecmcBackend.h"
 #include "ecmcEc.h"
 #include "ecmcAxisBase.h"
 #include "ecmcAxisGroup.h"
@@ -34,8 +35,8 @@ size_t axisGroupCounter = 0;
 ecmcEc *ec;
 ecmcDataStorage  *dataStorages[ECMC_MAX_DATA_STORAGE_OBJECTS];
 ecmcPLCMain *plcs;
-ecmcAsynPortDriver *asynPort = NULL;
-ecmcAsynDataItem   *mainAsynParams[ECMC_ASYN_MAIN_PAR_COUNT];
+ecmcBackendPort *asynPort = NULL;
+ecmcBackendDataItem   *mainAsynParams[ECMC_ASYN_MAIN_PAR_COUNT];
 ecmcMainThreadDiag  threadDiag = { 0 };
 app_mode_type appModeCmd, appModeCmdOld, appModeStat;
 ecmcMotorRecordController *asynPortMotorRecord;
