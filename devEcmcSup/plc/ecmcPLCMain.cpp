@@ -21,7 +21,7 @@ extern int allowCallbackEpicsState;
 
 ecmcPLCMain::ecmcPLCMain(ecmcEc             *ec,
                          double              mcuFreq,
-                         ecmcAsynPortDriver *asynPortDriver) {
+                         ecmcBackendPort *asynPortDriver) {
   initVars();
   asynPortDriver_ = asynPortDriver;
   ec_             = ec;
