@@ -35,7 +35,7 @@ static int validateLocalEcEntryAliasId(const std::string& id) {
   return 0;
 }
 
-ecmcEc::ecmcEc(ecmcAsynPortDriver *asynPortDriver) {
+ecmcEc::ecmcEc(ecmcBackendPort *asynPortDriver) {
   initVars();
   setErrorID(ERROR_EC_STATUS_NOT_OK);
   asynPortDriver_ = asynPortDriver;
@@ -1992,7 +1992,7 @@ int ecmcEc::setEcStatusOutputEntry(ecmcEcEntry *entry) {
   return 0;
 }
 
-int ecmcEc::initAsyn(ecmcAsynPortDriver *asynPortDriver) {
+int ecmcEc::initAsyn(ecmcBackendPort *asynPortDriver) {
   char buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
 
   // Master status
@@ -2011,7 +2011,7 @@ int ecmcEc::initAsyn(ecmcAsynPortDriver *asynPortDriver) {
     return ERROR_EC_REG_ASYN_PAR_BUFFER_OVERFLOW;
   }
   char *name                  = buffer;
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
   paramTemp = asynPortDriver_->addNewAvailParam(name,
                                                 asynParamInt32,
                                                 (uint8_t *)&(statusWordMaster_),
