@@ -20,6 +20,7 @@
 #include "ecmcError.h"
 #include "ecmcOctetIF.h"  // Logging macros
 #include "ecmcBackend.h"
+#include "ecmcAsynPortDriver.h"
 #include "ecmcEcEntry.h"
 
 #define ERROR_MEM_MAP_SIZE_OUT_OF_RANGE 0x211000
