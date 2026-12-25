@@ -285,7 +285,7 @@ asynStatus asynWriteCmdData(void         *data,
                                                          asynParType);
 }
 
-ecmcAxisBase::ecmcAxisBase(ecmcAsynPortDriver *asynPortDriver,
+ecmcAxisBase::ecmcAxisBase(ecmcBackendPort *asynPortDriver,
                            int                 axisID,
                            double              sampleTime,
                            ecmcTrajTypes       trajType) {
@@ -2000,7 +2000,7 @@ int ecmcAxisBase::initAsyn() {
     return ERROR_AXIS_ASYN_PORT_OBJ_NULL;
   }
 
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
   int errorCode               = 0;
 
   // Act pos
@@ -2732,7 +2732,7 @@ int ecmcAxisBase::createAsynParam(const char        *nameFormat,
                                   ecmcEcDataType     ecmcType,
                                   uint8_t           *data,
                                   size_t             bytes,
-                                  ecmcAsynDataItem **asynParamOut) {
+                                  ecmcBackendDataItem **asynParamOut) {
   if (asynPortDriver_ == NULL) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Axis[%d]: AsynPortDriver object is NULL for %s (0x%x).\n",
@@ -2748,7 +2748,7 @@ int ecmcAxisBase::createAsynParam(const char        *nameFormat,
   char  buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   char *name                  = NULL;
   unsigned int charCount      = 0;
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
 
   charCount = snprintf(buffer,
                        sizeof(buffer),
@@ -5780,7 +5780,7 @@ std::shared_ptr<ecmcDataAccess> ecmcAxisBase::getDataSource(const char *path) {
   }
   if (*index != '.' || axisId != data_.status_.axisId) return nullptr;
   // Reuse the scalar descriptors for the packed words published by asyn.
-  ecmcAsynDataItem *word = nullptr;
+  ecmcBackendDataItem *word = nullptr;
   if (strcmp(index+1, ECMC_ASYN_AX_STATUS_NAME) == 0) {
     word = data_.axAsynParams_[ECMC_ASYN_AX_STATUS_ID];
   } else if (strcmp(index+1, ECMC_ASYN_AX_CONTROL_BIN_NAME) == 0) {
