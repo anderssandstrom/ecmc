@@ -1,0 +1,36 @@
+name: Native core dependency build
+on:
+  push:
+    branches: [control-system-independent]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-core-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Initialize expression engine
+        run: git submodule update --init -- exprtkSupport
+      - name: Configure production core
+        run: |
+          cmake -S tools/native-runtime/core -B build/native-core \
+            -DECMC_EXPRTK_ROOT="$PWD/exprtkSupport"
+      - name: Collect native dependency failures
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --build build/native-core -- -k -j2 2>&1 | tee native-core-build.log
+      - name: Upload compiler diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-core-build-log
+          path: native-core-build.log
+          if-no-files-found: warn
