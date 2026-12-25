@@ -16,13 +16,13 @@
 #include "ecrt.h"
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
-#include "ecmcAsynPortDriver.h"
+#include "ecmcBackend.h"
 #include "ecmcErrorsList.h"
 #include "ecmcEcDiagCounter.h"
 
 class ecmcEcDomain : public ecmcError {
 public:
-  ecmcEcDomain(ecmcAsynPortDriver *asynPortDriver,
+  ecmcEcDomain(ecmcBackendPort *asynPortDriver,
                ec_master_t        *master,
                int                 masterIndex,
                int                 objIndex,
@@ -64,9 +64,9 @@ private:
   size_t size_;
   uint32_t statusWord_;
   int allowOffLine_;
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *asynParStat_;
-  ecmcAsynDataItem *asynParFailCount_;
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *asynParStat_;
+  ecmcBackendDataItem *asynParFailCount_;
   uint8_t *domainPd_;
   int exeCycles_;
   int offsetCycles_;
