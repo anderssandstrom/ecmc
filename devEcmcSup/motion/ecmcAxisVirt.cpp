@@ -14,7 +14,7 @@
 #include "ecmcErrorsList.h"
 #include "ecmcRtLogger.h"
 
-ecmcAxisVirt::ecmcAxisVirt(ecmcAsynPortDriver *asynPortDriver,
+ecmcAxisVirt::ecmcAxisVirt(ecmcBackendPort *asynPortDriver,
                            int                 axisID,
                            double              sampleTime,
                            ecmcTrajTypes       trajType) :
