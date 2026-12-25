@@ -1,4 +1,4 @@
-#include "ecmcNativeDataItem.h"
+#include "ecmcNativePort.h"
 #include <cstdint>
 #include <cstring>
 
@@ -31,5 +31,18 @@ int main() {
   if (handle < 0 || item.refreshParamRT(0) ||
       o.address != reinterpret_cast<uint8_t *>(array) ||
       o.bytes != sizeof(array) || o.calls != 2) return 5;
+  ecmcNativePort port;
+  auto *registered = port.add("axis.position", ptr, sizeof(value), ECMC_EC_F64);
+  if (!registered || port.find("axis.position") != registered ||
+      port.findAvailDataItem("axis.position") != registered ||
+      registered->getAllowWriteToEcmc() ||
+      port.add("axis.position", ptr, sizeof(value), ECMC_EC_F64) ||
+      port.find(nullptr) || port.find("missing")) return 6;
+  for (int i = 0; i < 100; ++i) {
+    auto name = std::to_string(i);
+    if (!port.add(name.c_str(), ptr, sizeof(value), ECMC_EC_F64)) return 7;
+  }
+  if (port.find("axis.position") != registered ||
+      registered->getDataPtr() != reinterpret_cast<char *>(ptr)) return 8;
   return 0;
 }
