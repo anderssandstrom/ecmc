@@ -20,7 +20,11 @@
 #include <string>
 #include <regex>
 #include <unordered_map>
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
 #include "ecmcDefinitions.h"
 #include "ecmcAxisBase.h"
 #include "ecmcDataStorage.h"

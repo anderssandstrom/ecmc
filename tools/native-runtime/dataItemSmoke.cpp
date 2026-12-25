@@ -79,8 +79,15 @@ int main() {
       port.removeParam("0") || port.removeParam(nullptr) ||
       port.find("axis.position") != registered) return 15;
   auto *replacement = port.add("0", ptr, sizeof(value), ECMC_EC_F64);
-  if (!replacement || port.removeItem(&item) || port.removeItem(nullptr) ||
+  if (!replacement || port.addParamAlias("0", "alias0") ||
+      port.addParamAlias("alias0", "secondAlias0") ||
+      port.find("alias0") != replacement || port.find("secondAlias0") != replacement ||
+      port.removeItem(&item) || port.removeItem(nullptr) ||
       !port.removeItem(replacement) || port.find("0") ||
+      port.find("alias0") || port.find("secondAlias0") ||
       port.find("axis.position") != registered) return 16;
+  if (port.addParamAlias("axis.position", "alias0") ||
+      port.find("alias0") != registered || !port.removeParam("axis.position") ||
+      port.find("alias0") || port.find("axis.position")) return 18;
   return 0;
 }

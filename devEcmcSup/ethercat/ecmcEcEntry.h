@@ -24,6 +24,9 @@
 #include "ecmcEcDomain.h"
 #include "ecmcOctetIF.h"
 #include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
 #include "alarm.h"  // EPICS alarms
 
@@ -42,6 +45,7 @@
 #if ECMC_ASYN_VERSION_INT >= VERSION_INT_4_37
 #define ECMC_ASYN_ASYNPARAMINT64
 #endif // if ECMC_ASYN_VERSION_INT >= VERSION_INT_4_37
+#endif // ECMC_NATIVE_RUNTIME
 
 #include "ecmcDataErrors.h"
 #include "ecmcDataAccess.h"

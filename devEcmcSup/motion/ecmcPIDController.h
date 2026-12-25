@@ -20,9 +20,14 @@
 #include "ecmcError.h"
 #include "ecmcAxisData.h"
 #include "ecmcDefinitions.h"
+#include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
 using ecmcBackendStatus = asynStatus;
 using ecmcBackendParamType = asynParamType;
+#endif
 #include "ecmcErrorsList.h"
 
 class ecmcMotionStateYamlWriter;
@@ -30,10 +35,10 @@ class ecmcMotionStateYamlWriter;
 class ecmcPIDController : public ecmcError {
   friend class ecmcMotionStateYamlWriter;
 public:
-  ecmcPIDController(ecmcAsynPortDriver *asynPortDriver,
+  ecmcPIDController(ecmcBackendPort *asynPortDriver,
                     ecmcAxisData       &axisData,
                     double              sampleTime);
-  ecmcPIDController(ecmcAsynPortDriver *asynPortDriver,
+  ecmcPIDController(ecmcBackendPort *asynPortDriver,
                     ecmcAxisData       &axisData,
                     double              kp,
                     double              ki,
@@ -167,10 +172,10 @@ private:
   std::atomic<double> notchRequestedA1_, notchRequestedA2_;
 
   // Asyn
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *asynKp_;
-  ecmcAsynDataItem *asynKi_;
-  ecmcAsynDataItem *asynKd_;
-  ecmcAsynDataItem *asynKff_;
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *asynKp_;
+  ecmcBackendDataItem *asynKi_;
+  ecmcBackendDataItem *asynKd_;
+  ecmcBackendDataItem *asynKff_;
 };
 #endif  // ifndef ECMCPIDCONTROLLER_H

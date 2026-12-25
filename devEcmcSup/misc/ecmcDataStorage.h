@@ -17,7 +17,12 @@
 #include "stdio.h"
 #include "ecmcError.h"
 #include "ecmcDefinitions.h"
+#include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
 
 // Data storage
 #define ERROR_DATA_STORAGE_FULL 0x20200
@@ -40,7 +45,7 @@ enum ecmcDSBufferType {
 
 class ecmcDataStorage : public ecmcError {
 public:
-  ecmcDataStorage(ecmcAsynPortDriver *asynPortDriver,
+  ecmcDataStorage(ecmcBackendPort *asynPortDriver,
                   int                 index,
                   int                 size,
                   ecmcDSBufferType    bufferType);
@@ -95,11 +100,11 @@ private:
   ecmcDSBufferType bufferType_;
   int index_;
   int dataCountInBuffer_;
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *dataAsynDataItem_;
-  ecmcAsynDataItem *statusAsynDataItem_;
-  ecmcAsynDataItem *indexAsynDataItem_;
-  ecmcAsynDataItem *sizeAsynDataItem_;
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *dataAsynDataItem_;
+  ecmcBackendDataItem *statusAsynDataItem_;
+  ecmcBackendDataItem *indexAsynDataItem_;
+  ecmcBackendDataItem *sizeAsynDataItem_;
   int isFull_;
   uint32_t statusWord_;
 };

@@ -11,6 +11,13 @@
 \*************************************************************************/
 
 #include "ecmcPIDController.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace {
+constexpr auto asynParamFloat64 = ecmcBackendFloat64;
+constexpr auto asynSuccess = ecmcBackendSuccess;
+constexpr auto asynError = ecmcBackendError;
+}
+#endif
 #include "ecmcErrorsList.h"
 #include "ecmcRtLogger.h"
 #include <cmath>
@@ -25,7 +32,7 @@
 #define ecmcRtLoggerLogWarning(...) \
   ECMC_RT_LOG_AXIS_PID_WARNING((data_ ? data_->status_.axisId : -1), __VA_ARGS__)
 
-ecmcPIDController::ecmcPIDController(ecmcAsynPortDriver *asynPortDriver,
+ecmcPIDController::ecmcPIDController(ecmcBackendPort *asynPortDriver,
                                      ecmcAxisData       &axisData,
                                      double              sampleTime)
   : ecmcError(&(axisData.status_.errorCode),
@@ -41,7 +48,7 @@ ecmcPIDController::ecmcPIDController(ecmcAsynPortDriver *asynPortDriver,
   }
 }
 
-ecmcPIDController::ecmcPIDController(ecmcAsynPortDriver *asynPortDriver,
+ecmcPIDController::ecmcPIDController(ecmcBackendPort *asynPortDriver,
                                      ecmcAxisData       &axisData,
                                      double              kp,
                                      double              ki,
@@ -360,12 +367,12 @@ ecmcBackendStatus ecmcPIDController::writeGainFromAsyn(
   ecmcBackendParamType asynParType,
   const char   *name,
   void (ecmcPIDController::*setter)(double)) {
-  if (!data || bytes != sizeof(epicsFloat64) ||
+  if (!data || bytes != sizeof(double) ||
       asynParType != asynParamFloat64) {
     return asynError;
   }
 
-  epicsFloat64 value = 0;
+  double value = 0;
   memcpy(&value, data, sizeof(value));
   (this->*setter)(value);
   if (strcmp(name, "controller.kp") != 0 ||
@@ -625,7 +632,7 @@ int ecmcPIDController::initAsyn() {
   char  buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   char *name                  = NULL;
   unsigned int charCount      = 0;
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
 
   // Kp
   charCount = snprintf(buffer,

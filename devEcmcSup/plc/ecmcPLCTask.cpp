@@ -11,6 +11,9 @@
 \*************************************************************************/
 
 #include "ecmcPLCTask.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace { constexpr auto asynParamInt8Array = ecmcBackendInt8Array; }
+#endif
 #include "ecmcPlcDiagnostic.h"
 #include "ecmcPlcProfile.h"
 #include "ecmcErrorsList.h"

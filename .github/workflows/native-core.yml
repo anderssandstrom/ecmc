@@ -70,7 +70,7 @@ jobs:
         if: matrix.backend == 'epics'
         run: |
           git clone --depth 1 --branch R4-45 https://github.com/epics-modules/asyn.git .ci-deps/asyn
-          printf 'EPICS_BASE = %s\n' "$PWD/.ci-deps/epics-base" > .ci-deps/asyn/configure/RELEASE.local
+          printf 'SUPPORT = %s\nEPICS_BASE = %s\n' "$PWD/.ci-deps" "$PWD/.ci-deps/epics-base" > .ci-deps/asyn/configure/RELEASE.local
           printf 'TIRPC = YES\n' > .ci-deps/asyn/configure/CONFIG_SITE.local
           make -C .ci-deps/asyn -j2 2>&1 | tee build-logs/asyn.log
       - name: Build ESS motor support
@@ -81,12 +81,13 @@ jobs:
           git -C .ci-deps/motor fetch --depth 1 origin 7da30b10b9ea160647e312b8ccef4b67fd32f82c
           git -C .ci-deps/motor checkout --detach FETCH_HEAD
           # ECMC needs the motor record and asyn motor support, not vendor drivers.
-          printf 'ASYN = %s\nEPICS_BASE = %s\n' "$PWD/.ci-deps/asyn" "$PWD/.ci-deps/epics-base" > .ci-deps/motor/configure/RELEASE.local
+          printf 'SUPPORT = %s\nASYN = %s\nEPICS_BASE = %s\n' "$PWD/.ci-deps" "$PWD/.ci-deps/asyn" "$PWD/.ci-deps/epics-base" > .ci-deps/motor/configure/RELEASE.local
           make -C .ci-deps/motor -j2 2>&1 | tee build-logs/motor.log
       - name: Build production EPICS ECMC library and example IOC
         if: matrix.backend == 'epics'
         run: |
           cat > configure/RELEASE.local <<EOF
+          SUPPORT = $PWD/.ci-deps
           ASYN = $PWD/.ci-deps/asyn
           MOTOR = $PWD/.ci-deps/motor
           RUCKIG = $PWD/.ci-deps/ruckig
@@ -113,7 +114,7 @@ jobs:
         run: |
           cmake --build build/native-core -- -k -j2 2>&1 | tee build-logs/ecmc-native.log
           test -s build/native-core/libecmc-native-core.so
-          ldd -r build/native-core/libecmc-native-core.so | tee build-logs/ecmc-native-dependencies.log
+          ldd -r build/native-core/libecmc-native-core.so 2>&1 | tee build-logs/ecmc-native-dependencies.log
           if grep -E 'not found|undefined symbol|lib(Com|ca|asyn|motor|dbCore|dbRecStd|pvAccess|pvData)\.so' build-logs/ecmc-native-dependencies.log; then exit 1; fi
       - name: Upload full build diagnostics
         if: always()

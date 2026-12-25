@@ -11,11 +11,18 @@
 \*************************************************************************/
 
 #include "ecmcDataStorage.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace {
+constexpr auto asynParamFloat64Array = ecmcBackendFloat64Array;
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
+}
+#endif
 #include "ecmcErrorsList.h"
 #include "ecmcRtLoggerPortDriver.h"
 #include <new>
 
-ecmcDataStorage::ecmcDataStorage(ecmcAsynPortDriver *asynPortDriver,
+ecmcDataStorage::ecmcDataStorage(ecmcBackendPort *asynPortDriver,
                                  int                 index,
                                  int                 size,
                                  ecmcDSBufferType    bufferType) {

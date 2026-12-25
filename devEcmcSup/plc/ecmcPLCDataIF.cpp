@@ -11,6 +11,9 @@
 \*************************************************************************/
 
 #include "ecmcPLCDataIF.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace { constexpr auto asynParamFloat64 = ecmcBackendFloat64; }
+#endif
 #include "ecmcIoConfig.h"
 #include "ecmcErrorsList.h"
 #include "ecmcEc.h"

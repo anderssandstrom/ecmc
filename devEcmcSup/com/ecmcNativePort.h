@@ -50,6 +50,7 @@ public:
     if (!item) return false;
     for (auto it = items_.begin(); it != items_.end(); ++it) {
       if (it->second.get() == item) {
+        eraseAliases(item);
         items_.erase(it);
         return true;
       }

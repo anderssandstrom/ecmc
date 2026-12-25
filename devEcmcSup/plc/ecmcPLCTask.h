@@ -16,7 +16,11 @@
 #include <string>
 #include "ecmcBackend.h"
 #include <vector>
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
 #include "exprtkWrap.h"
 #include "ecmcDefinitions.h"
 #include "ecmcAxisBase.h"
