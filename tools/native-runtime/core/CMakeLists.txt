@@ -18,15 +18,36 @@ list(FILTER core_sources EXCLUDE REGEX "/(ecmcAsynDataItem|ecmcAsynPortDriver|ec
 set(ECMC_ETHERLAB_ROOT "/opt/etherlab" CACHE PATH "EtherLab installation")
 set(ECMC_RUCKIG_ROOT "" CACHE PATH "Ruckig source or installation")
 set(ECMC_EXPRTK_ROOT "" CACHE PATH "ExprTk header directory")
-add_library(ecmc-native-core SHARED ${core_sources})
+# Build the same expression engine implementation as the EPICS module.
+# Do not link the EPICS exprtkSupport library into a native build.
+set(exprtk_sources
+  "${ECMC_EXPRTK_ROOT}/exprtkIF.cpp"
+  "${ECMC_EXPRTK_ROOT}/exprtkImp.cpp"
+  "${ECMC_EXPRTK_ROOT}/exprtkWrap.cpp")
+add_library(ecmc-native-exprtk STATIC ${exprtk_sources})
+target_include_directories(ecmc-native-exprtk PRIVATE "${ECMC_EXPRTK_ROOT}")
+
+# The EPICS makefile generates this symbol; provide the same version
+# information when using CMake, without modifying the source checkout.
+get_filename_component(repo "${SUP}/.." ABSOLUTE)
+set(version_source "${CMAKE_CURRENT_BINARY_DIR}/gitversion.c")
+execute_process(
+  COMMAND sh "${repo}/tools/gitversion.sh" "${version_source}"
+  WORKING_DIRECTORY "${repo}"
+  RESULT_VARIABLE version_result)
+if(NOT version_result EQUAL 0)
+  message(FATAL_ERROR "Could not generate ECMC git version")
+endif()
+list(FILTER core_sources EXCLUDE REGEX "/gitversion\\.c$")
+add_library(ecmc-native-core SHARED ${core_sources} "${version_source}")
 target_compile_definitions(ecmc-native-core PRIVATE ECMC_NATIVE_RUNTIME)
-target_include_directories(ecmc-native-core PRIVATE ${core_includes}
+target_include_directories(ecmc-native-core PRIVATE "${SUP}" ${core_includes}
   "${ECMC_ETHERLAB_ROOT}/include"
   "${ECMC_RUCKIG_ROOT}/include" "${ECMC_RUCKIG_ROOT}/include/ruckig"
   "${ECMC_EXPRTK_ROOT}")
 find_package(Threads REQUIRED)
 target_link_directories(ecmc-native-core PRIVATE "${ECMC_ETHERLAB_ROOT}/lib" "${ECMC_RUCKIG_ROOT}/build")
-target_link_libraries(ecmc-native-core PRIVATE Threads::Threads ${CMAKE_DL_LIBS} ethercat ruckig)
+target_link_libraries(ecmc-native-core PRIVATE ecmc-native-exprtk Threads::Threads ${CMAKE_DL_LIBS} ethercat ruckig)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_link_options(ecmc-native-core PRIVATE -Wl,--no-undefined)
 endif()
