@@ -23,7 +23,7 @@
 #include "ecmcError.h"
 #include "ecmcEcDomain.h"
 #include "ecmcOctetIF.h"
-#include "ecmcAsynPortDriver.h"
+#include "ecmcBackend.h"
 #include "alarm.h"  // EPICS alarms
 
 #include "asynPortDriver.h"
@@ -47,7 +47,7 @@
 
 class ecmcEcEntry : public ecmcError {
 public:
-  ecmcEcEntry(ecmcAsynPortDriver *asynPortDriver,
+  ecmcEcEntry(ecmcBackendPort *asynPortDriver,
               int                 masterId,
               int                 slaveId,
               ecmcEcDomain       *domain,
@@ -66,7 +66,7 @@ public:
               unsigned int        entryPosition = 0);
 
   // only used for simulation purpose
-  ecmcEcEntry(ecmcAsynPortDriver *asynPortDriver,
+  ecmcEcEntry(ecmcBackendPort *asynPortDriver,
               int                 masterId,
               int                 slaveId,
               uint8_t            *domainAdr,
@@ -203,8 +203,8 @@ protected:
   int slaveId_;
   int bitLength_;
   int byteOffset_;
-  ecmcAsynPortDriver *asynPortDriver_;
-  ecmcAsynDataItem *entryAsynParam_;
+  ecmcBackendPort *asynPortDriver_;
+  ecmcBackendDataItem *entryAsynParam_;
   ecmcEcDataType dataType_;
   ec_slave_config_t *slave_;
   ecmcEcDomain *domain_;
