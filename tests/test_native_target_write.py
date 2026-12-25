@@ -28,7 +28,7 @@ methods = ''.join(method(source, name) for name in (
     'void ecmcAxisBase::setAutoExecuteOnTargetPos(',
     'bool ecmcAxisBase::getAutoExecuteOnTargetPos(',
     'int ecmcAxisBase::moveOnTargetPosWrite(',
-    'asynStatus ecmcAxisBase::axisAsynWriteTargetPos(',
+    'ecmcBackendStatus ecmcAxisBase::axisAsynWriteTargetPos(',
     'int ecmcAxisBase::moveAbsolutePosition(\n',
     'int ecmcAxisBase::moveRelativePosition(\n',
     'int ecmcAxisBase::setExecute(bool execute) {',
@@ -55,6 +55,8 @@ enum motionCommandTypes { ECMC_CMD_NOCMD=-1, ECMC_CMD_MOVEVEL=1, ECMC_CMD_MOVERE
 enum { ECMC_DATA_SOURCE_INTERNAL=0, ECMC_SEQ_HOME_SET_POS=15, ECMC_ASYN_AX_STATUS_ID=0 };
 using asynStatus = int;
 enum asynParamType { asynParamInt32, asynParamFloat64 };
+using ecmcBackendStatus = asynStatus;
+using ecmcBackendParamType = asynParamType;
 enum { asynSuccess=0, asynError=1 };
 struct Param { int refreshes=0; void refreshParamRT(int) { ++refreshes; } };
 class ecmcAxisBase {

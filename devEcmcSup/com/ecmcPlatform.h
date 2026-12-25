@@ -1,6 +1,9 @@
 #ifndef ECMC_PLATFORM_H
 #define ECMC_PLATFORM_H
 
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePlatform.h"
+#else
 // EPICS platform binding. Keep the exact handle type and existing operations.
 #include "epicsMutex.h"
 #include "epicsThread.h"
@@ -15,6 +18,16 @@ static_assert(std::is_same<ecmcPlatformMutex, epicsMutexId>::value,
 #define ecmcPlatformMutexUnlock epicsMutexUnlock
 #define ecmcPlatformMutexLockOK epicsMutexLockOK
 
-#define ecmcPlatformThreadCreate epicsThreadCreate
+#define ecmcPlatformMutexCreate epicsMutexCreate
+#define ecmcPlatformMutexMustCreate epicsMutexMustCreate
+#define ecmcPlatformMutexDestroy epicsMutexDestroy
 
+using ecmcPlatformThreadId = epicsThreadId;
+#define ecmcPlatformThreadCreate epicsThreadCreate
+#define ecmcPlatformThreadSleep epicsThreadSleep
+#define ecmcPlatformThreadPriorityLow epicsThreadPriorityLow
+#define ecmcPlatformThreadGetStackSize epicsThreadGetStackSize
+#define ecmcPlatformThreadStackSmall epicsThreadStackSmall
+
+#endif // ECMC_NATIVE_RUNTIME
 #endif

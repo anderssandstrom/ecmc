@@ -22,12 +22,15 @@
 #include "ecmcPLCMain.h"
 #include "ecmcMotion.h"
 #include "ecmcEthercat.h"
+#ifdef ECMC_NATIVE_RUNTIME
+class ecmcMotorRecordController;
+#else
 #include "ecmcMotorRecordController.h"
+#endif
 #include "ecmcPluginLib.h"
 #include "ecmcCppLogicLib.h"
 #include "ecmcPVTController.h"
 #include "ecmcLookupTable.h"
-#include "epicsMutex.h"
 #include "ecmcPlatform.h"
 #include "ecmcMasterSlaveStateMachine.h"
 #include "ecmcMotionSequence.h"

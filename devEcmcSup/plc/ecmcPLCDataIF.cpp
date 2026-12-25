@@ -16,6 +16,7 @@ namespace { constexpr auto asynParamFloat64 = ecmcBackendFloat64; }
 #endif
 #include "ecmcIoConfig.h"
 #include "ecmcErrorsList.h"
+#include "ecmcParamErrors.h"
 #include "ecmcEc.h"
 #include "ecmcEcSlave.h"
 #include "ecmcRtLogger.h"

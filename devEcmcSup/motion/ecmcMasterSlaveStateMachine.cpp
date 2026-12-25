@@ -10,13 +10,19 @@
 *
 \*************************************************************************/
 #include "ecmcMasterSlaveStateMachine.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace {
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
+}
+#endif
 #include "ecmcRtLogger.h"
 #include "ecmcRtLoggerPortDriver.h"
 
 #define ecmcRtLoggerLogDebug(...) \
   ECMC_RT_LOG_DEBUG_SOURCE(ECMC_RT_LOG_SOURCE_MASTER_SLAVE, index_, __VA_ARGS__)
 
-ecmcMasterSlaveStateMachine::ecmcMasterSlaveStateMachine(ecmcAsynPortDriver *asynPortDriver,
+ecmcMasterSlaveStateMachine::ecmcMasterSlaveStateMachine(ecmcBackendPort *asynPortDriver,
                                                          int index,
                                                          const char *name,
                                                          double sampleTimeS,
@@ -936,7 +942,7 @@ int ecmcMasterSlaveStateMachine::initAsyn() {
     return ERROR_AXIS_ASYN_PORT_OBJ_NULL;
   }
 
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
   int errorCode               = 0;
 
   // Control
@@ -1010,11 +1016,11 @@ int ecmcMasterSlaveStateMachine::initAsyn() {
 }
 
 int ecmcMasterSlaveStateMachine::createAsynParam(const char        *nameFormat,
-                                  asynParamType      asynType,
+                                  ecmcBackendParamType      asynType,
                                   ecmcEcDataType     ecmcType,
                                   uint8_t           *data,
                                   size_t             bytes,
-                                  ecmcAsynDataItem **asynParamOut) {
+                                  ecmcBackendDataItem **asynParamOut) {
   if (asynPortDriver_ == NULL) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Master/slave state machine[%d]: AsynPortDriver object is NULL for %s (0x%x).\n",
@@ -1030,7 +1036,7 @@ int ecmcMasterSlaveStateMachine::createAsynParam(const char        *nameFormat,
   char  buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   char *name                  = NULL;
   unsigned int charCount      = 0;
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
 
   charCount = snprintf(buffer,
                        sizeof(buffer),

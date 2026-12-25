@@ -12,6 +12,9 @@
 
 #include "ecmcPVTController.h"
 #include "ecmcEcEntry.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace { constexpr auto asynParamInt32 = ecmcBackendInt32; }
+#endif
 #include "ecmcRtLogger.h"
 #include <cmath>
 

@@ -14,6 +14,7 @@
 #include "ecmcRtLogger.h"
 #include "ecmcRtLoggerPortDriver.h"
 #include <algorithm>
+#include <cassert>
 
 extern app_mode_type appModeCmd, appModeStat;
 

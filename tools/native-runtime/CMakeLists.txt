@@ -21,3 +21,11 @@ add_executable(native-data-item-smoke dataItemSmoke.cpp
 target_include_directories(native-data-item-smoke PRIVATE "${SUP}/com" "${SUP}/main")
 target_compile_definitions(native-data-item-smoke PRIVATE ECMC_NATIVE_RUNTIME)
 add_test(NAME native_data_item_smoke COMMAND native-data-item-smoke)
+
+find_package(Threads REQUIRED)
+add_executable(native-platform-smoke platformSmoke.cpp)
+target_include_directories(native-platform-smoke PRIVATE "${SUP}/com")
+target_compile_definitions(native-platform-smoke PRIVATE ECMC_NATIVE_RUNTIME)
+target_link_libraries(native-platform-smoke PRIVATE Threads::Threads)
+add_test(NAME native_platform_smoke COMMAND native-platform-smoke)
+set_tests_properties(native_platform_smoke PROPERTIES TIMEOUT 10)

@@ -33,7 +33,9 @@
 #include <atomic>
 #include <string>
 
+#ifndef ECMC_NATIVE_RUNTIME
 #include "epicsThread.h"
+#endif
 #include "ecmcMainThread.h"
 #include "ecmcGeneral.h"
 #include "ecrt.h"
@@ -50,8 +52,14 @@
 #include "ecmcRtLoggerPortDriver.h"
 #include "ecmcPLC.h"
 #include "ecmcMisc.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
+#ifndef ECMC_NATIVE_RUNTIME
 #include "ecmcMotorRecordController.h"
+#endif
 #include "ecmcCom.h"
 #include "ecmcMotionSequence.h"
 #include "ecmcFastSamplerService.h"

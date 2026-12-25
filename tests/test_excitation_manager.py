@@ -11,7 +11,7 @@ cc=[os.environ.get('CXX','c++'),'-std=c++17']
 with tempfile.TemporaryDirectory() as d:
     tmp=Path(d)
     code='#include "ecmcAxisBase.h"\n#include "ecmcExcitationManager.h"\n'
-    for sig in ('asynStatus ecmcAxisBase::writeExcCommand(', 'void ecmcAxisBase::checkExcProtection()', 'void ecmcAxisBase::refreshExcStatus()', 'bool ecmcAxisBase::positionExcitationActive()', 'bool ecmcAxisBase::startPositionExcitation(', 'void ecmcAxisBase::abortPositionExcitation()', 'bool ecmcAxisBase::checkExcOutputProtection()', 'bool ecmcAxisBase::checkExcStepOutput('):
+    for sig in ('ecmcBackendStatus ecmcAxisBase::writeExcCommand(', 'void ecmcAxisBase::checkExcProtection()', 'void ecmcAxisBase::refreshExcStatus()', 'bool ecmcAxisBase::positionExcitationActive()', 'bool ecmcAxisBase::startPositionExcitation(', 'void ecmcAxisBase::abortPositionExcitation()', 'bool ecmcAxisBase::checkExcOutputProtection()', 'bool ecmcAxisBase::checkExcStepOutput('):
         code+=method(sig)+'\n'
     (tmp/'integration.cpp').write_text(code)
     subprocess.run(cc+args+['-fsyntax-only',str(tmp/'integration.cpp'),str(sup/'motion/ecmcExcitationManager.cpp'),str(sup/'motion/ecmcAxisReal.cpp')],check=True)

@@ -21,7 +21,11 @@
 #include "ecmcAxisBase.h"
 #include "ecmcEc.h"
 #include "ecmcDataStorage.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
 #include "ecmcPluginLib.h"
 #include "ecmcPLCMain.h"
 #include "ecmcPLCTask.h"

@@ -19,9 +19,12 @@
 #include <strings.h>
 #include <vector>
 
-#include "epicsMutex.h"
-#include "epicsThread.h"
+#include "ecmcPlatform.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include <time.h>
+#else
 #include "epicsTime.h"
+#endif
 #include "ecmcOctetIF.h"
 #include "ecmcRtLoggerPortDriver.h"
 
@@ -87,13 +90,13 @@ AxisLogEvent axisLogQueue[ECMC_RT_LOGGER_QUEUE_SIZE] = {};
 ecmcLogBuffer configLogBuffer_ = {{}, 0, 0, 0, "ecmc configuration log buffer"};
 ecmcLogBuffer rtLogBuffer_ = {{}, 0, 0, 0, "ecmc runtime log buffer"};
 
-epicsMutexId getConfigLogBufferMutex() {
-  static epicsMutexId mutex = epicsMutexMustCreate();
+ecmcPlatformMutex getConfigLogBufferMutex() {
+  static ecmcPlatformMutex mutex = ecmcPlatformMutexMustCreate();
   return mutex;
 }
 
-epicsMutexId getRtLogBufferMutex() {
-  static epicsMutexId mutex = epicsMutexMustCreate();
+ecmcPlatformMutex getRtLogBufferMutex() {
+  static ecmcPlatformMutex mutex = ecmcPlatformMutexMustCreate();
   return mutex;
 }
 
@@ -133,6 +136,20 @@ int logBufferLevelFromText(const char *level) {
 }
 
 void formatLogBufferTimestamp(char *buffer, size_t bufferSize) {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (!buffer || !bufferSize) return;
+  timespec now{};
+  struct tm local{};
+  char seconds[20] = {};
+  if (clock_gettime(CLOCK_REALTIME, &now) ||
+      !localtime_r(&now.tv_sec, &local) ||
+      !strftime(seconds, sizeof(seconds), "%Y-%m-%d %H:%M:%S", &local)) {
+    snprintf(buffer, bufferSize, "unknown-time");
+    return;
+  }
+  snprintf(buffer, bufferSize, "%.19s.%03u", seconds,
+           static_cast<unsigned>(now.tv_nsec / 1000000L));
+#else
   epicsTimeStamp now;
 
   if (!buffer || bufferSize == 0) {
@@ -148,10 +165,11 @@ void formatLogBufferTimestamp(char *buffer, size_t bufferSize) {
   epicsTimeToStrftime(seconds, sizeof(seconds), "%Y-%m-%d %H:%M:%S", &now);
   snprintf(buffer, bufferSize, "%.19s.%03u", seconds,
            static_cast<unsigned>((now.nsec / 1000000u) % 1000u));
+#endif
 }
 
 int logBufferWriteEntry(ecmcLogBuffer &buffer,
-                        epicsMutexId   mutex,
+                        ecmcPlatformMutex   mutex,
                         int            level,
                         const char    *message,
                         int            sourceType = ECMC_RT_LOG_SOURCE_UNKNOWN,
@@ -166,7 +184,7 @@ int logBufferWriteEntry(ecmcLogBuffer &buffer,
   formatLogBufferTimestamp(entry.timestamp, sizeof(entry.timestamp));
   snprintf(entry.message, sizeof(entry.message), "%s", message);
 
-  epicsMutexLock(mutex);
+  ecmcPlatformMutexLock(mutex);
 
   entry.sequence = ++buffer.sequence;
   buffer.entries[buffer.writeIndex] = entry;
@@ -175,12 +193,12 @@ int logBufferWriteEntry(ecmcLogBuffer &buffer,
     buffer.count++;
   }
 
-  epicsMutexUnlock(mutex);
+  ecmcPlatformMutexUnlock(mutex);
   return 0;
 }
 
 int logBufferWriteV(ecmcLogBuffer &buffer,
-                    epicsMutexId   mutex,
+                    ecmcPlatformMutex   mutex,
                     int            level,
                     const char    *fmt,
                     va_list        args) {
@@ -193,15 +211,15 @@ int logBufferWriteV(ecmcLogBuffer &buffer,
   return logBufferWriteEntry(buffer, mutex, level, message);
 }
 
-void logBufferClear(ecmcLogBuffer &buffer, epicsMutexId mutex) {
-  epicsMutexLock(mutex);
+void logBufferClear(ecmcLogBuffer &buffer, ecmcPlatformMutex mutex) {
+  ecmcPlatformMutexLock(mutex);
 
   memset(buffer.entries, 0, sizeof(buffer.entries));
   buffer.writeIndex = 0;
   buffer.count = 0;
   buffer.sequence = 0;
 
-  epicsMutexUnlock(mutex);
+  ecmcPlatformMutexUnlock(mutex);
 }
 
 struct ecmcLogBufferSnapshot {
@@ -211,10 +229,10 @@ struct ecmcLogBufferSnapshot {
 };
 
 ecmcLogBufferSnapshot logBufferSnapshot(ecmcLogBuffer &buffer,
-                                        epicsMutexId mutex) {
+                                        ecmcPlatformMutex mutex) {
   ecmcLogBufferSnapshot snapshot;
   snapshot.entries.resize(ECMC_LOG_BUFFER_MAX_ROWS);
-  epicsMutexLock(mutex);
+  ecmcPlatformMutexLock(mutex);
   snapshot.name = buffer.name;
   snapshot.sequence = buffer.sequence;
   const size_t firstIndex =
@@ -224,12 +242,12 @@ ecmcLogBufferSnapshot logBufferSnapshot(ecmcLogBuffer &buffer,
   for (size_t i = 0; i < count; ++i) {
     snapshot.entries[i] = buffer.entries[(firstIndex + i) % ECMC_LOG_BUFFER_MAX_ROWS];
   }
-  epicsMutexUnlock(mutex);
+  ecmcPlatformMutexUnlock(mutex);
   snapshot.entries.resize(count);
   return snapshot;
 }
 
-void logBufferPrint(ecmcLogBuffer &buffer, epicsMutexId mutex) try {
+void logBufferPrint(ecmcLogBuffer &buffer, ecmcPlatformMutex mutex) try {
   const auto snapshot = logBufferSnapshot(buffer, mutex);
 
   printf("%s\n", ECMC_LOG_BUFFER_FRAME);
@@ -510,7 +528,7 @@ void loggerTask(void *arg) {
     drainQueue();
     drainAxisLogQueue();
     ecmcRtLoggerPortDriverService();
-    epicsThreadSleep(ECMC_RT_LOGGER_SLEEP_S);
+    ecmcPlatformThreadSleep(ECMC_RT_LOGGER_SLEEP_S);
   }
 }
 
@@ -570,10 +588,10 @@ int ecmcRtLoggerStart() {
            __LINE__);
   }
 
-  epicsThreadId threadId = epicsThreadCreate(
+  ecmcPlatformThreadId threadId = ecmcPlatformThreadCreate(
     ECMC_RT_LOGGER_THREAD,
-    epicsThreadPriorityLow,
-    epicsThreadGetStackSize(epicsThreadStackSmall),
+    ecmcPlatformThreadPriorityLow,
+    ecmcPlatformThreadGetStackSize(ecmcPlatformThreadStackSmall),
     loggerTask,
     NULL);
 

@@ -39,7 +39,13 @@
 #include "ecmcErrorsList.h"
 #include "ecmcAxisGroup.h"
 #include "ecmcDefinitions.h"
+#include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+using ecmcBackendParamType = asynParamType;
+#endif
 #include <cstdint>
 #include <string>
 #include <iostream>
@@ -99,7 +105,7 @@ class ecmcMotionStateYamlWriter;
 class ecmcMasterSlaveStateMachine : public ecmcError {
   friend class ecmcMotionStateYamlWriter;
   public:
-    ecmcMasterSlaveStateMachine(ecmcAsynPortDriver *asynPortDriver,
+    ecmcMasterSlaveStateMachine(ecmcBackendPort *asynPortDriver,
                                 int index,
                                 const char *name,
                                 double sampleTimeS,
@@ -150,11 +156,11 @@ class ecmcMasterSlaveStateMachine : public ecmcError {
     void refreshAsyn();
     void setMrIgnoreEnableAlarm();
     int createAsynParam(const char        *nameFormat,
-                        asynParamType      asynType,
+                        ecmcBackendParamType      asynType,
                         ecmcEcDataType     ecmcType,
                         uint8_t           *data,
                         size_t             bytes,
-                        ecmcAsynDataItem **asynParamOut);
+                        ecmcBackendDataItem **asynParamOut);
 
     masterSlaveStates state_;
     std::string name_;
@@ -169,10 +175,10 @@ class ecmcMasterSlaveStateMachine : public ecmcError {
     ecmcAxisGroup *slaveGrp_;    
     int status_;
     uint32_t statusWord_;
-    ecmcAsynPortDriver *asynPortDriver_;
-    ecmcAsynDataItem *asynControl_;
-    ecmcAsynDataItem *asynState_;
-    ecmcAsynDataItem *asynStatus_;
+    ecmcBackendPort *asynPortDriver_;
+    ecmcBackendDataItem *asynControl_;
+    ecmcBackendDataItem *asynState_;
+    ecmcBackendDataItem *asynStatus_;
     ecmcMasterSlaveControlWord control_;
     ecmcMasterSlaveControlWord controlOld_;
     int idleCounter_;

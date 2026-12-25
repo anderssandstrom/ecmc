@@ -81,9 +81,16 @@ int getMotionSeqCount(int *count);
 #include <string>
 #include <vector>
 
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcPlatform.h"
+#include "ecmcBackendTypes.h"
+#else
 #include "epicsEvent.h"
 #include "epicsThread.h"
 #include "asynPortDriver.h"
+using ecmcBackendStatus = asynStatus;
+using ecmcBackendParamType = asynParamType;
+#endif
 #include "ecmcDefinitions.h"
 #include "ecmcMcRuntime.h"
 
@@ -200,20 +207,20 @@ public:
 private:
   friend int createMotionSeq(int index, int maxSteps, const char *portName);
 
-  static asynStatus asynWriteApply(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteCommandLineApply(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteInsert(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteDelete(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteCompile(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteArm(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteStepSet(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteStart(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteStop(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteReset(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteRead(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteReadNext(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteReadPrev(void *data, size_t bytes, asynParamType type, void *userObj);
-  static asynStatus asynWriteReadToCommandLine(void *data, size_t bytes, asynParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteApply(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteCommandLineApply(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteInsert(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteDelete(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteCompile(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteArm(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteStepSet(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteStart(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteStop(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteReset(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteRead(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteReadNext(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteReadPrev(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
+  static ecmcBackendStatus asynWriteReadToCommandLine(void *data, size_t bytes, ecmcBackendParamType type, void *userObj);
   static void compileThreadEntry(void *userObj);
 
   int addIntParam(ecmcMotionSequencePort *port,
@@ -373,9 +380,15 @@ private:
   int statSoftTriggerCountParams_[ECMC_SEQ_SOFT_TRIGGER_COUNT] = {-1};
   int statSoftTriggerPulseParams_[ECMC_SEQ_SOFT_TRIGGER_COUNT] = {-1};
 
+#ifdef ECMC_NATIVE_RUNTIME
+  ecmcPlatformEventId compileRequestEvent_ = nullptr;
+  ecmcPlatformEventId compileDoneEvent_ = nullptr;
+  ecmcPlatformThreadId compileThread_{};
+#else
   epicsEventId compileRequestEvent_ = nullptr;
   epicsEventId compileDoneEvent_ = nullptr;
   epicsThreadId compileThread_ = nullptr;
+#endif
   std::atomic<int> compileStop_ {0};
   std::atomic<int> compileRequestPending_ {0};
   std::atomic<int> compileResult_ {0};
