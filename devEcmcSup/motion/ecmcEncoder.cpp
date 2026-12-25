@@ -11,7 +11,7 @@
 \*************************************************************************/
 
 #include "ecmcEncoder.h"
-#include "ecmcAsynPortDriver.h"
+#include "ecmcBackend.h"
 #include "ecmcRtLogger.h"
 #include <algorithm>
 #include <cstring>
@@ -35,7 +35,7 @@ asynStatus asynWriteEncoderControl(void *data,
 #define ecmcRtLoggerLogError(...) \
   ECMC_RT_LOG_AXIS_ENC_ERROR((data_ ? data_->status_.axisId : -1), __VA_ARGS__)
 
-ecmcEncoder::ecmcEncoder(ecmcAsynPortDriver *asynPortDriver,
+ecmcEncoder::ecmcEncoder(ecmcBackendPort *asynPortDriver,
                          ecmcAxisData       &axisData,
                          double              sampleTime,
                          int                 index)
@@ -2172,7 +2172,7 @@ int ecmcEncoder::initAsyn() {
   char  buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   char *name                  = NULL;
   unsigned int charCount      = 0;
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
 
   // Actpos
   charCount = snprintf(buffer,
@@ -2393,7 +2393,7 @@ int ecmcEncoder::createAsynParam(
   ecmcEcDataType ecmcType,
   uint8_t *data,
   size_t bytes,
-  ecmcAsynDataItem **asynParamOut) {
+  ecmcBackendDataItem **asynParamOut) {
   const int localIndex = index_ + 1;
   char buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   const int charCount = snprintf(buffer,
@@ -2413,7 +2413,7 @@ int ecmcEncoder::createAsynParam(
       ERROR_AXIS_ASYN_PRINT_TO_BUFFER_FAIL);
     return ERROR_AXIS_ASYN_PRINT_TO_BUFFER_FAIL;
   }
-  ecmcAsynDataItem *param = asynPortDriver_->addNewAvailParam(buffer,
+  ecmcBackendDataItem *param = asynPortDriver_->addNewAvailParam(buffer,
                                                               asynType,
                                                               data,
                                                               bytes,
