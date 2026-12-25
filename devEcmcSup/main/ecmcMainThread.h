@@ -23,7 +23,9 @@
 #define __STDC_FORMAT_MACROS
 #include <inttypes.h>
 #include <string.h>
+#ifndef ECMC_NATIVE_RUNTIME
 #include "epicsThread.h"
+#endif
 #include "ecmcDefinitions.h"
 
 #define AXIS_CHECK_RETURN_USED_BUFFER(_axis) { init_axis(_axis);\
