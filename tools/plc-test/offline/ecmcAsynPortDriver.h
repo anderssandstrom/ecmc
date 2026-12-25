@@ -10,10 +10,7 @@
 #include <map>
 #include <string>
 #include "asynDriver.h"
-enum asynParamType {
-  asynParamFloat64Array, asynParamInt32, asynParamUInt32Digital,
-  asynParamFloat64, asynParamInt64, asynParamInt8Array
-};
+#include "asynPortDriver.h"
 struct ecmcDataAccess;
 class ecmcAsynDataItem {
  public:

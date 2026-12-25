@@ -25,7 +25,7 @@ constexpr auto ecmcBackendInt16Array = asynParamInt16Array;
 constexpr auto ecmcBackendInt32Array = asynParamInt32Array;
 constexpr auto ecmcBackendFloat32Array = asynParamFloat32Array;
 constexpr auto ecmcBackendFloat64Array = asynParamFloat64Array;
-#if defined(ASYN_VERSION) && (ASYN_VERSION > 4 || (ASYN_VERSION == 4 && ASYN_REVISION >= 37))
+#if defined(ECMC_ASYN_ASYNPARAMINT64) || (defined(ASYN_VERSION) && (ASYN_VERSION > 4 || (ASYN_VERSION == 4 && ASYN_REVISION >= 37)))
 constexpr auto ecmcBackendInt64 = asynParamInt64;
 constexpr auto ecmcBackendInt64Array = asynParamInt64Array;
 #endif

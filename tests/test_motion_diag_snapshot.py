@@ -62,6 +62,11 @@ int epicsMutexLock(epicsMutexId) {
   locked = true; ++locks; return 0;
 }
 void epicsMutexUnlock(epicsMutexId) { assert(locked); locked = false; ++unlocks; }
+// Production platform aliases retain the instrumented lock semantics.
+using ecmcPlatformMutex = epicsMutexId;
+#define ecmcPlatformMutexLock epicsMutexLock
+#define ecmcPlatformMutexUnlock epicsMutexUnlock
+#define ecmcPlatformMutexLockOK epicsMutexLockOK
 constexpr int ECMC_MODE_CONFIG = 0;
 constexpr int ECMC_MAX_AXES = 4;
 int appModeCmd, appModeStat, controllerError;
