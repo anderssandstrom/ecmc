@@ -11,7 +11,7 @@
 \*************************************************************************/
 
 #include "ecmcDriveBase.h"
-#include "ecmcAsynPortDriver.h"
+#include "ecmcBackend.h"
 #include "ecmcErrorsList.h"
 #include "ecmcRtLogger.h"
 
@@ -20,7 +20,7 @@
 #define ecmcRtLoggerLogError(...) \
   ECMC_RT_LOG_AXIS_DRV_ERROR((data_ ? data_->status_.axisId : -1), __VA_ARGS__)
 
-ecmcDriveBase::ecmcDriveBase(ecmcAsynPortDriver *asynPortDriver,
+ecmcDriveBase::ecmcDriveBase(ecmcBackendPort *asynPortDriver,
                              ecmcAxisData       &axisData) : ecmcDataLink(&(
                                                                                axisData
                                                                                .
@@ -1043,7 +1043,7 @@ int ecmcDriveBase::initAsyn() {
   char  buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   char *name                  = NULL;
   unsigned int charCount      = 0;
-  ecmcAsynDataItem *paramTemp = NULL;
+  ecmcBackendDataItem *paramTemp = NULL;
 
   // Control word "ax<id>.drv.control"
   charCount = snprintf(buffer,
