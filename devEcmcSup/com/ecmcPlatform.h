@@ -9,4 +9,9 @@ using ecmcPlatformMutex = epicsMutexId;
 static_assert(std::is_same<ecmcPlatformMutex, epicsMutexId>::value,
               "EPICS mutex handle must remain unchanged");
 
+// Direct compile-time mappings: no wrapper call or runtime dispatch.
+#define ecmcPlatformMutexLock epicsMutexLock
+#define ecmcPlatformMutexUnlock epicsMutexUnlock
+#define ecmcPlatformMutexLockOK epicsMutexLockOK
+
 #endif
