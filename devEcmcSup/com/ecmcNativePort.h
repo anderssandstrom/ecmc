@@ -45,6 +45,16 @@ public:
     items_.erase(it);
     return true;
   }
+  bool removeItem(const ecmcNativeDataItem *item) {
+    if (!item) return false;
+    for (auto it = items_.begin(); it != items_.end(); ++it) {
+      if (it->second.get() == item) {
+        items_.erase(it);
+        return true;
+      }
+    }
+    return false;
+  }
   ecmcNativeDataItem *findAvailParam(const char *name) const { return find(name); }
   ecmcNativeDataItem *find(const char *name) const {
     if (!name) return nullptr;
