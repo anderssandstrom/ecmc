@@ -13,7 +13,9 @@
 #ifndef ECMC_ASYN_PORT_DRIVER_UTILS_H_
 #define ECMC_ASYN_PORT_DRIVER_UTILS_H_
 #include "ecmcDefinitions.h"
+#ifndef ECMC_NATIVE_RUNTIME
 #include "asynPortDriver.h"  // data types
+#endif
 #define __STDC_FORMAT_MACROS
 #include <inttypes.h>
 #include <limits>
@@ -69,11 +71,13 @@ typedef enum {
   ECMC_SOURCE_MAX
 } ECMC_SOURCE;
 
+#ifndef ECMC_NATIVE_RUNTIME
 const char*   asynTypeToString(long type);
 const char*   epicsStateToString(int state);
 asynParamType stringToAsynType(char *typeStr);
 int           windowsToEpicsTimeStamp(uint64_t        plcTime,
                                       epicsTimeStamp *ts);
+#endif
 
 /*Available strings:
  *  ec<masterId>.s<slaveId>.<alias>  (defaults complete ecentry)
