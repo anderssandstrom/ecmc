@@ -17,9 +17,8 @@
 #include <stdio.h>
 #include "string.h"
 #include "ecmcDefinitions.h"
-#ifdef ECMC_NATIVE_RUNTIME
-class ecmcAsynDataItem;
-#else
+#include "ecmcBackend.h"
+#ifndef ECMC_NATIVE_RUNTIME
 #include "ecmcAsynDataItem.h"
 #endif
 
@@ -63,7 +62,7 @@ typedef struct {
   bool               allowSourceChangeWhenEnabled;
   bool               enableAtStartup;
   ecmcAsynAxisControlType controlWord_;
-  ecmcAsynDataItem  *asynDataItemCtrlWord;
+  ecmcBackendDataItem  *asynDataItemCtrlWord;
   driveMode  drvMode;
 } ecmcAxisDataCommand;
 
@@ -197,7 +196,7 @@ public:
   // Threshold setters invalidate the monitor's compact encoder-difference list.
   bool encoderDiffConfigChanged_ = true;
   int powerEnabledEncoderCount_ = 0;
-  ecmcAsynDataItem *axAsynParams_[ECMC_ASYN_AX_PAR_COUNT];
+  ecmcBackendDataItem *axAsynParams_[ECMC_ASYN_AX_PAR_COUNT];
 private:
   int      setSummaryInterlocks();
   interlockTypes getInterlockForMotion() const;

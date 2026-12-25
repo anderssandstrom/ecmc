@@ -11,6 +11,7 @@
 \*************************************************************************/
 
 #include "ecmcEcMemMap.h"
+#include "ecmcAsynPortDriverUtils.h"
 #ifdef ECMC_NATIVE_RUNTIME
 constexpr auto asynParamInt8Array = ecmcBackendInt8Array;
 constexpr auto asynParamInt16Array = ecmcBackendInt16Array;

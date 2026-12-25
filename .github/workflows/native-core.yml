@@ -7,14 +7,15 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-concurrency:
-  group: full-build-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   full-build:
     name: Full build (${{ matrix.backend }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # Do not cancel the longer EPICS clean build on every native fix.
+    concurrency:
+      group: full-build-${{ github.ref }}-${{ matrix.backend }}
+      cancel-in-progress: ${{ matrix.backend == 'native' }}
     strategy:
       fail-fast: false
       matrix:

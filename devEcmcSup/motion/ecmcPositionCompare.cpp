@@ -7,6 +7,15 @@
 \*************************************************************************/
 
 #include "ecmcPositionCompare.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace {
+constexpr auto asynError = ecmcBackendError;
+constexpr auto asynSuccess = ecmcBackendSuccess;
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamFloat64 = ecmcBackendFloat64;
+constexpr auto asynParamInt64 = ecmcBackendInt64;
+}
+#endif
 #include "ecmcErrorsList.h"
 #include <cmath>
 #include <cstring>
@@ -14,9 +23,9 @@
 #include <stdio.h>
 
 namespace {
-asynStatus asynWritePositionCompareTargetCmd(void *data,
+ecmcBackendStatus asynWritePositionCompareTargetCmd(void *data,
                                              size_t bytes,
-                                             asynParamType asynParType,
+                                             ecmcBackendParamType asynParType,
                                              void *userObj) {
   if (!userObj) {
     return asynError;
@@ -25,9 +34,9 @@ asynStatus asynWritePositionCompareTargetCmd(void *data,
          asynWriteTargetCmd(data, bytes, asynParType);
 }
 
-asynStatus asynWritePositionCompareDirectionCmd(void *data,
+ecmcBackendStatus asynWritePositionCompareDirectionCmd(void *data,
                                                 size_t bytes,
-                                                asynParamType asynParType,
+                                                ecmcBackendParamType asynParType,
                                                 void *userObj) {
   if (!userObj) {
     return asynError;
@@ -36,9 +45,9 @@ asynStatus asynWritePositionCompareDirectionCmd(void *data,
          asynWriteDirectionCmd(data, bytes, asynParType);
 }
 
-asynStatus asynWritePositionCompareOutputCmd(void *data,
+ecmcBackendStatus asynWritePositionCompareOutputCmd(void *data,
                                              size_t bytes,
-                                             asynParamType asynParType,
+                                             ecmcBackendParamType asynParType,
                                              void *userObj) {
   if (!userObj) {
     return asynError;
@@ -47,9 +56,9 @@ asynStatus asynWritePositionCompareOutputCmd(void *data,
          asynWriteOutputCmd(data, bytes, asynParType);
 }
 
-asynStatus asynWritePositionCompareArmCmd(void *data,
+ecmcBackendStatus asynWritePositionCompareArmCmd(void *data,
                                           size_t bytes,
-                                          asynParamType asynParType,
+                                          ecmcBackendParamType asynParType,
                                           void *userObj) {
   if (!userObj) {
     return asynError;
@@ -58,9 +67,9 @@ asynStatus asynWritePositionCompareArmCmd(void *data,
          asynWriteArmCmd(data, bytes, asynParType);
 }
 
-asynStatus asynWritePositionCompareCancelCmd(void *data,
+ecmcBackendStatus asynWritePositionCompareCancelCmd(void *data,
                                              size_t bytes,
-                                             asynParamType asynParType,
+                                             ecmcBackendParamType asynParType,
                                              void *userObj) {
   if (!userObj) {
     return asynError;
@@ -358,7 +367,7 @@ bool ecmcPositionCompare::isActive() const {
          status_.state == ECMC_POS_COMPARE_RESET_QUEUED;
 }
 
-int ecmcPositionCompare::createAsynParams(ecmcAsynPortDriver *asynPortDriver,
+int ecmcPositionCompare::createAsynParams(ecmcBackendPort *asynPortDriver,
                                           int axisId) {
   if (asynParamsCreated_) {
     return 0;
@@ -493,14 +502,14 @@ int ecmcPositionCompare::createAsynParams(ecmcAsynPortDriver *asynPortDriver,
 }
 
 int ecmcPositionCompare::createAsynParam(
-  ecmcAsynPortDriver *asynPortDriver,
+  ecmcBackendPort *asynPortDriver,
   int axisId,
   const char *name,
-  asynParamType asynType,
+  ecmcBackendParamType asynType,
   ecmcEcDataType ecmcType,
   uint8_t *data,
   size_t bytes,
-  ecmcAsynDataItem **asynParamOut) {
+  ecmcBackendDataItem **asynParamOut) {
   char buffer[EC_MAX_OBJECT_PATH_CHAR_LENGTH];
   const int charCount = snprintf(buffer,
                                  sizeof(buffer),
@@ -510,7 +519,7 @@ int ecmcPositionCompare::createAsynParam(
   if (charCount >= static_cast<int>(sizeof(buffer)) - 1) {
     return ERROR_AXIS_ASYN_PRINT_TO_BUFFER_FAIL;
   }
-  ecmcAsynDataItem *param =
+  ecmcBackendDataItem *param =
     asynPortDriver->addNewAvailParam(buffer, asynType, data, bytes, ecmcType, 0);
   if (!param) {
     return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
@@ -521,9 +530,9 @@ int ecmcPositionCompare::createAsynParam(
   return 0;
 }
 
-asynStatus ecmcPositionCompare::asynWriteTargetCmd(void *data,
+ecmcBackendStatus ecmcPositionCompare::asynWriteTargetCmd(void *data,
                                                    size_t bytes,
-                                                   asynParamType asynParType) {
+                                                   ecmcBackendParamType asynParType) {
   if (bytes != sizeof(double) || asynParType != asynParamFloat64) {
     return asynError;
   }
@@ -531,10 +540,10 @@ asynStatus ecmcPositionCompare::asynWriteTargetCmd(void *data,
   return asynSuccess;
 }
 
-asynStatus ecmcPositionCompare::asynWriteDirectionCmd(
+ecmcBackendStatus ecmcPositionCompare::asynWriteDirectionCmd(
   void *data,
   size_t bytes,
-  asynParamType asynParType) {
+  ecmcBackendParamType asynParType) {
   if (bytes != sizeof(int32_t) || asynParType != asynParamInt32) {
     return asynError;
   }
@@ -547,9 +556,9 @@ asynStatus ecmcPositionCompare::asynWriteDirectionCmd(
   return asynSuccess;
 }
 
-asynStatus ecmcPositionCompare::asynWriteOutputCmd(void *data,
+ecmcBackendStatus ecmcPositionCompare::asynWriteOutputCmd(void *data,
                                                    size_t bytes,
-                                                   asynParamType asynParType) {
+                                                   ecmcBackendParamType asynParType) {
   if (bytes != sizeof(uint64_t) || asynParType != asynParamInt64) {
     return asynError;
   }
@@ -557,9 +566,9 @@ asynStatus ecmcPositionCompare::asynWriteOutputCmd(void *data,
   return asynSuccess;
 }
 
-asynStatus ecmcPositionCompare::asynWriteArmCmd(void *data,
+ecmcBackendStatus ecmcPositionCompare::asynWriteArmCmd(void *data,
                                                 size_t bytes,
-                                                asynParamType asynParType) {
+                                                ecmcBackendParamType asynParType) {
   if (bytes != sizeof(int32_t) || asynParType != asynParamInt32) {
     return asynError;
   }
@@ -571,9 +580,9 @@ asynStatus ecmcPositionCompare::asynWriteArmCmd(void *data,
          asynError : asynSuccess;
 }
 
-asynStatus ecmcPositionCompare::asynWriteCancelCmd(void *data,
+ecmcBackendStatus ecmcPositionCompare::asynWriteCancelCmd(void *data,
                                                    size_t bytes,
-                                                   asynParamType asynParType) {
+                                                   ecmcBackendParamType asynParType) {
   if (bytes != sizeof(int32_t) || asynParType != asynParamInt32) {
     return asynError;
   }

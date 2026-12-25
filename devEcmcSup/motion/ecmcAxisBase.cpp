@@ -12,6 +12,15 @@
 \*************************************************************************/
 
 #include "ecmcAxisBase.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace {
+constexpr auto asynError = ecmcBackendError;
+constexpr auto asynSuccess = ecmcBackendSuccess;
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamFloat64 = ecmcBackendFloat64;
+constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
+}
+#endif
 #include "ecmcRtLogger.h"
 #include "ecmcRtLoggerPortDriver.h"
 #include <inttypes.h>
@@ -122,9 +131,9 @@ bool warnRuntimeControllerKpZero(ecmcAxisBase *axis,
  * userObj = axis object
  *
  * */
-asynStatus asynWriteCmd(void         *data,
+ecmcBackendStatus asynWriteCmd(void         *data,
                         size_t        bytes,
-                        asynParamType asynParType,
+                        ecmcBackendParamType asynParType,
                         void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -137,9 +146,9 @@ asynStatus asynWriteCmd(void         *data,
  * userObj = axis object
  *
  * */
-asynStatus asynWriteAcc(void         *data,
+ecmcBackendStatus asynWriteAcc(void         *data,
                         size_t        bytes,
-                        asynParamType asynParType,
+                        ecmcBackendParamType asynParType,
                         void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -154,9 +163,9 @@ asynStatus asynWriteAcc(void         *data,
  * userObj = axis object
  *
  * */
-asynStatus asynWriteDec(void         *data,
+ecmcBackendStatus asynWriteDec(void         *data,
                         size_t        bytes,
-                        asynParamType asynParType,
+                        ecmcBackendParamType asynParType,
                         void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -171,9 +180,9 @@ asynStatus asynWriteDec(void         *data,
  * userObj = axis object
  *
  * */
-asynStatus asynWriteTargetVelo(void         *data,
+ecmcBackendStatus asynWriteTargetVelo(void         *data,
                                size_t        bytes,
-                               asynParamType asynParType,
+                               ecmcBackendParamType asynParType,
                                void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -188,9 +197,9 @@ asynStatus asynWriteTargetVelo(void         *data,
  * userObj = axis object
  *
  * */
-asynStatus asynWritePrimEncCtrlId(void         *data,
+ecmcBackendStatus asynWritePrimEncCtrlId(void         *data,
                                   size_t        bytes,
-                                  asynParamType asynParType,
+                                  ecmcBackendParamType asynParType,
                                   void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -205,9 +214,9 @@ asynStatus asynWritePrimEncCtrlId(void         *data,
  * userObj = axis object
  *
  * */
-asynStatus asynWriteTargetPos(void         *data,
+ecmcBackendStatus asynWriteTargetPos(void         *data,
                               size_t        bytes,
-                              asynParamType asynParType,
+                              ecmcBackendParamType asynParType,
                               void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -222,9 +231,9 @@ asynStatus asynWriteTargetPos(void         *data,
  * userObj = axis object
  *
  * */
-asynStatus asynWriteSetEncPos(void         *data,
+ecmcBackendStatus asynWriteSetEncPos(void         *data,
                               size_t        bytes,
-                              asynParamType asynParType,
+                              ecmcBackendParamType asynParType,
                               void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -239,9 +248,9 @@ asynStatus asynWriteSetEncPos(void         *data,
  * userObj = axis object
  *
  * */
-asynStatus asynWriteSetTweakValue(void         *data,
+ecmcBackendStatus asynWriteSetTweakValue(void         *data,
                                   size_t        bytes,
-                                  asynParamType asynParType,
+                                  ecmcBackendParamType asynParType,
                                   void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -256,9 +265,9 @@ asynStatus asynWriteSetTweakValue(void         *data,
  * userObj = axis object
  *
  * */
-asynStatus asynWriteCommand(void         *data,
+ecmcBackendStatus asynWriteCommand(void         *data,
                             size_t        bytes,
-                            asynParamType asynParType,
+                            ecmcBackendParamType asynParType,
                             void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -273,9 +282,9 @@ asynStatus asynWriteCommand(void         *data,
  * userObj = axis object
  *
  * */
-asynStatus asynWriteCmdData(void         *data,
+ecmcBackendStatus asynWriteCmdData(void         *data,
                             size_t        bytes,
-                            asynParamType asynParType,
+                            ecmcBackendParamType asynParType,
                             void         *userObj) {
   if (!userObj) {
     return asynError;
@@ -1532,8 +1541,8 @@ int ecmcAxisBase::setExecute(bool execute) {
   return setExecute(execute, false);
 }
 
-asynStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
-                                        size_t bytes, asynParamType type) {
+ecmcBackendStatus ecmcAxisBase::writeExcCommand(unsigned index, void *data,
+                                        size_t bytes, ecmcBackendParamType type) {
   if (!data || index >= 3 || bytes != sizeof(int32_t) ||
       type != asynParamInt32 || !excManager_ || !excManager_->excEnabled_ || !getRealTimeStarted())
     return asynError;
@@ -2728,7 +2737,7 @@ int ecmcAxisBase::setEncInvHwReady(int invert) {
 }
 
 int ecmcAxisBase::createAsynParam(const char        *nameFormat,
-                                  asynParamType      asynType,
+                                  ecmcBackendParamType      asynType,
                                   ecmcEcDataType     ecmcType,
                                   uint8_t           *data,
                                   size_t             bytes,
@@ -3326,10 +3335,10 @@ int ecmcAxisBase::stopMotion(int killAmplifier) {
  * data_.control_.controlWord_.blockCom
  * 
 */
-asynStatus ecmcAxisBase::axisAsynWriteCmd(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWriteCmd(void         *data,
                                           size_t        bytes,
-                                          asynParamType asynParType) {
-  asynStatus returnVal = asynSuccess;
+                                          ecmcBackendParamType asynParType) {
+  ecmcBackendStatus returnVal = asynSuccess;
 
   if (sizeof(data_.control_.controlWord_) != bytes) {
     ecmcRtLoggerLogError(
@@ -3874,9 +3883,9 @@ void ecmcAxisBase::initControlWord() {
   data_.control_.controlWord_.tweakFwdCmd = false;
 }
 
-asynStatus ecmcAxisBase::axisAsynWritePrimEncCtrlId(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWritePrimEncCtrlId(void         *data,
                                                     size_t        bytes,
-                                                    asynParamType asynParType)
+                                                    ecmcBackendParamType asynParType)
 {
   if ((bytes != 4) || (asynParType != asynParamInt32)) {
     ecmcRtLoggerLogError(
@@ -3917,9 +3926,9 @@ asynStatus ecmcAxisBase::axisAsynWritePrimEncCtrlId(void         *data,
   return asynSuccess;
 }
 
-asynStatus ecmcAxisBase::axisAsynWriteTargetVelo(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWriteTargetVelo(void         *data,
                                                  size_t        bytes,
-                                                 asynParamType asynParType) {
+                                                 ecmcBackendParamType asynParType) {
   if ((bytes != 8) || (asynParType != asynParamFloat64)) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Axis[%d]: Target velocity size or datatype mismatch.\n",
@@ -3947,9 +3956,9 @@ asynStatus ecmcAxisBase::axisAsynWriteTargetVelo(void         *data,
   return asynSuccess;
 }
 
-asynStatus ecmcAxisBase::axisAsynWriteAcc(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWriteAcc(void         *data,
                                           size_t        bytes,
-                                          asynParamType asynParType) {
+                                          ecmcBackendParamType asynParType) {
   if ((bytes != 8) || (asynParType != asynParamFloat64)) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Axis[%d]: Acceleration size or datatype mismatch.\n",
@@ -3977,9 +3986,9 @@ asynStatus ecmcAxisBase::axisAsynWriteAcc(void         *data,
   return asynSuccess;
 }
 
-asynStatus ecmcAxisBase::axisAsynWriteDec(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWriteDec(void         *data,
                                           size_t        bytes,
-                                          asynParamType asynParType) {
+                                          ecmcBackendParamType asynParType) {
   if ((bytes != 8) || (asynParType != asynParamFloat64)) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Axis[%d]: Deceleration size or datatype mismatch.\n",
@@ -4009,9 +4018,9 @@ asynStatus ecmcAxisBase::axisAsynWriteDec(void         *data,
   return asynSuccess;
 }
 
-asynStatus ecmcAxisBase::axisAsynWriteSetTweakValue(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWriteSetTweakValue(void         *data,
                                                     size_t        bytes,
-                                                    asynParamType asynParType) {
+                                                    ecmcBackendParamType asynParType) {
   if ((bytes != 8) || (asynParType != asynParamFloat64)) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Axis[%d]: Tweak value size or datatype mismatch.\n",
@@ -4037,9 +4046,9 @@ asynStatus ecmcAxisBase::axisAsynWriteSetTweakValue(void         *data,
   return asynSuccess;
 }
 
-asynStatus ecmcAxisBase::axisAsynWriteTargetPos(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWriteTargetPos(void         *data,
                                                 size_t        bytes,
-                                                asynParamType asynParType) {
+                                                ecmcBackendParamType asynParType) {
   if ((bytes != 8) || (asynParType != asynParamFloat64)) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Axis[%d]: Target position size or datatype mismatch.\n",
@@ -4069,9 +4078,9 @@ asynStatus ecmcAxisBase::axisAsynWriteTargetPos(void         *data,
   return asynSuccess;
 }
 
-asynStatus ecmcAxisBase::axisAsynWriteSetEncPos(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWriteSetEncPos(void         *data,
                                                 size_t        bytes,
-                                                asynParamType asynParType) {
+                                                ecmcBackendParamType asynParType) {
   if ((sizeof(double) != bytes) || (asynParType != asynParamFloat64)) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Axis[%d]: Encoder position size or datatype mismatch.\n",
@@ -4115,9 +4124,9 @@ asynStatus ecmcAxisBase::axisAsynWriteSetEncPos(void         *data,
   return setPosition(pos) ? asynError : asynSuccess;
 }
 
-asynStatus ecmcAxisBase::axisAsynWriteCommand(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWriteCommand(void         *data,
                                               size_t        bytes,
-                                              asynParamType asynParType) {
+                                              ecmcBackendParamType asynParType) {
   if ((bytes != 4) || (asynParType != asynParamInt32)) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Axis[%d]: Command size or datatype mismatch.\n",
@@ -4170,9 +4179,9 @@ asynStatus ecmcAxisBase::axisAsynWriteCommand(void         *data,
   return asynSuccess;
 }
 
-asynStatus ecmcAxisBase::axisAsynWriteCmdData(void         *data,
+ecmcBackendStatus ecmcAxisBase::axisAsynWriteCmdData(void         *data,
                                               size_t        bytes,
-                                              asynParamType asynParType) {
+                                              ecmcBackendParamType asynParType) {
   if ((bytes != 4) || (asynParType != asynParamInt32)) {
     ecmcRtLoggerLogError(
       "%s/%s:%d: ERROR: Axis[%d]: Command data size or datatype mismatch.\n",

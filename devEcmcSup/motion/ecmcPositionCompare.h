@@ -16,8 +16,15 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "ecmcDataLink.h"
+#include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynDataItem.h"
 #include "ecmcAsynPortDriver.h"
+using ecmcBackendStatus = asynStatus;
+using ecmcBackendParamType = asynParamType;
+#endif
 
 #define ECMC_POS_COMPARE_ENTRY_OUTPUT      0
 #define ECMC_POS_COMPARE_ENTRY_ACTIVATE    1
@@ -120,29 +127,29 @@ public:
   ecmcPositionCompareStatus getStatus() const;
   bool isLinked() const;
   bool isActive() const;
-  int createAsynParams(ecmcAsynPortDriver *asynPortDriver, int axisId);
+  int createAsynParams(ecmcBackendPort *asynPortDriver, int axisId);
   bool hasAsynParams() const { return asynParamsCreated_; }
   void refreshAsyn(bool force);
-  asynStatus asynWriteTargetCmd(void *data, size_t bytes,
-                                asynParamType asynParType);
-  asynStatus asynWriteDirectionCmd(void *data, size_t bytes,
-                                   asynParamType asynParType);
-  asynStatus asynWriteOutputCmd(void *data, size_t bytes,
-                                asynParamType asynParType);
-  asynStatus asynWriteArmCmd(void *data, size_t bytes,
-                             asynParamType asynParType);
-  asynStatus asynWriteCancelCmd(void *data, size_t bytes,
-                                asynParamType asynParType);
+  ecmcBackendStatus asynWriteTargetCmd(void *data, size_t bytes,
+                                ecmcBackendParamType asynParType);
+  ecmcBackendStatus asynWriteDirectionCmd(void *data, size_t bytes,
+                                   ecmcBackendParamType asynParType);
+  ecmcBackendStatus asynWriteOutputCmd(void *data, size_t bytes,
+                                ecmcBackendParamType asynParType);
+  ecmcBackendStatus asynWriteArmCmd(void *data, size_t bytes,
+                             ecmcBackendParamType asynParType);
+  ecmcBackendStatus asynWriteCancelCmd(void *data, size_t bytes,
+                                ecmcBackendParamType asynParType);
 
 private:
-  int createAsynParam(ecmcAsynPortDriver *asynPortDriver,
+  int createAsynParam(ecmcBackendPort *asynPortDriver,
                       int axisId,
                       const char *name,
-                      asynParamType asynType,
+                      ecmcBackendParamType asynType,
                       ecmcEcDataType ecmcType,
                       uint8_t *data,
                       size_t bytes,
-                      ecmcAsynDataItem **asynParamOut);
+                      ecmcBackendDataItem **asynParamOut);
   void updateAsynShadow();
   int scheduleEvent(uint64_t outputValue, uint64_t eventTimeNs);
   int writeIdleActivate();
@@ -170,26 +177,26 @@ private:
   uint64_t asynOutputCmd_;
   int32_t asynArmCmd_;
   int32_t asynCancelCmd_;
-  ecmcAsynDataItem *asynStateParam_;
-  ecmcAsynDataItem *asynReasonParam_;
-  ecmcAsynDataItem *asynSequenceParam_;
-  ecmcAsynDataItem *asynTargetParam_;
-  ecmcAsynDataItem *asynPositionParam_;
-  ecmcAsynDataItem *asynVelocityParam_;
-  ecmcAsynDataItem *asynAccelerationParam_;
-  ecmcAsynDataItem *asynDirectionParam_;
-  ecmcAsynDataItem *asynScheduledTimeParam_;
-  ecmcAsynDataItem *asynLeadTimeParam_;
-  ecmcAsynDataItem *asynSampleAgeParam_;
-  ecmcAsynDataItem *asynPulseWidthParam_;
-  ecmcAsynDataItem *asynResetTimeParam_;
-  ecmcAsynDataItem *asynLastActivateParam_;
-  ecmcAsynDataItem *asynLastOutputParam_;
-  ecmcAsynDataItem *asynTargetCmdParam_;
-  ecmcAsynDataItem *asynDirectionCmdParam_;
-  ecmcAsynDataItem *asynOutputCmdParam_;
-  ecmcAsynDataItem *asynArmCmdParam_;
-  ecmcAsynDataItem *asynCancelCmdParam_;
+  ecmcBackendDataItem *asynStateParam_;
+  ecmcBackendDataItem *asynReasonParam_;
+  ecmcBackendDataItem *asynSequenceParam_;
+  ecmcBackendDataItem *asynTargetParam_;
+  ecmcBackendDataItem *asynPositionParam_;
+  ecmcBackendDataItem *asynVelocityParam_;
+  ecmcBackendDataItem *asynAccelerationParam_;
+  ecmcBackendDataItem *asynDirectionParam_;
+  ecmcBackendDataItem *asynScheduledTimeParam_;
+  ecmcBackendDataItem *asynLeadTimeParam_;
+  ecmcBackendDataItem *asynSampleAgeParam_;
+  ecmcBackendDataItem *asynPulseWidthParam_;
+  ecmcBackendDataItem *asynResetTimeParam_;
+  ecmcBackendDataItem *asynLastActivateParam_;
+  ecmcBackendDataItem *asynLastOutputParam_;
+  ecmcBackendDataItem *asynTargetCmdParam_;
+  ecmcBackendDataItem *asynDirectionCmdParam_;
+  ecmcBackendDataItem *asynOutputCmdParam_;
+  ecmcBackendDataItem *asynArmCmdParam_;
+  ecmcBackendDataItem *asynCancelCmdParam_;
 };
 
 #endif  /* ECMCPOSITIONCOMPARE_H_ */

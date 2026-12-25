@@ -84,7 +84,9 @@ void ecmcEc::initVars() {
   allowOffline_          = 0;
   portWiringCheckEnabled_ = true;
   sdoStartupFailureFatal_ = false;
+#ifndef ECMC_NATIVE_RUNTIME
   epicsTimeGetCurrent(&epicsTime_);
+#endif
   clock_gettime(CLOCK_REALTIME, &timeRel_);
   clock_gettime(CLOCK_REALTIME, &timeAbs_);
   lastReceiveTimeNs_ = 0;
@@ -951,9 +953,11 @@ void ecmcEc::send(timespec timeOffset) {
 
   ecrt_master_send(master_);
 
+#ifndef ECMC_NATIVE_RUNTIME
   // Update asyn time
   epicsTimeFromTimespec(&epicsTime_, &timeAbs_);
   asynPortDriver_->setTimeStamp(&epicsTime_);
+#endif
 
   // Delay ecOK at startup for delayEcOKCycles_ after ecOK
   if (inStartupPhase_) {

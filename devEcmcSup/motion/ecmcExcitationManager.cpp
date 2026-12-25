@@ -1,19 +1,27 @@
 #include "ecmcExcitationManager.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace {
+constexpr auto asynError = ecmcBackendError;
+constexpr auto asynSuccess = ecmcBackendSuccess;
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamFloat64 = ecmcBackendFloat64;
+}
+#endif
 #include "ecmcAxisBase.h"
 extern ecmcAxisBase *axes[ECMC_MAX_AXES];
-extern ecmcAsynPortDriver *asynPort;
+extern ecmcBackendPort *asynPort;
 extern app_mode_type appModeStat;
 #include <cmath>
 #include <cstring>
 
 ecmcExcitationManager ecmcExcitation;
 namespace {
-asynStatus selectAxis(void *data, size_t bytes, asynParamType type, void *object) {
+ecmcBackendStatus selectAxis(void *data, size_t bytes, ecmcBackendParamType type, void *object) {
   return static_cast<ecmcExcitationManager *>(object)->select(data, bytes, type);
 }
 }
-int ecmcExcitationManager::createAsynParam(const char *name, asynParamType type,
-    ecmcEcDataType ecType, uint8_t *data, size_t bytes, ecmcAsynDataItem **out) {
+int ecmcExcitationManager::createAsynParam(const char *name, ecmcBackendParamType type,
+    ecmcEcDataType ecType, uint8_t *data, size_t bytes, ecmcBackendDataItem **out) {
   if (!asynPort) return ERROR_AXIS_ASYN_PORT_OBJ_NULL;
   *out = asynPort->addNewAvailParam(name, type, data, bytes, ecType, 0);
   if (!*out) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
@@ -55,7 +63,7 @@ bool ecmcExcitationManager::settingsLocked() const {
   return ownership_.active() || (axis_ &&
       (axis_->getBusy() || axis_->getTrajBusy() || axis_->getBlocked()));
 }
-asynStatus ecmcExcitationManager::select(void *data, size_t bytes, asynParamType type) {
+ecmcBackendStatus ecmcExcitationManager::select(void *data, size_t bytes, ecmcBackendParamType type) {
   if (!excEnabled_ || !data || bytes != sizeof(int32_t) || type != asynParamInt32 ||
       settingsLocked()) return asynError;
   int32_t id;
@@ -84,8 +92,8 @@ asynStatus ecmcExcitationManager::select(void *data, size_t bytes, asynParamType
 bool ecmcExcitationManager::acquire() {
   return axis_ && (ownership_.ownerAxis() == selectedAxis_ || ownership_.acquire());
 }
-asynStatus ecmcExcitationManager::writeExcCommand(unsigned index, void *data,
-    size_t bytes, asynParamType type) {
+ecmcBackendStatus ecmcExcitationManager::writeExcCommand(unsigned index, void *data,
+    size_t bytes, ecmcBackendParamType type) {
   if (!excEnabled_ || !axis_ || !data || bytes != sizeof(int32_t) ||
       type != asynParamInt32 || index >= 3) return asynError;
   int32_t requested;
@@ -130,7 +138,7 @@ std::shared_ptr<const ecmcDataAccess> ecmcExcitationManager::dataSource(const ch
 }
 namespace {
 template<unsigned Index>
-asynStatus writeAxisExcLimit(void *data, size_t bytes, asynParamType type,
+ecmcBackendStatus writeAxisExcLimit(void *data, size_t bytes, ecmcBackendParamType type,
                             void *userObj) {
   return userObj ? static_cast<ecmcExcitationManager *>(userObj)->writeExcLimit(
       Index, data, bytes, type) : asynError;
@@ -139,7 +147,7 @@ asynStatus writeAxisExcLimit(void *data, size_t bytes, asynParamType type,
 
 namespace {
 template<unsigned Index>
-asynStatus writeAxisExcWave(void *data, size_t bytes, asynParamType type,
+ecmcBackendStatus writeAxisExcWave(void *data, size_t bytes, ecmcBackendParamType type,
                            void *userObj) {
   return userObj ? static_cast<ecmcExcitationManager *>(userObj)->writeExcWave(
       Index, data, bytes, type) : asynError;
@@ -148,7 +156,7 @@ asynStatus writeAxisExcWave(void *data, size_t bytes, asynParamType type,
 
 namespace {
 template<unsigned Index>
-asynStatus writeAxisExcCommand(void *data, size_t bytes, asynParamType type,
+ecmcBackendStatus writeAxisExcCommand(void *data, size_t bytes, ecmcBackendParamType type,
                                void *userObj) {
   return userObj ? static_cast<ecmcExcitationManager *>(userObj)->writeExcCommand(
       Index, data, bytes, type) : asynError;
@@ -157,7 +165,7 @@ asynStatus writeAxisExcCommand(void *data, size_t bytes, asynParamType type,
 
 int ecmcExcitationManager::createExcCommandParams() {
   const char *names[] = {"mcu.exc.execute", "mcu.exc.stop", "mcu.exc.validate"};
-  using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
+  using Callback = ecmcBackendStatus (*)(void *, size_t, ecmcBackendParamType, void *);
   const Callback callbacks[] = {writeAxisExcCommand<0>, writeAxisExcCommand<1>, writeAxisExcCommand<2>};
   for (unsigned i = 0; i < 3; ++i) {
     if (excCommandParams_[i]) continue;
@@ -183,7 +191,7 @@ int ecmcExcitationManager::createExcWaveParams() {
                          "mcu.exc.mode", "mcu.exc.endfreq"};
   double *values[] = {&excAmp_, &excFreq_, &excDuration_, &excRampTime_,
                       &excWaveformMode_, &excEndFreq_};
-  using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
+  using Callback = ecmcBackendStatus (*)(void *, size_t, ecmcBackendParamType, void *);
   const Callback callbacks[] = {writeAxisExcWave<0>, writeAxisExcWave<1>,
                                  writeAxisExcWave<2>, writeAxisExcWave<3>,
                                  writeAxisExcWave<4>, writeAxisExcWave<5>};
@@ -199,8 +207,8 @@ int ecmcExcitationManager::createExcWaveParams() {
   return 0;
 }
 
-asynStatus ecmcExcitationManager::writeExcWave(unsigned index, void *data,
-                                     size_t bytes, asynParamType type) {
+ecmcBackendStatus ecmcExcitationManager::writeExcWave(unsigned index, void *data,
+                                     size_t bytes, ecmcBackendParamType type) {
   if (!data || index >= 6 || bytes != sizeof(double) ||
       type != asynParamFloat64 || !excEnabled_ || settingsLocked())
     return asynError;
@@ -224,7 +232,7 @@ int ecmcExcitationManager::createExcLimitParams() {
                          "mcu.exc.maxlag"};
   double *values[] = {&excMinPos_, &excMaxPos_, &excMaxVel_,
                       &excMaxAcc_, &excMaxLag_};
-  using Callback = asynStatus (*)(void *, size_t, asynParamType, void *);
+  using Callback = ecmcBackendStatus (*)(void *, size_t, ecmcBackendParamType, void *);
   const Callback callbacks[] = {writeAxisExcLimit<0>, writeAxisExcLimit<1>,
       writeAxisExcLimit<2>, writeAxisExcLimit<3>, writeAxisExcLimit<4>};
   for (unsigned i = 0; i < 5; ++i) {
@@ -239,8 +247,8 @@ int ecmcExcitationManager::createExcLimitParams() {
   return 0;
 }
 
-asynStatus ecmcExcitationManager::writeExcLimit(unsigned index, void *data,
-                                      size_t bytes, asynParamType type) {
+ecmcBackendStatus ecmcExcitationManager::writeExcLimit(unsigned index, void *data,
+                                      size_t bytes, ecmcBackendParamType type) {
   if (!data || index >= 5 || bytes != sizeof(double) ||
       type != asynParamFloat64 || !excEnabled_ || settingsLocked())
     return asynError;

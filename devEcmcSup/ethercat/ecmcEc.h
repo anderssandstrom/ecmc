@@ -339,7 +339,9 @@ private:
   ecmcBackendPort *asynPortDriver_;
   ecmcBackendDataItem *ecAsynParams_[ECMC_ASYN_EC_PAR_COUNT];
   timespec timeOffset_;
+#ifndef ECMC_NATIVE_RUNTIME
   epicsTimeStamp epicsTime_;
+#endif
   struct timespec timeRel_;
   struct timespec timeAbs_;
   uint64_t lastReceiveTimeNs_;

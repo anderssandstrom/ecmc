@@ -11,6 +11,7 @@
 \*************************************************************************/
 
 #include "ecmcEcData.h"
+#include "ecmcAsynPortDriverUtils.h"
 #include <stdlib.h>
 #include <stdint.h>
 #include <stdio.h>

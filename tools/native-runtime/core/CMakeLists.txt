@@ -14,7 +14,7 @@ foreach(dir IN LISTS core_dirs)
 endforeach()
 # Only clearly EPICS-specific adapters are excluded initially.
 # Mixed runtime files stay in the target until their dependencies are separated.
-list(FILTER core_sources EXCLUDE REGEX "/(ecmcAsynDataItem|ecmcAsynPortDriver|ecmcAsynPortDriverUtils|ecmcRtLoggerPortDriver)\\.cpp$")
+list(FILTER core_sources EXCLUDE REGEX "/(ecmcAsynDataItem|ecmcAsynPortDriver|ecmcRtLoggerPortDriver)\\.cpp$")
 set(ECMC_ETHERLAB_ROOT "/opt/etherlab" CACHE PATH "EtherLab installation")
 set(ECMC_RUCKIG_ROOT "" CACHE PATH "Ruckig source or installation")
 set(ECMC_EXPRTK_ROOT "" CACHE PATH "ExprTk header directory")

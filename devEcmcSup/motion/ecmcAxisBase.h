@@ -19,8 +19,14 @@
 #include "ecmcDataAccess.h"
 #include "ecmcDefinitions.h"
 #include "ecmcError.h"
-#include "ecmcAsynPortDriver.h"
 #include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
+#include "ecmcAsynPortDriver.h"
+using ecmcBackendStatus = asynStatus;
+using ecmcBackendParamType = asynParamType;
+#endif
 #include "ecmcDriveBase.h"
 #include "ecmcDriveStepper.h"
 #include "ecmcDriveDS402.h"
@@ -277,36 +283,36 @@ public:
   int        getEnableAutoDisable();
   int        setAutoDisableAtTgtLtch(bool enable);
   int        getAutoDisableAtTgtLtch();
-  asynStatus axisAsynWriteCmd(void         *data,
+  ecmcBackendStatus axisAsynWriteCmd(void         *data,
                               size_t        bytes,
-                              asynParamType asynParType);
-  asynStatus axisAsynWriteTargetVelo(void         *data,
+                              ecmcBackendParamType asynParType);
+  ecmcBackendStatus axisAsynWriteTargetVelo(void         *data,
                                      size_t        bytes,
-                                     asynParamType asynParType);
-  asynStatus axisAsynWriteTargetPos(void         *data,
+                                     ecmcBackendParamType asynParType);
+  ecmcBackendStatus axisAsynWriteTargetPos(void         *data,
                                     size_t        bytes,
-                                    asynParamType asynParType);
-  asynStatus axisAsynWriteCommand(void         *data,
+                                    ecmcBackendParamType asynParType);
+  ecmcBackendStatus axisAsynWriteCommand(void         *data,
                                   size_t        bytes,
-                                  asynParamType asynParType);
-  asynStatus axisAsynWriteCmdData(void         *data,
+                                  ecmcBackendParamType asynParType);
+  ecmcBackendStatus axisAsynWriteCmdData(void         *data,
                                   size_t        bytes,
-                                  asynParamType asynParType);
-  asynStatus axisAsynWriteSetEncPos(void         *data,
+                                  ecmcBackendParamType asynParType);
+  ecmcBackendStatus axisAsynWriteSetEncPos(void         *data,
                                     size_t        bytes,
-                                    asynParamType asynParType);
-  asynStatus axisAsynWritePrimEncCtrlId(void         *data,
+                                    ecmcBackendParamType asynParType);
+  ecmcBackendStatus axisAsynWritePrimEncCtrlId(void         *data,
                                         size_t        bytes,
-                                        asynParamType asynParType);
-  asynStatus axisAsynWriteAcc(void         *data,
+                                        ecmcBackendParamType asynParType);
+  ecmcBackendStatus axisAsynWriteAcc(void         *data,
                               size_t        bytes,
-                              asynParamType asynParType);
-  asynStatus axisAsynWriteDec(void         *data,
+                              ecmcBackendParamType asynParType);
+  ecmcBackendStatus axisAsynWriteDec(void         *data,
                               size_t        bytes,
-                              asynParamType asynParType);
-  asynStatus axisAsynWriteSetTweakValue(void         *data,
+                              ecmcBackendParamType asynParType);
+  ecmcBackendStatus axisAsynWriteSetTweakValue(void         *data,
                                         size_t        bytes,
-                                        asynParamType asynParType);
+                                        ecmcBackendParamType asynParType);
   int        setAllowMotionFunctions(bool enablePos,
                                      bool enableConstVel,
                                      bool enableHome);
@@ -395,7 +401,7 @@ public:
 
   // Startup-only opt-in and bounds for commissioning.
   int setExcEnable(int enable);
-  asynStatus writeExcCommand(unsigned index, void *data, size_t bytes, asynParamType type);
+  ecmcBackendStatus writeExcCommand(unsigned index, void *data, size_t bytes, ecmcBackendParamType type);
   // Bind commissioning variables once, during PLC configuration.
   int bindExcPlc(const char *name, const double **real, const int **integer);
   int writeExcPlc(int index, double value);
@@ -440,7 +446,7 @@ protected:
   void       refreshDebugInfoStruct();
 
   int        createAsynParam(const char        *nameFormat,
-                             asynParamType      asynType,
+                             ecmcBackendParamType      asynType,
                              ecmcEcDataType     ecmcType,
                              uint8_t           *data,
                              size_t             bytes,

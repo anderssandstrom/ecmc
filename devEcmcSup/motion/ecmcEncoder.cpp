@@ -11,8 +11,23 @@
 \*************************************************************************/
 
 #include "ecmcEncoder.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+namespace {
+constexpr auto asynError = ecmcBackendError;
+constexpr auto asynSuccess = ecmcBackendSuccess;
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamFloat64 = ecmcBackendFloat64;
+constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
+constexpr auto asynParamInt64 = ecmcBackendInt64;
+}
+#endif
 #include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
 #include "ecmcRtLogger.h"
 #include <algorithm>
 #include <cstring>

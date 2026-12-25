@@ -15,6 +15,7 @@
 #ifndef ECMC_GLOBALS_EXTERN_H_
 #define ECMC_GLOBALS_EXTERN_H_
 
+#include "ecmcBackend.h"
 #include "ecmcEc.h"
 #include "ecmcAxisBase.h"
 #include "ecmcDataStorage.h"
@@ -37,8 +38,8 @@ extern size_t axisGroupCounter;
 extern ecmcEc *ec;
 extern ecmcDataStorage  *dataStorages[ECMC_MAX_DATA_STORAGE_OBJECTS];
 extern ecmcPLCMain *plcs;
-extern ecmcAsynPortDriver *asynPort;
-extern ecmcAsynDataItem   *mainAsynParams[ECMC_ASYN_MAIN_PAR_COUNT];
+extern ecmcBackendPort *asynPort;
+extern ecmcBackendDataItem   *mainAsynParams[ECMC_ASYN_MAIN_PAR_COUNT];
 extern ecmcMainThreadDiag  threadDiag;
 extern app_mode_type appModeCmd, appModeCmdOld, appModeStat;
 extern ecmcMotorRecordController *asynPortMotorRecord;

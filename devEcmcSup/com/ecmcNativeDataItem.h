@@ -27,6 +27,9 @@ public:
     refresh();
     return 0;
   }
+  // Native clients subscribe via the generic data-item callback interface.
+  // There are no asyn clients; callers also check hasDataUpdatedCallbacks().
+  bool linkedToAsynClient() const { return false; }
   int refreshParam(int force) { return refreshParamRT(force); }
   int refreshParamRT(int force, size_t bytes) {
     return refreshParamRT(force, dataItem_.data, bytes);

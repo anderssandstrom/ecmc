@@ -11,8 +11,19 @@
 \*************************************************************************/
 
 #include "ecmcDriveBase.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+namespace {
+constexpr auto asynParamInt32 = ecmcBackendInt32;
+constexpr auto asynParamUInt32Digital = ecmcBackendUInt32Digital;
+}
+#endif
 #include "ecmcBackend.h"
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativePort.h"
+#else
 #include "ecmcAsynPortDriver.h"
+#endif
 #include "ecmcErrorsList.h"
 #include "ecmcRtLogger.h"
 

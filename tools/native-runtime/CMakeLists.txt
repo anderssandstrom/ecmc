@@ -15,7 +15,9 @@ target_include_directories(ecmc-native PRIVATE
 target_compile_definitions(ecmc-native PRIVATE ECMC_NATIVE_RUNTIME)
 enable_testing()
 add_test(NAME native_trajectory_smoke COMMAND ecmc-native)
-add_executable(native-data-item-smoke dataItemSmoke.cpp "${SUP}/com/ecmcDataItem.cpp")
+add_executable(native-data-item-smoke dataItemSmoke.cpp
+  "${SUP}/com/ecmcDataItem.cpp"
+  "${SUP}/com/ecmcAsynPortDriverUtils.cpp")
 target_include_directories(native-data-item-smoke PRIVATE "${SUP}/com" "${SUP}/main")
 target_compile_definitions(native-data-item-smoke PRIVATE ECMC_NATIVE_RUNTIME)
 add_test(NAME native_data_item_smoke COMMAND native-data-item-smoke)

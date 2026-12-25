@@ -1,4 +1,5 @@
 #include "ecmcNativePort.h"
+#include "ecmcAsynPortDriverUtils.h"
 #include <cstdint>
 #include <cstring>
 
@@ -89,5 +90,18 @@ int main() {
   if (port.addParamAlias("axis.position", "alias0") ||
       port.find("alias0") != registered || !port.removeParam("axis.position") ||
       port.find("alias0") || port.find("axis.position")) return 18;
+  // Common EtherCAT utilities are linked from the production source,
+  // not native-only copies or test stubs.
+  int master = -1, slave = -1, bit = -1;
+  char objectPath[] = "ec0.s12.sm2.p0.e0.3";
+  char entry[EC_MAX_OBJECT_PATH_CHAR_LENGTH]{};
+  if (parseEcPath(objectPath, &master, &slave, entry, &bit) ||
+      master != 0 || slave != 12 || bit != 3 ||
+      std::strcmp(entry, "sm2.p0.e0")) return 19;
+  if (getEcDataTypeFromStr("U64") != ECMC_EC_U64 ||
+      getEcDataTypeBits(ECMC_EC_U64) != 64 ||
+      getEcDataTypeByteSize(ECMC_EC_F64) != sizeof(double) ||
+      getEcDataTypeMinVal(ECMC_EC_S16) != -32768 ||
+      getEcDataTypeMaxVal(ECMC_EC_U16) != 65535) return 20;
   return 0;
 }

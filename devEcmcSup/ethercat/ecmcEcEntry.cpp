@@ -11,6 +11,7 @@
 \*************************************************************************/
 
 #include "ecmcEcEntry.h"
+#include "ecmcAsynPortDriverUtils.h"
 #ifdef ECMC_NATIVE_RUNTIME
 // Local compatibility names; native alarms retain communication/invalid meaning.
 constexpr auto asynParamInt32 = ecmcBackendInt32;

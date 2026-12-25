@@ -18,6 +18,8 @@
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
+#include <cstdio>
+#ifndef ECMC_NATIVE_RUNTIME
 #include <initHooks.h>
 #include "epicsTime.h"
 
@@ -258,6 +260,8 @@ const char* epicsStateToString(int state) {
   }
   return "Unknown state";
 }
+
+#endif // ECMC_NATIVE_RUNTIME
 
 /*Available strings:
  *  ec<masterId>.s<slaveId>.<alias>  (defaults complete ecentry)

@@ -21,6 +21,7 @@
 #include <limits>
 #include <cmath>
 
+#ifndef ECMC_NATIVE_RUNTIME
 #ifndef VERSION_INT
 #  define VERSION_INT(V, R, M,\
                       P) (((V) << 24) | ((R) << 16) | ((M) << 8) | (P))
@@ -35,6 +36,7 @@
 #if ECMC_ASYN_VERSION_INT >= VERSION_INT_4_37
 #define ECMC_ASYN_ASYNPARAMINT64
 #endif // if ECMC_ASYN_VERSION_INT >= VERSION_INT_4_37
+#endif // ECMC_NATIVE_RUNTIME
 
 #define ECMC_MAX_FIELD_CHAR_LENGTH 128
 
