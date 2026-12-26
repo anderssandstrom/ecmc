@@ -31,6 +31,7 @@ def task_method(signature):
     start = task_source.index(signature)
     return task_source[start:task_source.index('\n}', start) + 2].replace('ecmcPLCTask::', 'StaticTask::')
 
+access_rebuild = task_method('void ecmcPLCTask::rebuildVariableAccessLists()')
 static_registration = task_method('int ecmcPLCTask::addAndRegisterVector(')
 static_destructor = task_method('ecmcPLCTask::~ecmcPLCTask()').replace('~ecmcPLCTask', '~StaticTask')
 refresh_start = task_source.index('  // No array refresh or data copy for vectors without subscribers.')
@@ -105,6 +106,8 @@ using Task = ecmcPLCTask;
 struct ecmcPLCDataIF {
   double getData() const { return value; }
   double value = 0; int updates = 0;
+  bool linkedSource = false;
+  bool needsRead() const { return linkedSource; }
   void setData(double v) { value = v; }
   void updateAsyn(int) { ++updates; }
 };
@@ -125,6 +128,12 @@ struct StaticTask {
   int plcIndex_ = 0;
   double plcScanTimeInSecs_ = 0.001;
   ecmcPLCDataIF* localArray_[ECMC_MAX_PLC_VARIABLES] = {};
+  int localVariableCount_ = 0, globalVariableCount_ = 0;
+  int readVariableCount_ = 0, globalWriteVariableCount_ = 0;
+  ecmcPLCDataIF* globalArray_[ECMC_MAX_PLC_VARIABLES] = {};
+  ecmcPLCDataIF* readArray_[2*ECMC_MAX_PLC_VARIABLES] = {};
+  ecmcPLCDataIF* globalWriteArray_[ECMC_MAX_PLC_VARIABLES] = {};
+  void rebuildVariableAccessLists();
   void findLocalVar(const char*, ecmcPLCDataIF** p) { *p = nullptr; }
   int addAndRegisterVector(const std::string&, const std::vector<double>&);
   void refresh();
@@ -176,6 +185,26 @@ tests = r'''
 int main(int argc, char **argv) {
   assert(argc == 2);
   static_assert(ECMC_MAX_PLCS == 32);
+  {
+    StaticTask task;
+    ecmcPLCDataIF globalLinked, globalScalar;
+    task.localArray_[0] = new ecmcPLCDataIF;
+    task.localArray_[1] = new ecmcPLCDataIF;
+    task.localArray_[1]->linkedSource = true;
+    task.localVariableCount_ = 2;
+    globalLinked.linkedSource = true;
+    task.globalArray_[0] = &globalScalar;
+    task.globalArray_[1] = &globalLinked;
+    task.globalVariableCount_ = 2;
+    for (int i = 0; i < 1000; ++i) {
+      task.rebuildVariableAccessLists();
+      assert(task.readVariableCount_ == 2);
+      assert(task.readArray_[0] == task.localArray_[1]);
+      assert(task.readArray_[1] == &globalLinked);
+      assert(task.globalWriteVariableCount_ == 1);
+      assert(task.globalWriteArray_[0] == &globalLinked);
+    }
+  }
   VectorPort staticPort;
   {
     StaticTask task;
@@ -360,7 +389,7 @@ int main(int argc, char **argv) {
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
-    (path / 'test.cpp').write_text(constants + '\n' + stubs + checks + cls + implementation + scalar_refresh + static_registration + static_destructor + static_refresh + tests)
+    (path / 'test.cpp').write_text(constants + '\n' + stubs + checks + cls + implementation + scalar_refresh + access_rebuild + static_registration + static_destructor + static_refresh + tests)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-Wall', '-Wextra',
                     '-Werror', str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test'), directory], check=True)
