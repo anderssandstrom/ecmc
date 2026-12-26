@@ -460,6 +460,9 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
       }
     }
     if (name.compare(0, 7, "global.") == 0) {
+      ecmcPLCDataIF* scalar = nullptr;
+      findGlobalDataIF(name.c_str(), &scalar);
+      if (scalar) return ERROR_PLC_ADD_VARIABLE_FAIL;
       auto existing = globalVectors_.find(name);
       if (existing != globalVectors_.end()) {
         if (existing->second.size() != values.size() || match[3].matched)
@@ -1210,6 +1213,7 @@ int ecmcPLCMain::plcVarNameValid(const char *plcVar) {
 int ecmcPLCMain::createAndRegisterNewDataIF(int                plcIndex,
                                             char              *varName,
                                             ecmcDataSourceType dataSource) {
+  if (globalVectors_.count(varName)) return ERROR_PLC_ADD_VARIABLE_FAIL;
   ecmcPLCDataIF *dataIF = NULL;
   int errorCode         = findGlobalDataIF(varName, &dataIF);
 
