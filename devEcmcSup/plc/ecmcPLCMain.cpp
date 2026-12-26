@@ -14,6 +14,9 @@
 #include "ecmcRtLogger.h"
 #include "ecmcRtLoggerPortDriver.h"
 #include <algorithm>
+#include <regex>
+#include <cmath>
+#include <cstdlib>
 
 extern app_mode_type appModeCmd, appModeStat;
 
@@ -400,6 +403,62 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   std::stringstream ssCode;
   ssCode << fsCode.rdbuf();
   auto alias = parseVarBlock(ssCode.str(),codeNoVar);
+
+  // Vector declarations in VAR are configuration-only; aliases refer to
+  // the registered symbol, not to its dimension or initializer.
+  const std::regex vectorDecl(
+      R"(^\s*(vector\.[A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\]\s*(?::=\s*(.+))?\s*$)");
+  const std::regex vectorName(R"(^vector\.[A-Za-z_][A-Za-z0-9_]*$)");
+  for (auto& item : alias) {
+    auto& rhs = item.second.base;
+    if (rhs.compare(0, 7, "vector.") != 0) continue;
+    std::smatch match;
+    if (std::regex_match(rhs, vectorName)) continue;
+    if (!std::regex_match(rhs, match, vectorDecl))
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    const std::string name = match[1].str();
+    std::string dimension = match[2].str();
+    auto constant = alias.find(dimension);
+    if (constant != alias.end()) dimension = constant->second.base;
+    char* end = nullptr;
+    const unsigned long count = std::strtoul(dimension.c_str(), &end, 10);
+    // Bound configuration memory and worst-case vector operation cost.
+    if (dimension.empty() || dimension.find_first_not_of("0123456789") != std::string::npos ||
+        *end || !count || count > 1000000)
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    std::vector<double> values(count, 0.0);
+    if (match[3].matched) {
+      std::string init = match[3].str();
+      trimInplace(init);
+      auto number = [](const std::string& token, double& value) {
+        char* tail = nullptr;
+        value = std::strtod(token.c_str(), &tail);
+        if (tail == token.c_str()) return false;
+        while (*tail && std::isspace(static_cast<unsigned char>(*tail))) ++tail;
+        return !*tail && std::isfinite(value);
+      };
+      if (!init.empty() && init.front() == '{' && init.back() == '}') {
+        std::istringstream list(init.substr(1, init.size()-2));
+        std::string token;
+        size_t index = 0;
+        while (std::getline(list, token, ',')) {
+          if (index >= values.size() || !number(token, values[index]))
+            return ERROR_PLC_ADD_VARIABLE_FAIL;
+          ++index;
+        }
+        if (index != values.size() || init[init.size()-2] == ',')
+          return ERROR_PLC_ADD_VARIABLE_FAIL;
+      } else {
+        double value;
+        if (!number(init, value)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+        std::fill(values.begin(), values.end(), value);
+      }
+    }
+    const int vectorError = plcs_[plcIndex]->addAndRegisterVector(name, values);
+    if (vectorError) return vectorError;
+    rhs = name;
+    item.second.allow_suffix = false;
+  }
 
   std::string codeSubst = substituteWithSuffix(codeNoVar, alias);
   std::cout << "Code (with variables substituted):" << "\n";
