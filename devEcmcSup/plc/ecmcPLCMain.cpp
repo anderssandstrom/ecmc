@@ -1761,6 +1761,15 @@ ecmcPLCMain::parseVarBlock(const std::string& src, std::string& src_without_var_
     if (cut != std::string::npos) line.erase(cut);
     trimInplace(line);
     if (line.empty()) continue;
+    // Unaliased persistent declarations use the same syntax as source
+    // declarations. Inside VAR, scalar-fill initialization is unambiguous.
+    static const std::regex unaliasedVector(
+        R"(^\s*(?:static|global)\.[A-Za-z_][A-Za-z0-9_]*(?:\s*\[\s*[A-Za-z_0-9]+\s*\]\s*(?::=\s*.+)?|\s*:=\s*\{.*\})\s*;\s*$)");
+    if (std::regex_match(line, unaliasedVector)) {
+      std::string key = "@var_vector_" + std::to_string(p);
+      aliases[key] = {line.substr(0, line.rfind(';')), false};
+      continue;
+    }
     // need name : rhs ;
     size_t colon = line.find(':');
     size_t semi  = line.rfind(';');
