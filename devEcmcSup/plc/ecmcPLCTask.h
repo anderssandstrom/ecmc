@@ -111,6 +111,8 @@ private:
   ecmcPLCDataIF *localArray_[ECMC_MAX_PLC_VARIABLES];
   ecmcPLCDataIF *readArray_[2 * ECMC_MAX_PLC_VARIABLES];
   ecmcPLCDataIF *globalWriteArray_[ECMC_MAX_PLC_VARIABLES];
+  ecmcPLCDataIF *localWriteArray_[ECMC_MAX_PLC_VARIABLES];
+  int localWriteVariableCount_;
   int readVariableCount_;
   int globalWriteVariableCount_;
   int globalVariableCount_;
