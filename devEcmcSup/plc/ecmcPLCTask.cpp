@@ -60,6 +60,9 @@ ecmcPLCTask::ecmcPLCTask(int                 plcIndex,
 
 ecmcPLCTask::~ecmcPLCTask() {
   ecmcPlcDiagnostic::invalidate(plcIndex_);
+  for (auto* item : vectorAsynItems_) {
+    item->invalidateDataBindings();
+  }
   delete exprtk_;
   exprtk_ = NULL;
   for (int i = 0; i < ECMC_MAX_PLC_VARIABLES; i++) {
