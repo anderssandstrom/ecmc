@@ -143,6 +143,7 @@ class Context {
   std::map<int, bool> followSetpoint_;
   double period_ = 0.001;
   std::map<std::string, double> variables_;
+  std::map<std::string, std::vector<double>> vectors_;
   // Destroy expression before the variable references it holds.
   exprtkWrap expression_;
   bool compiled_ = false;
@@ -349,6 +350,14 @@ class Context {
           slave.timing.eventOffsetKnown = true;
           slave.timing.cycleOffset = integer(a[2], -1000000, 1000000);
           slave.timing.eventOffsetNs = integer(a[3], -1000000000, 1000000000);
+        } else if (command == "vector") {
+          count(a, 4);
+          if (compiled_) fail("vector must be registered before compile");
+          if (variables_.count(a[1]) || vectors_.count(a[1])) fail("duplicate variable");
+          auto& v = vectors_[a[1]];
+          v.assign(integer(a[2], 1, 1000000), number(a[3]));
+          if (expression_.addVector(a[1], v.data(), v.size()))
+            fail("cannot register vector " + a[1]);
         } else if (command == "plc") {
           count(a, 2);
           if (compiled_) fail("only one plc per case is supported");
