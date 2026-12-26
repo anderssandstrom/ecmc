@@ -29,3 +29,16 @@ record(waveform,"$(P)PLCVectorTest:Global") {
   field(NELM,"3")
   field(SCAN,"I/O Intr")
 }
+record(aao,"$(P)PLCVectorTest:StaticWrite") {
+  field(DTYP,"asynFloat64ArrayOut")
+  field(OUT,"@asyn($(PORT),0,1)TYPE=asynFloat64Array/plcs.plc$(WRITER).static.testVec?")
+  field(FTVL,"DOUBLE")
+  field(NELM,"3")
+}
+
+record(aao,"$(P)PLCVectorTest:GlobalWrite") {
+  field(DTYP,"asynFloat64ArrayOut")
+  field(OUT,"@asyn($(PORT),0,1)TYPE=asynFloat64Array/plcs.global.testVec?")
+  field(FTVL,"DOUBLE")
+  field(NELM,"3")
+}
