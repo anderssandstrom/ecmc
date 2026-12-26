@@ -178,9 +178,19 @@ int ecmcPLCTask::registerGlobalVector(
   auto bound = globalVectorBindings_.find(name);
   if (bound != globalVectorBindings_.end())
     return bound->second == storage.data() ? 0 : ERROR_PLC_ADD_VARIABLE_FAIL;
-  if (exprtk_->addVector(name, storage.data(), storage.size()))
-    return ERROR_PLC_ADD_VARIABLE_FAIL;
-  globalVectorBindings_.emplace(name, storage.data());
+  try {
+    // Allocate bookkeeping before exposing the storage to ExprTk.
+    auto entry = globalVectorBindings_.emplace(name, storage.data());
+    if (exprtk_->addVector(name, storage.data(), storage.size())) {
+      globalVectorBindings_.erase(entry.first);
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+  } catch (const std::bad_alloc&) {
+    // The expression engine may already reference the shared storage.
+    // Keep that storage alive and prevent execution after a failed bind.
+    compiled_ = false;
+    return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_MAIN_EXCEPTION);
+  }
   return 0;
 }
 
@@ -222,7 +232,8 @@ int ecmcPLCTask::addAndRegisterVector(
       vectorAsynItems_.push_back(item);
     }
   } catch (const std::bad_alloc&) {
-    return ERROR_MAIN_EXCEPTION;
+    compiled_ = false;
+    return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_MAIN_EXCEPTION);
   }
   return 0;
 }
