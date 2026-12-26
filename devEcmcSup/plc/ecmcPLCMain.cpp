@@ -409,6 +409,9 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   ssCode << fsCode.rdbuf();
   auto alias = parseVarBlock(ssCode.str(),codeNoVar);
 
+  codeNoVar = substituteWithSuffix(codeNoVar, alias);
+  std::unordered_map<std::string, Alias> vectorDeclarations;
+
   // Direct declarations are accepted in the leading declaration section.
   // Indexed scalar assignments are deliberately not inferred as declarations:
   // they are indistinguishable from ordinary element writes.
@@ -426,11 +429,11 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
         (direct[2].matched || direct[3].matched)) {
       std::string key;
       do { key = "@direct_vector_" + std::to_string(directIndex++); }
-      while (alias.count(key));
+      while (vectorDeclarations.count(key));
       Alias entry{};
       entry.base = candidate.substr(0, candidate.size()-1);
       entry.allow_suffix = false;
-      alias.emplace(key, entry);
+      vectorDeclarations.emplace(key, entry);
       remainingCode += "\n";
     } else {
       if (!candidate.empty() && candidate.compare(0, 2, "//") != 0)
@@ -444,11 +447,10 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   // of unordered-map iteration and subsequent declaration normalization.
   const auto declarationAliases = alias;
 
-  // Vector declarations in VAR are configuration-only; aliases refer to
-  // the registered symbol, not to its dimension or initializer.
+  // Register only declarations found in the substituted executable source.
   const std::regex vectorDecl(
       R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\])?\s*(?::=\s*(.+))?\s*$)");
-  for (auto& item : alias) {
+  for (auto& item : vectorDeclarations) {
     auto& rhs = item.second.base;
     if ((rhs.compare(0, 7, "static.") != 0 && rhs.compare(0, 7, "global.") != 0) || (rhs.find('[') == std::string::npos && rhs.find('{') == std::string::npos)) continue;
     std::smatch match;
@@ -534,7 +536,7 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
     item.second.allow_suffix = false;
   }
 
-  std::string codeSubst = substituteWithSuffix(codeNoVar, alias);
+  std::string codeSubst = codeNoVar;
   std::cout << "Code (with variables substituted):" << "\n";
   std::cout << codeSubst;
 
@@ -1761,15 +1763,6 @@ ecmcPLCMain::parseVarBlock(const std::string& src, std::string& src_without_var_
     if (cut != std::string::npos) line.erase(cut);
     trimInplace(line);
     if (line.empty()) continue;
-    // Unaliased persistent declarations use the same syntax as source
-    // declarations. Inside VAR, scalar-fill initialization is unambiguous.
-    static const std::regex unaliasedVector(
-        R"(^\s*(?:static|global)\.[A-Za-z_][A-Za-z0-9_]*(?:\s*\[\s*[A-Za-z_0-9]+\s*\]\s*(?::=\s*.+)?|\s*:=\s*\{.*\})\s*;\s*$)");
-    if (std::regex_match(line, unaliasedVector)) {
-      std::string key = "@var_vector_" + std::to_string(p);
-      aliases[key] = {line.substr(0, line.rfind(';')), false};
-      continue;
-    }
     // need name : rhs ;
     size_t colon = line.find(':');
     size_t semi  = line.rfind(';');
