@@ -45,13 +45,22 @@ stubs = r'''
 #define ECMC_EC_F64 0
 #define asynParamFloat64Array 0
 struct VectorItem {
-  bool linkedToAsynClient() { return false; }
-  bool hasDataUpdatedCallbacks() { return false; }
-  void refreshParamRT(int) {}
-  void setAllowWriteToEcmc(bool) {}
+  bool linked = false, callback = false, writable = false;
+  int refreshes = 0, lastForce = -1;
+  uint8_t* data = nullptr;
+  size_t bytes = 0;
+  bool linkedToAsynClient() { return linked; }
+  bool hasDataUpdatedCallbacks() { return callback; }
+  void refreshParamRT(int force) { ++refreshes; lastForce = force; }
+  void setAllowWriteToEcmc(bool value) { writable = value; }
 };
 struct VectorPort {
-  VectorItem* addNewAvailParam(const char*, int, uint8_t*, size_t, int, double, int) { return nullptr; }
+  VectorItem item;
+  bool fail = false;
+  VectorItem* addNewAvailParam(const char*, int, uint8_t* data, size_t bytes, int, double, int) {
+    if (fail) return nullptr;
+    item.data = data; item.bytes = bytes; return &item;
+  }
 };
 void ecmcRtLoggerLogError(const char *, ...) {}
 int allowCallbackEpicsState = 1;
@@ -211,11 +220,37 @@ int main(int argc, char **argv) {
     f << "VAR\n N : 3;\n a : static.a[N] := {1,2,3};\n b : global.b[3] := 2;\nEND_VAR\n"
          "a[0]:=b[1];\n";
   }
+  VectorPort port;
   ecmcPLCMain vectors;
+  vectors.asynPortDriver_ = &port;
   assert(load(vectors) == 0);
   assert((vectors.task.vectors.at("static.a") == std::vector<double>{1,2,3}));
   assert((vectors.globalVectors_.at("global.b") == std::vector<double>{2,2,2}));
   assert(vectors.task.code.find("static.a[0]:=global.b[1];") != std::string::npos);
+  assert(port.item.writable && port.item.bytes == 3 * sizeof(double));
+  assert(port.item.data == reinterpret_cast<uint8_t*>(vectors.globalVectors_.at("global.b").data()));
+  vectors.execute(true);
+  assert(port.item.refreshes == 0);
+  port.item.linked = true;
+  vectors.execute(true);
+  assert(port.item.refreshes == 1);
+  port.item.linked = false;
+  port.item.callback = true;
+  vectors.execute(true);
+  assert(port.item.refreshes == 2);
+  port.item.callback = false;
+  vectors.execute(true);
+  assert(port.item.refreshes == 2);
+  reinterpret_cast<double*>(port.item.data)[1] = 42;
+  assert(vectors.globalVectors_.at("global.b")[1] == 42);
+  VectorPort failingPort;
+  failingPort.fail = true;
+  ecmcPLCMain registrationFailure;
+  registrationFailure.asynPortDriver_ = &failingPort;
+  assert(load(registrationFailure) == ERROR_ASYN_CREATE_PARAM_FAIL);
+  assert(registrationFailure.globalVectors_.empty());
+  assert(registrationFailure.globalVectorAsynItems_.empty());
+  assert(registrationFailure.enable.updates == 0);
   { std::ofstream f(filename); f << "VAR\n b : global.b[4];\nEND_VAR\n"; }
   assert(load(vectors) == ERROR_PLC_ADD_VARIABLE_FAIL);
   // Invalid declarations must not enable a fresh PLC or register storage.
