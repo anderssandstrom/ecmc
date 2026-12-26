@@ -1,0 +1,13 @@
+# Configuration-time scalar and vector initialization.
+VAR
+  N : 3;
+  gain : static.gain := 2;
+  offset : global.offset := 10;
+  weights : static.weights := {1,2,3};
+  buffer : global.buffer[N] := 5;
+  counter : static.counter := 0;
+  result : static.result;
+END_VAR
+counter += 1;
+result := gain * sum(weights) + offset;
+buffer[1] := result;
