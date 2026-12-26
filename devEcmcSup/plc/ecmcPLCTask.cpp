@@ -80,7 +80,6 @@ void ecmcPLCTask::initVars() {
   compiled_            = false;
   globalVariableCount_ = 0;
   localVariableCount_  = 0;
-  localWriteVariableCount_ = 0;
   readVariableCount_ = 0;
   globalWriteVariableCount_ = 0;
   inStartup_           = 1;
@@ -289,7 +288,6 @@ void ecmcPLCTask::rebuildVariableAccessLists() {
   for (int i = 0; i < localVariableCount_; ++i) {
     if (localArray_[i] && localArray_[i]->needsRead()) {
       readArray_[readVariableCount_++] = localArray_[i];
-      localWriteArray_[localWriteVariableCount_++] = localArray_[i];
     }
   }
   for (int i = 0; i < globalVariableCount_; ++i) {
