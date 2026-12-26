@@ -407,11 +407,11 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   // Vector declarations in VAR are configuration-only; aliases refer to
   // the registered symbol, not to its dimension or initializer.
   const std::regex vectorDecl(
-      R"(^\s*(vector\.[A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\]\s*(?::=\s*(.+))?\s*$)");
-  const std::regex vectorName(R"(^vector\.[A-Za-z_][A-Za-z0-9_]*$)");
+      R"(^\s*(static\.[A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\]\s*(?::=\s*(.+))?\s*$)");
+  const std::regex vectorName(R"(^static\.[A-Za-z_][A-Za-z0-9_]*$)");
   for (auto& item : alias) {
     auto& rhs = item.second.base;
-    if (rhs.compare(0, 7, "vector.") != 0) continue;
+    if (rhs.compare(0, 7, "static.") != 0 || rhs.find('[') == std::string::npos) continue;
     std::smatch match;
     if (std::regex_match(rhs, vectorName)) continue;
     if (!std::regex_match(rhs, match, vectorDecl))
@@ -993,7 +993,7 @@ int ecmcPLCMain::parseStatic(int plcIndex, const char *exprStr) {
     // Sanity check
     int nvals = sscanf(strStatic, ECMC_PLC_VAR_FORMAT, varName);
 
-    if (nvals == 1) {
+    if (nvals == 1 && !plcs_[plcIndex]->hasLocalVector(varName)) {
       int errorCode = plcs_[plcIndex]->addAndRegisterLocalVar(varName);
       if (errorCode) {
         free(strLocal);
