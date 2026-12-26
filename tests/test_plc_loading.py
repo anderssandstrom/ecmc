@@ -33,6 +33,7 @@ def task_method(signature):
 
 task_execute = task_method('int ecmcPLCTask::execute(bool ecOK)')
 access_rebuild = task_method('void ecmcPLCTask::rebuildVariableAccessLists()')
+global_registration = task_method('int ecmcPLCTask::registerGlobalVector(')
 static_registration = task_method('int ecmcPLCTask::addAndRegisterVector(')
 static_destructor = task_method('ecmcPLCTask::~ecmcPLCTask()').replace('~ecmcPLCTask', '~StaticTask')
 refresh_start = task_source.index('  // No array refresh or data copy for vectors without subscribers.')
@@ -137,10 +138,19 @@ struct ecmcPlcProfile {
 };
 struct FakeExpression {
   void refresh() { scanTrace.push_back(9); }
-  bool addVector(const std::string&, double*, size_t) { return false; }
+  bool failAllocation = false, reject = false;
+  double* bound = nullptr;
+  bool addVector(const std::string&, double* data, size_t) {
+    if (reject) return true;
+    bound = data;
+    if (failAllocation) throw std::bad_alloc();
+    return false;
+  }
 };
 struct StaticTask {
   FakeExpression* exprtk_ = new FakeExpression;
+  std::map<std::string, double*> globalVectorBindings_;
+  int registerGlobalVector(const std::string&, std::vector<double>&);
   std::map<std::string, std::vector<double>> vectors_;
   std::vector<VectorItem*> vectorAsynItems_;
   VectorPort* asynPortDriver_ = nullptr;
@@ -255,6 +265,31 @@ int main(int argc, char **argv) {
     assert(!task.compiled_ && task.error == ERROR_ASYN_CREATE_PARAM_FAIL);
     assert(task.vectorAsynItems_.empty());
     assert(task.vectors_.at("static.failed").size() == 2);
+    scanTrace.clear();
+    task.execute(true);
+    assert(scanTrace.empty());
+  }
+  {
+    StaticTask task;
+    task.exprtk_->failAllocation = true;
+    assert(task.addAndRegisterVector("static.alloc", {1,2}) == ERROR_MAIN_EXCEPTION);
+    assert(!task.compiled_ && task.error == ERROR_MAIN_EXCEPTION);
+    assert(task.exprtk_->bound == task.vectors_.at("static.alloc").data());
+    scanTrace.clear();
+    task.execute(true);
+    assert(scanTrace.empty());
+  }
+  {
+    std::vector<double> storage{1,2,3};
+    StaticTask task;
+    task.exprtk_->reject = true;
+    assert(task.registerGlobalVector("global.alloc", storage) == ERROR_PLC_ADD_VARIABLE_FAIL);
+    assert(task.globalVectorBindings_.empty());
+    task.exprtk_->reject = false;
+    task.exprtk_->failAllocation = true;
+    assert(task.registerGlobalVector("global.alloc", storage) == ERROR_MAIN_EXCEPTION);
+    assert(!task.compiled_ && task.error == ERROR_MAIN_EXCEPTION);
+    assert(task.exprtk_->bound == storage.data());
     scanTrace.clear();
     task.execute(true);
     assert(scanTrace.empty());
@@ -557,7 +592,7 @@ int main(int argc, char **argv) {
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
-    (path / 'test.cpp').write_text(constants + '\n' + stubs + checks + cls + implementation + scalar_refresh + task_execute + access_rebuild + static_registration + static_destructor + static_refresh + tests)
+    (path / 'test.cpp').write_text(constants + '\n' + stubs + checks + cls + implementation + scalar_refresh + task_execute + access_rebuild + static_registration + global_registration + static_destructor + static_refresh + tests)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-Wall', '-Wextra',
                     '-Werror', str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test'), directory], check=True)
