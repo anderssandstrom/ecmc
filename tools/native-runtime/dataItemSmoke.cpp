@@ -119,6 +119,8 @@ int main() {
   auto view = item.getArrayAccess();
   if (!view || !view->valid() || view->data != arrayPtr) return 21;
   if (item.refreshParamRT(0, size_t(0)) || view->bytes != 0 || !view->valid()) return 22;
+  if (item.refreshParamRT(0, sizeof(uint32_t)) ||
+      static_cast<ecmcDataItem &>(item).getDataAccess()) return 33;
   if (item.refreshParamRT(0, sizeof(array)) || view->bytes != sizeof(array)) return 23;
   item.setAllowWriteToEcmc(true);
   uint32_t replacementArray[] = {7, 8, 9};
@@ -146,6 +148,23 @@ int main() {
   auto textView = text.getArrayAccess();
   if (text.publishStaticRT((const uint8_t *)second, sizeof(second)-1) ||
       textView->data != (const uint8_t *)second || textView->bytes != sizeof(second)-1) return 31;
+  if (text.publishStaticRT((const uint8_t *)first, 1) ||
+      static_cast<ecmcDataItem &>(text).getDataAccess() ||
+      text.publishStaticRT((const uint8_t *)second, sizeof(second)-1)) return 34;
+  struct AlarmObservation { ecmcNativeDataItem *item; int calls; bool coherent; } alarm{&text, 0, true};
+  text.setAlarmCallback([](int status, int severity, void *context) {
+    auto &a = *static_cast<AlarmObservation *>(context);
+    ++a.calls;
+    a.coherent = a.coherent && a.item->getAlarmStatus() == status &&
+                 a.item->getAlarmSeverity() == severity;
+  }, &alarm);
+  text.setAlarmParam(1, 2);
+  text.setAlarmParam(1, 2);
+  text.setAlarmParam(1, 3);
+  if (alarm.calls != 2 || !alarm.coherent) return 35;
+  text.setAlarmCallback(nullptr, nullptr);
+  text.setAlarmParam(0, 0);
+  if (alarm.calls != 2 || text.getAlarmStatus() || text.getAlarmSeverity()) return 36;
   text.setAllowWriteToEcmc(true);
   if (!text.writeNative((const uint8_t *)second, sizeof(second)-1)) return 32;
   return 0;

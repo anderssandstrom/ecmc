@@ -17,3 +17,16 @@ POSIX services. The trajectory executable's synchronous prototype logger is
 used only by that small test; the full core links the production logger. The
 full-core test suite includes these tests as well as production integration and
 live cyclic-loop tests. Neither suite qualifies hardware or RT timing parity.
+
+Native variable-length and static-rebinding parameters expose array descriptors
+only, even when their current extent is one element. This prevents a cached
+scalar descriptor from freezing subsequent length or address changes. Alarm
+observers can register one synchronous callback per native parameter using
+`setAlarmCallback`; callbacks run only when status or severity changes and must
+obey the publishing thread's RT constraints. Registration/removal requires the
+same cyclic exclusion as data callbacks. No queue or extra storage copy is added.
+
+The production smoke test also exercises a simulated SDO registration collision,
+checks rollback preserves the pre-existing parameter, and retries successfully.
+Constructor allocation failures remove native diagnostic registrations before
+freeing their backing storage.

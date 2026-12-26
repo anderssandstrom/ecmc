@@ -228,6 +228,9 @@ void ecmcDataItem::invalidateDataBindings() {
 }
 
 std::shared_ptr<ecmcDataAccess> ecmcDataItem::getDataAccess() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (!scalarAccessAllowed_) return nullptr;
+#endif
   if (!dataAccess_) {
     auto access = std::make_shared<ecmcDataAccess>();
     if (!ecmcDataAccess::bind(*this, nullptr, 0, access.get())) return nullptr;

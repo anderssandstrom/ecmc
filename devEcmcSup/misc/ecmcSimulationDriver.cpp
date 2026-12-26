@@ -37,6 +37,9 @@ public:
       read_(array ? bytes : sizeof(uint64_t), 0),
       write_(array ? bytes : sizeof(uint64_t), 0) {
     if (!port_) return;
+#ifdef ECMC_NATIVE_RUNTIME
+    try {
+#endif
     const std::string base = "ec" + std::to_string(master) + ".s" +
       std::to_string(slave) + ".sdo." + alias;
     value_ = add(base + ".value", array ? ecmcBackendInt8Array : ecmcBackendInt32,
@@ -55,10 +58,10 @@ public:
       readBytes_ = static_cast<int32_t>(bytes);
       bytesParam_ = add(base + ".bytes", ecmcBackendInt32,
                         reinterpret_cast<uint8_t *>(&readBytes_), sizeof(readBytes_), false);
-      writeValue_->setExeCmdFunctPtr(writeArray, this);
     }
     if (!value_ || !error_ || !readCmd_ || !writeCmd_ || !busy_ ||
         (array && (!writeValue_ || !bytesParam_))) throw std::bad_alloc();
+    if (array) writeValue_->setExeCmdFunctPtr(writeArray, this);
     value_->setEcmcDataSize(array ? bytes : bytes_);
     value_->setEcmcBitCount(bytes_ * 8);
     if (!array) {
@@ -71,8 +74,17 @@ public:
     }
     readCmd_->setExeCmdFunctPtr(readCommand, this);
     writeCmd_->setExeCmdFunctPtr(writeCommand, this);
+#ifdef ECMC_NATIVE_RUNTIME
+    } catch (...) {
+      releaseParameters();
+      throw;
+    }
+#endif
   }
-  ~ecmcSimulationAsyncSDO() {
+  ~ecmcSimulationAsyncSDO() { releaseParameters(); }
+
+private:
+  void releaseParameters() {
     for (auto *item : {value_, error_, readCmd_, writeCmd_, busy_, writeValue_, bytesParam_}) {
 #ifdef ECMC_NATIVE_RUNTIME
       if (port_) port_->removeItem(item);
@@ -130,6 +142,9 @@ private:
 ecmcSimulationDriver::ecmcSimulationDriver(int id, ecmcBackendPort *port)
   : id_(id), port_(port), healthy_(std::make_shared<int>(1)) {
   if (port_) {
+#ifdef ECMC_NATIVE_RUNTIME
+    try {
+#endif
     const std::string name = "ec" + std::to_string(id_) + ".simulation.healthy";
     healthParameter_ = port_->addNewAvailParam(name.c_str(), ecmcBackendInt32,
       reinterpret_cast<uint8_t *>(healthy_.get()), sizeof(int), ECMC_EC_S32, 0);
@@ -146,6 +161,13 @@ ecmcSimulationDriver::ecmcSimulationDriver(int id, ecmcBackendPort *port)
     registerDiagnostic(prefix + "memmapcounter", &memmapCount_);
     registerDiagnostic(prefix + "dom0.domainstatus", &domainStatus_);
     registerDiagnostic(prefix + "dom0.domainfailcountertotal", &failedCycles_);
+#ifdef ECMC_NATIVE_RUNTIME
+    } catch (...) {
+      port_->removeItem(healthParameter_);
+      for (auto *parameter : diagnosticParameters_) port_->removeItem(parameter);
+      throw;
+    }
+#endif
   }
 }
 
@@ -160,7 +182,16 @@ int ecmcSimulationDriver::registerDiagnostic(const std::string &name, uint32_t *
   parameter->addSupportedAsynType(ecmcBackendUInt32Digital);
   parameter->setAllowWriteToEcmc(false);
   parameter->refreshParam(1);
+#ifdef ECMC_NATIVE_RUNTIME
+  try {
+    diagnosticParameters_.push_back(parameter);
+  } catch (...) {
+    port_->removeItem(parameter);
+    throw;
+  }
+#else
   diagnosticParameters_.push_back(parameter);
+#endif
   return 0;
 }
 

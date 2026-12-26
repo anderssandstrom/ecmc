@@ -1,4 +1,5 @@
 #include "ecmcNativePort.h"
+#include "ecmcSimulationDriver.h"
 #include "ecmcNativeDiagnostics.h"
 #include "ecmcNativePVTReadback.h"
 #include "ecmcRtLoggerPortDriver.h"
@@ -26,6 +27,23 @@ int main() {
   // started: exercise real configuration, motion and PLC code without hardware.
   static ecmcNativePort port;
   CHECK(ecmcInit(&port) == 0);
+  // A name collision must roll back only this failed SDO registration.
+  uint8_t collisionStorage[8]{};
+  auto *collision = port.add("ec4.s1.sdo.payload.writevalue", collisionStorage,
+                             sizeof(collisionStorage), ECMC_EC_U8);
+  CHECK(collision);
+  {
+    ecmcSimulationDriver simulation(4, &port);
+    CHECK(simulation.addDevice(0, 1, 0, 0) == 0);
+    CHECK(simulation.addSDOAsync(1, 0x2000, 0, ECMC_EC_U8, "payload", 8) != 0);
+    CHECK(port.find("ec4.s1.sdo.payload.writevalue") == collision);
+    CHECK(!port.find("ec4.s1.sdo.payload.value"));
+    CHECK(!port.find("ec4.s1.sdo.payload.bytes"));
+    CHECK(port.removeItem(collision));
+    CHECK(simulation.addSDOAsync(1, 0x2000, 0, ECMC_EC_U8, "payload", 8) == 0);
+  }
+  CHECK(!port.find("ec4.s1.sdo.payload.value"));
+  CHECK(!port.find("ec4.s1.sdo.payload.writevalue"));
   CHECK(command("Cfg.CreateAxis(1,2)"));
   CHECK(command("Cfg.CreatePLC(0)"));
   char expression[] = "static.counter:=static.counter+1;";

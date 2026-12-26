@@ -119,6 +119,7 @@ protected:
   std::shared_ptr<ecmcDataAccess> dataAccess_;
 #ifdef ECMC_NATIVE_RUNTIME
   std::shared_ptr<ecmcArrayAccess> arrayAccess_;
+  bool scalarAccessAllowed_ = true;
 #endif
   ecmcDataItemInfo dataItem_;
   int checkIntRange_;

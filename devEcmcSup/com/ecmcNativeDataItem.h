@@ -21,6 +21,7 @@ public:
   bool enableVariableLength() {
     if (dataAccess_ || !dataItem_.data || !ecmcMaxSize_) return false;
     variableLength_ = true;
+    scalarAccessAllowed_ = false;
     return true;
   }
   // Configuration opt-in for read-only, process-lifetime storage (for
@@ -29,6 +30,7 @@ public:
   bool enableStaticRebinding() {
     if (getAllowWriteToEcmc() || dataAccess_) return false;
     staticRebinding_ = true;
+    scalarAccessAllowed_ = false;
     return true;
   }
   int publishStaticRT(const uint8_t *data, size_t bytes) {
@@ -77,10 +79,18 @@ public:
   }
 
   // Metadata is accessed under the same exclusion contract as data storage.
-  // External alarm-change notifications will be integrated separately.
+  // Register under cyclic exclusion. Notifications run synchronously on the
+  // publishing thread, with the same RT constraints as data callbacks.
+  using AlarmCallback = void (*)(int, int, void *);
+  void setAlarmCallback(AlarmCallback callback, void *context) {
+    alarmCallback_ = callback;
+    alarmContext_ = context;
+  }
   ecmcBackendStatus setAlarmParam(int alarm, int severity) {
+    if (alarmStatus_ == alarm && alarmSeverity_ == severity) return ecmcBackendSuccess;
     alarmStatus_ = alarm;
     alarmSeverity_ = severity;
+    if (alarmCallback_) alarmCallback_(alarm, severity, alarmContext_);
     return ecmcBackendSuccess;
   }
   int getAlarmStatus() const { return alarmStatus_; }
@@ -161,6 +171,8 @@ private:
   bool staticRebinding_ = false;
   std::array<ecmcBackendParamType, 16> supported_{};
   size_t supportedCount_ = 0;
+  AlarmCallback alarmCallback_ = nullptr;
+  void *alarmContext_ = nullptr;
   int alarmStatus_ = 0;
   int alarmSeverity_ = 0;
   Command command_ = nullptr;
