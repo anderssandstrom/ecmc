@@ -410,6 +410,15 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   auto alias = parseVarBlock(ssCode.str(),codeNoVar);
 
   std::unordered_map<std::string, Alias> vectorDeclarations;
+  std::vector<std::pair<std::string, double>> pendingScalars;
+  struct PendingVector {
+    std::string name;
+    std::vector<double> values;
+    bool initialized;
+    PendingVector(const std::string& n, std::vector<double>&& v, bool i)
+        : name(n), values(std::move(v)), initialized(i) {}
+  };
+  std::vector<PendingVector> pendingVectors;
   const std::regex initializedAlias(
       R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\])?\s*(?::=\s*(.+))?\s*$)");
   for (auto& item : alias) {
@@ -431,22 +440,7 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
       const double value = std::strtod(init.c_str(), &end);
       if (end == init.c_str() || *end || !std::isfinite(value))
         return ERROR_PLC_ADD_VARIABLE_FAIL;
-      ecmcPLCDataIF* data = nullptr;
-      int error = 0;
-      if (name.compare(0, 7, "global.") == 0) {
-        findGlobalDataIF(name.c_str(), &data);
-        if (data || globalVectors_.count(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
-        error = parseGlobal(plcIndex, name.c_str());
-        if (!error) findGlobalDataIF(name.c_str(), &data);
-      } else {
-        if (plcs_[plcIndex]->findBindingVariable(name.c_str()) ||
-            plcs_[plcIndex]->hasLocalVector(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
-        error = parseStatic(plcIndex, name.c_str());
-        if (!error) data = plcs_[plcIndex]->findBindingVariable(name.c_str());
-      }
-      if (error) return error;
-      if (!data) return ERROR_PLC_ADD_VARIABLE_FAIL;
-      data->setData(value);
+      pendingScalars.emplace_back(name, value);
     } else {
       vectorDeclarations.emplace(item.first, item.second);
     }
@@ -544,13 +538,76 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
         std::fill(values.begin(), values.end(), value);
       }
     }
+    pendingVectors.emplace_back(name, std::move(values), match[3].matched);
+    rhs = name;
+    item.second.allow_suffix = false;
+  }
+
+  // Validate all declarations before registering any storage.
+  std::unordered_map<std::string, size_t> declared;
+  for (const auto& entry : pendingScalars) {
+    const auto& name = entry.first;
+    if (!declared.emplace(name, 0).second) return ERROR_PLC_ADD_VARIABLE_FAIL;
+    ecmcPLCDataIF* data = nullptr;
+    if (name.compare(0, 7, "global.") == 0) {
+      findGlobalDataIF(name.c_str(), &data);
+      if (data || globalVectors_.count(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+    } else if (plcs_[plcIndex]->findBindingVariable(name.c_str()) ||
+               plcs_[plcIndex]->hasLocalVector(name)) {
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+  }
+  for (const auto& entry : pendingVectors) {
+    const auto& name = entry.name;
+    auto inserted = declared.emplace(name, entry.values.size());
+    if (!inserted.second) {
+      // Repeated declarations without initializers are only allowed for
+      // matching global storage already declared elsewhere, not this file.
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+    if (name.compare(0, 7, "global.") == 0) {
+      ecmcPLCDataIF* scalar = nullptr;
+      findGlobalDataIF(name.c_str(), &scalar);
+      if (scalar) return ERROR_PLC_ADD_VARIABLE_FAIL;
+      auto existing = globalVectors_.find(name);
+      if (existing != globalVectors_.end() &&
+          (existing->second.size() != entry.values.size() || entry.initialized))
+        return ERROR_PLC_ADD_VARIABLE_FAIL;
+    } else if (plcs_[plcIndex]->findBindingVariable(name.c_str()) ||
+               plcs_[plcIndex]->hasLocalVector(name)) {
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+  }
+  for (const auto& entry : pendingScalars) {
+    const auto& name = entry.first;
+    const double value = entry.second;
+      ecmcPLCDataIF* data = nullptr;
+      int error = 0;
+      if (name.compare(0, 7, "global.") == 0) {
+        findGlobalDataIF(name.c_str(), &data);
+        if (data || globalVectors_.count(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+        error = parseGlobal(plcIndex, name.c_str());
+        if (!error) findGlobalDataIF(name.c_str(), &data);
+      } else {
+        if (plcs_[plcIndex]->findBindingVariable(name.c_str()) ||
+            plcs_[plcIndex]->hasLocalVector(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+        error = parseStatic(plcIndex, name.c_str());
+        if (!error) data = plcs_[plcIndex]->findBindingVariable(name.c_str());
+      }
+      if (error) return error;
+      if (!data) return ERROR_PLC_ADD_VARIABLE_FAIL;
+      data->setData(value);
+  }
+  for (auto& entry : pendingVectors) {
+    const auto& name = entry.name;
+    auto& values = entry.values;
     if (name.compare(0, 7, "global.") == 0) {
       ecmcPLCDataIF* scalar = nullptr;
       findGlobalDataIF(name.c_str(), &scalar);
       if (scalar) return ERROR_PLC_ADD_VARIABLE_FAIL;
       auto existing = globalVectors_.find(name);
       if (existing != globalVectors_.end()) {
-        if (existing->second.size() != values.size() || match[3].matched)
+        if (existing->second.size() != values.size() || entry.initialized)
           return ERROR_PLC_ADD_VARIABLE_FAIL;
       } else {
         globalVectorAsynItems_.reserve(globalVectors_.size() + 1);
@@ -575,8 +632,7 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
       const int vectorError = plcs_[plcIndex]->addAndRegisterVector(name, values);
       if (vectorError) return vectorError;
     }
-    rhs = name;
-    item.second.allow_suffix = false;
+
   }
 
   std::string codeSubst = codeNoVar;
