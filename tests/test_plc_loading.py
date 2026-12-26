@@ -444,6 +444,20 @@ int main(int argc, char **argv) {
   assert(direct.task.code.find("static.weights[1] := 5;") != std::string::npos);
   assert(direct.task.code.find("static.scalar := 7;") != std::string::npos);
   assert(direct.task.code.find("{1,2,3}") == std::string::npos);
+  {
+    std::ofstream f(filename);
+    f << "VAR\n N : 3;\n static.weights := {1,2,3};\n"
+         " global.positions[N] := 4;\n static.history[N];\n"
+         " aliasWeights : static.other := {7,8};\nEND_VAR\n"
+         "static.weights[0] := aliasWeights[1];\n";
+  }
+  ecmcPLCMain blockVectors;
+  assert(load(blockVectors) == 0);
+  assert((blockVectors.task.vectors.at("static.weights") == std::vector<double>{1,2,3}));
+  assert((blockVectors.task.vectors.at("static.history") == std::vector<double>{0,0,0}));
+  assert((blockVectors.globalVectors_.at("global.positions") == std::vector<double>{4,4,4}));
+  assert((blockVectors.task.vectors.at("static.other") == std::vector<double>{7,8}));
+  assert(blockVectors.task.code.find("static.weights[0] := static.other[1];") != std::string::npos);
   puts("PLC loading: files, indices, aliases, comments, append errors, enable and reload passed.");
 }
 '''
