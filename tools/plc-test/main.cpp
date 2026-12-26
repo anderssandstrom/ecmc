@@ -7,6 +7,9 @@
 #include "ecmcEc.h"
 #include "ecmcAxisVirt.h"
 #include <chrono>
+#include <cstdlib>
+#include <new>
+#include <algorithm>
 #include <cmath>
 #include <csignal>
 #include <filesystem>
@@ -18,6 +21,22 @@
 #include <sstream>
 #include <stdexcept>
 #include <unistd.h>
+
+// Test executable only: count ordinary C++ heap allocations on this thread.
+static thread_local bool countAllocations = false;
+static thread_local size_t allocationCount = 0;
+void* operator new(size_t size) {
+  if (void* p = std::malloc(size ? size : 1)) {
+    if (countAllocations) ++allocationCount;
+    return p;
+  }
+  throw std::bad_alloc();
+}
+void* operator new[](size_t size) { return ::operator new(size); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
+void operator delete[](void* p, size_t) noexcept { std::free(p); }
 
 asynUser *pPrintOutAsynUser = nullptr;
 unsigned int debug_print_flags = 0;
@@ -369,6 +388,29 @@ class Context {
           count(a, 3);
           if (!variables_.count(a[1])) fail("unknown variable: " + a[1]);
           variables_.at(a[1]) = number(a[2]);
+        } else if (command == "qualify") {
+          count(a, 2);
+          if (!compiled_) fail("qualify requires a compiled plc");
+          const int cycles = integer(a[1], 1, 1000000);
+          allocationCount = 0;
+          countAllocations = true;
+          try {
+            for (int i = 0; i < cycles; ++i) expression_.refresh();
+          } catch (...) {
+            countAllocations = false;
+            throw;
+          }
+          countAllocations = false;
+          double maxNs = 0;
+          for (int i = 0; i < cycles; ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            expression_.refresh();
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            maxNs = std::max(maxNs, std::chrono::duration<double, std::nano>(elapsed).count());
+          }
+          std::cout << "QUALIFY allocations " << allocationCount
+                    << " max_ns " << maxNs << "\n";
+          runs += 2 * cycles;
         } else if (command == "benchmark") {
           count(a, 2);
           if (!compiled_) fail("benchmark requires a compiled plc");
