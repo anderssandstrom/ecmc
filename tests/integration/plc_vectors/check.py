@@ -69,6 +69,25 @@ def main():
                             break
                     require(matches(get(root + name), target), "Readback mismatch: " + name)
                 print("PASS scalar, static array, shared global array and CA monitors:", value)
+            # The PLC owns element 1; array writes must reach the other
+            # elements without breaking the continuously updated element.
+            for name, payload, expected, restore in (
+                ("Static", (11, 99, -13), (11, value, -13), (1, value, 3)),
+                ("Global", (-21, 99, 23), (-21, value + 1, 23), (4, value + 1, 6)),
+            ):
+                output = pv(root + name + "Write")
+                require(output.write_access, name + " array not writable")
+                try:
+                    require(output.put(list(payload), wait=True, timeout=args.timeout) == 1,
+                            name + " array write failed")
+                    deadline = time.monotonic() + args.timeout
+                    while not matches(get(root + name), expected):
+                        require(time.monotonic() < deadline, name + " array write readback mismatch")
+                        time.sleep(.05)
+                    print("PASS direct array write:", name)
+                finally:
+                    require(output.put(list(restore), wait=True, timeout=args.timeout) == 1,
+                            name + " array restore failed")
         finally:
             require(source.put(original, wait=True, timeout=args.timeout) == 1,
                     "Could not restore input")
