@@ -97,6 +97,33 @@ with tempfile.TemporaryDirectory() as directory:
                  'var v[3] := {1,2,3}; global.x := sum(v);')
     assert result.returncode == 0, result.stdout + result.stderr
 
+    # Compare identical per-scan work, excluding compile and process startup.
+    # Report timings rather than enforcing a noisy shared-CI speed ratio.
+    import re
+    import statistics
+    for size in (16, 256, 4096):
+        timings = {'static': [], 'native': []}
+        for repeat in range(3):
+            for mode in (('static', 'native') if repeat % 2 == 0 else ('native', 'static')):
+                name = 'static.v' if mode == 'static' else 'v'
+                declaration = '' if mode == 'static' else f'var v[{size}] := 2; '
+                registration = f'vector static.v {size} 2\n' if mode == 'static' else ''
+                code = declaration + f'{name}[0] := global.x; global.y := sum({name});'
+                body = ('var global.x 3\nvar global.y 0\n' + registration +
+                        'plc logic.plc\nrun 100\nbenchmark 20000\n' +
+                        f'expect global.y {2 * size + 1}')
+                result = run(case(body), code, timeout=30)
+                assert result.returncode == 0, result.stdout + result.stderr
+                match = re.search(r'BENCHMARK ns/scan ([0-9.eE+-]+)', result.stdout)
+                assert match, result.stdout
+                timing = float(match.group(1))
+                assert 0 < timing < float('inf'), timing
+                timings[mode].append(timing)
+        static = statistics.median(timings['static'])
+        native = statistics.median(timings['native'])
+        print(f'PLC vector benchmark N={size}: static={static:.1f} ns/scan, '
+              f'native={native:.1f} ns/scan, native/static={native/static:.2f}x')
+
     for suite in ('', 'case missing_end\n', 'run 1\n',
                   'case same\nend\ncase same\nend\n'):
         result = run(suite)
