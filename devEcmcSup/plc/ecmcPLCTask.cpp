@@ -175,8 +175,13 @@ int ecmcPLCTask::registerGlobalVector(
     const std::string& name, std::vector<double>& storage) {
   if (!exprtk_ || storage.empty() || name.compare(0, 7, "global.") != 0)
     return ERROR_PLC_ADD_VARIABLE_FAIL;
-  return exprtk_->addVector(name, storage.data(), storage.size())
-      ? ERROR_PLC_ADD_VARIABLE_FAIL : 0;
+  auto bound = globalVectorBindings_.find(name);
+  if (bound != globalVectorBindings_.end())
+    return bound->second == storage.data() ? 0 : ERROR_PLC_ADD_VARIABLE_FAIL;
+  if (exprtk_->addVector(name, storage.data(), storage.size()))
+    return ERROR_PLC_ADD_VARIABLE_FAIL;
+  globalVectorBindings_.emplace(name, storage.data());
+  return 0;
 }
 
 int ecmcPLCTask::addAndRegisterVector(
