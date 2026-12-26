@@ -27,6 +27,7 @@ constants = '#define ERROR_PLC_DATA_SOURCE_BOUND 0x20511\n' + '\n'.join(line for
 checks = header[header.index('#define ERROR_PLCS_INDEX_OUT_OF_RANGE'):header.index('class ecmcPLCMain')]
 stubs = r'''
 #include <cassert>
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <iostream>
