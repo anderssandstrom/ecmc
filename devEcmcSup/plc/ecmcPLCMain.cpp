@@ -383,6 +383,7 @@ int ecmcPLCMain::appendExprLine(int plcIndex, const char *expr) {
 int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   CHECK_PLC_RETURN_IF_ERROR(plcIndex)
   if (plcs_[plcIndex]->hasDataBindings()) return ERROR_PLC_DATA_SOURCE_BOUND;
+  try {
   std::ifstream plcFile;
   plcFile.open(fileName);
 
@@ -611,10 +612,12 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
           return ERROR_PLC_ADD_VARIABLE_FAIL;
       } else {
         globalVectorAsynItems_.reserve(globalVectors_.size() + 1);
+        // Construct the parameter name before publishing backing storage.
+        const std::string paramName = asynPortDriver_
+            ? std::string(ECMC_PLCS_DATA_STR) + "." + name : std::string();
         auto inserted = globalVectors_.emplace(name, std::move(values));
         auto& storage = inserted.first->second;
         if (asynPortDriver_) {
-          const std::string paramName = std::string(ECMC_PLCS_DATA_STR) + "." + name;
           auto* param = asynPortDriver_->addNewAvailParam(
               paramName.c_str(), asynParamFloat64Array,
               reinterpret_cast<uint8_t*>(storage.data()),
@@ -683,6 +686,12 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   }
 
   return 0;
+  } catch (const std::bad_alloc&) {
+    // Configuration only. Preserve any storage already published to
+    // ExprTk/asyn and prevent the partially loaded PLC from running.
+    setEnable(plcIndex, 0);
+    return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_MAIN_EXCEPTION);
+  }
 }
 
 int ecmcPLCMain::clearExpr(int plcIndex) {
