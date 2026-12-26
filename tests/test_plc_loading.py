@@ -372,7 +372,7 @@ int main(int argc, char **argv) {
   assert(load(empty) == 0 && empty.task.code.empty() && empty.enable.value == 1);
   {
     std::ofstream f(filename);
-    f << "VAR\n N : 3;\n a : static.a[N] := {1,2,3};\n b : global.b[3] := 2;\nEND_VAR\n"
+    f << "VAR\n N : 3;\n a : static.a;\n b : global.b;\nEND_VAR\na[N] := {1,2,3};\nb[3] := {2,2,2};\n"
          "a[0]:=b[1];\n";
   }
   VectorPort port;
@@ -406,25 +406,25 @@ int main(int argc, char **argv) {
   assert(registrationFailure.globalVectors_.empty());
   assert(registrationFailure.globalVectorAsynItems_.empty());
   assert(registrationFailure.enable.updates == 0);
-  { std::ofstream f(filename); f << "VAR\n b : global.b[4];\nEND_VAR\n"; }
+  { std::ofstream f(filename); f << "global.b[4];\n"; }
   assert(load(vectors) == ERROR_PLC_ADD_VARIABLE_FAIL);
   // Invalid declarations must not enable a fresh PLC or register storage.
   for (const char* declaration : {
-      "a : static.a[0];",
-      "a : static.a[1000001];",
-      "a : static.a[UNKNOWN];",
-      "a : static.a[2] := {1};",
-      "a : static.a[2] := {1,2,3};",
-      "a : static.a[2] := {1,2,};",
-      "a : static.a[2] := nan;",
-      "a : global.a[2] := inf;"}) {
-    { std::ofstream f(filename); f << "VAR\n" << declaration << "\nEND_VAR\n"; }
+      "static.a[0];",
+      "static.a[1000001];",
+      "static.a[UNKNOWN];",
+      "static.a[2] := {1};",
+      "static.a[2] := {1,2,3};",
+      "static.a[2] := {1,2,};",
+      "static.a[2] := {nan,0};",
+      "global.a[2] := {inf,0};"}) {
+    { std::ofstream f(filename); f << declaration << "\n"; }
     ecmcPLCMain invalid;
     assert(load(invalid) == ERROR_PLC_ADD_VARIABLE_FAIL);
     assert(invalid.enable.updates == 0);
     assert(invalid.task.vectors.empty() && invalid.globalVectors_.empty());
   }
-  { std::ofstream f(filename); f << "VAR\n a : static.a[3];\nEND_VAR\n"; }
+  { std::ofstream f(filename); f << "static.a[3];\n"; }
   ecmcPLCMain zero;
   assert(load(zero) == 0);
   assert((zero.task.vectors.at("static.a") == std::vector<double>{0,0,0}));
@@ -446,10 +446,12 @@ int main(int argc, char **argv) {
   assert(direct.task.code.find("{1,2,3}") == std::string::npos);
   {
     std::ofstream f(filename);
-    f << "VAR\n N : 3;\n static.weights := {1,2,3};\n"
-         " global.positions[N] := 4;\n static.history[N];\n"
-         " aliasWeights : static.other := {7,8};\nEND_VAR\n"
-         "static.weights[0] := aliasWeights[1];\n";
+    f << "VAR\n N : 3;\n weights : static.weights;\n"
+         " positions : global.positions;\n history : static.history;\n"
+         " aliasWeights : static.other;\nEND_VAR\n"
+         "weights := {1,2,3};\npositions[N] := {4,4,4};\n"
+         "history[N];\naliasWeights := {7,8};\n"
+         "weights[0] := aliasWeights[1];\n";
   }
   ecmcPLCMain blockVectors;
   assert(load(blockVectors) == 0);
