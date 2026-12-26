@@ -417,12 +417,10 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   // the registered symbol, not to its dimension or initializer.
   const std::regex vectorDecl(
       R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\]\s*(?::=\s*(.+))?\s*$)");
-  const std::regex vectorName(R"(^static\.[A-Za-z_][A-Za-z0-9_]*$)");
   for (auto& item : alias) {
     auto& rhs = item.second.base;
     if ((rhs.compare(0, 7, "static.") != 0 && rhs.compare(0, 7, "global.") != 0) || rhs.find('[') == std::string::npos) continue;
     std::smatch match;
-    if (std::regex_match(rhs, vectorName)) continue;
     if (!std::regex_match(rhs, match, vectorDecl))
       return ERROR_PLC_ADD_VARIABLE_FAIL;
     const std::string name = match[1].str();
