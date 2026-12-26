@@ -174,11 +174,27 @@ int ecmcPLCTask::addAndRegisterVector(
     return ERROR_PLC_ADD_VARIABLE_FAIL;
   }
   try {
+    vectorAsynItems_.reserve(vectors_.size() + 1);
     auto entry = vectors_.emplace(name, initialValues);
     auto& storage = entry.first->second;
     if (exprtk_->addVector(name, storage.data(), storage.size())) {
       vectors_.erase(entry.first);
       return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+    if (asynPortDriver_) {
+      const std::string prefix = std::string(ECMC_PLCS_DATA_STR) + "." +
+          (plcIndex_ < ECMC_MAX_PLCS
+            ? std::string(ECMC_PLC_DATA_STR) + std::to_string(plcIndex_)
+            : std::string(ECMC_AX_STR) + std::to_string(plcIndex_ - ECMC_MAX_PLCS));
+      const std::string paramName = prefix + "." + name;
+      auto* item = asynPortDriver_->addNewAvailParam(
+          paramName.c_str(), asynParamFloat64Array,
+          reinterpret_cast<uint8_t*>(storage.data()),
+          storage.size() * sizeof(double), ECMC_EC_F64,
+          plcScanTimeInSecs_ * 1000.0, false);
+      if (!item) return ERROR_ASYN_CREATE_PARAM_FAIL;
+      item->setAllowWriteToEcmc(true);
+      vectorAsynItems_.push_back(item);
     }
   } catch (const std::bad_alloc&) {
     return ERROR_MAIN_EXCEPTION;
@@ -317,6 +333,12 @@ int ecmcPLCTask::execute(bool ecOK) {
       // Update globals "centrally2 in ecmcPLCMain
       // to get asyn sample rate correct.
     }
+  }
+
+  // No array refresh or data copy for vectors without subscribers.
+  for (auto* item : vectorAsynItems_) {
+    if (item->linkedToAsynClient() || item->hasDataUpdatedCallbacks())
+      item->refreshParamRT(0);
   }
 
   if (profileActive) profileTimes[3] = ecmcPlcProfile::Clock::now();
