@@ -31,6 +31,7 @@ def task_method(signature):
     start = task_source.index(signature)
     return task_source[start:task_source.index('\n}', start) + 2].replace('ecmcPLCTask::', 'StaticTask::')
 
+task_execute = task_method('int ecmcPLCTask::execute(bool ecOK)')
 access_rebuild = task_method('void ecmcPLCTask::rebuildVariableAccessLists()')
 static_registration = task_method('int ecmcPLCTask::addAndRegisterVector(')
 static_destructor = task_method('ecmcPLCTask::~ecmcPLCTask()').replace('~ecmcPLCTask', '~StaticTask')
@@ -43,6 +44,8 @@ constants = '#define ERROR_PLC_DATA_SOURCE_BOUND 0x20511\n' + '\n'.join(line for
 checks = header[header.index('#define ERROR_PLCS_INDEX_OUT_OF_RANGE'):header.index('class ecmcPLCMain')]
 stubs = r'''
 #include <cassert>
+#include <chrono>
+
 #include <cstdint>
 #include <fstream>
 #include <sstream>
@@ -51,6 +54,7 @@ stubs = r'''
 #include <algorithm>
 #include <cctype>
 #include <vector>
+std::vector<int> scanTrace;
 #include <map>
 #include <regex>
 #include <cmath>
@@ -106,10 +110,14 @@ using Task = ecmcPLCTask;
 struct ecmcPLCDataIF {
   double getData() const { return value; }
   double value = 0; int updates = 0;
-  bool linkedSource = false;
+  bool linkedSource = false, writable = true;
+  int traceId = 0;
+  bool needsWrite() const { return linkedSource && writable; }
+  void read() { scanTrace.push_back(traceId); }
+  void write() { scanTrace.push_back(traceId + 10); }
   bool needsRead() const { return linkedSource; }
   void setData(double v) { value = v; }
-  void updateAsyn(int) { ++updates; }
+  void updateAsyn(int) { ++updates; if (traceId) scanTrace.push_back(traceId + 20); }
 };
 using Enable = ecmcPLCDataIF;
 #define ECMC_MAX_PLC_VARIABLES 64
@@ -117,7 +125,13 @@ using Enable = ecmcPLCDataIF;
 #define ECMC_AX_STR "ax"
 #define ERROR_MAIN_EXCEPTION 0x20514
 struct ecmcPlcDiagnostic { static void invalidate(int) {} };
+struct ecmcPlcProfile {
+  using Clock = std::chrono::steady_clock;
+  static unsigned command(int) { return 0; }
+  static void record(int, unsigned, Clock::time_point*) {}
+};
 struct FakeExpression {
+  void refresh() { scanTrace.push_back(9); }
   bool addVector(const std::string&, double*, size_t) { return false; }
 };
 struct StaticTask {
@@ -133,6 +147,9 @@ struct StaticTask {
   ecmcPLCDataIF* globalArray_[ECMC_MAX_PLC_VARIABLES] = {};
   ecmcPLCDataIF* readArray_[2*ECMC_MAX_PLC_VARIABLES] = {};
   ecmcPLCDataIF* globalWriteArray_[ECMC_MAX_PLC_VARIABLES] = {};
+  bool compiled_ = true, inStartup_ = true;
+  int skipCyclesCounter_ = 0, skipCycles_ = 0, firstScanDone_ = 0;
+  int execute(bool);
   void rebuildVariableAccessLists();
   void findLocalVar(const char*, ecmcPLCDataIF** p) { *p = nullptr; }
   int addAndRegisterVector(const std::string&, const std::vector<double>&);
@@ -193,6 +210,9 @@ int main(int argc, char **argv) {
     task.localArray_[1]->linkedSource = true;
     task.localVariableCount_ = 2;
     globalLinked.linkedSource = true;
+    task.localArray_[0]->traceId = 1;
+    task.localArray_[1]->traceId = 2;
+    globalLinked.traceId = 3;
     task.globalArray_[0] = &globalScalar;
     task.globalArray_[1] = &globalLinked;
     task.globalVariableCount_ = 2;
@@ -204,6 +224,15 @@ int main(int argc, char **argv) {
       assert(task.globalWriteVariableCount_ == 1);
       assert(task.globalWriteArray_[0] == &globalLinked);
     }
+    scanTrace.clear();
+    task.execute(false);
+    assert(scanTrace.empty());
+    task.execute(true);
+    assert((scanTrace == std::vector<int>{2,3,9,21,12,22,13}));
+    globalLinked.writable = false;
+    scanTrace.clear();
+    task.execute(true);
+    assert((scanTrace == std::vector<int>{2,3,9,21,12,22}));
   }
   VectorPort staticPort;
   {
@@ -389,7 +418,7 @@ int main(int argc, char **argv) {
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
-    (path / 'test.cpp').write_text(constants + '\n' + stubs + checks + cls + implementation + scalar_refresh + access_rebuild + static_registration + static_destructor + static_refresh + tests)
+    (path / 'test.cpp').write_text(constants + '\n' + stubs + checks + cls + implementation + scalar_refresh + task_execute + access_rebuild + static_registration + static_destructor + static_refresh + tests)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-Wall', '-Wextra',
                     '-Werror', str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test'), directory], check=True)
