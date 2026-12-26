@@ -150,6 +150,8 @@ struct StaticTask {
   bool compiled_ = true, inStartup_ = true;
   int skipCyclesCounter_ = 0, skipCycles_ = 0, firstScanDone_ = 0;
   int execute(bool);
+  int error = 0;
+  int setErrorID(const char*, const char*, int, int code) { error = code; return code; }
   void rebuildVariableAccessLists();
   void findLocalVar(const char*, ecmcPLCDataIF** p) { *p = nullptr; }
   int addAndRegisterVector(const std::string&, const std::vector<double>&);
@@ -233,6 +235,19 @@ int main(int argc, char **argv) {
     scanTrace.clear();
     task.execute(true);
     assert((scanTrace == std::vector<int>{2,3,9,21,12,22}));
+  }
+  {
+    VectorPort failedPort;
+    failedPort.fail = true;
+    StaticTask task;
+    task.asynPortDriver_ = &failedPort;
+    assert(task.addAndRegisterVector("static.failed", {1,2}) == ERROR_ASYN_CREATE_PARAM_FAIL);
+    assert(!task.compiled_ && task.error == ERROR_ASYN_CREATE_PARAM_FAIL);
+    assert(task.vectorAsynItems_.empty());
+    assert(task.vectors_.at("static.failed").size() == 2);
+    scanTrace.clear();
+    task.execute(true);
+    assert(scanTrace.empty());
   }
   VectorPort staticPort;
   {
