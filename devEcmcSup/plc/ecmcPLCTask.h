@@ -102,6 +102,7 @@ private:
 
   // Configuration-owned storage; never resize a registered vector.
   std::map<std::string, std::vector<double>> vectors_;
+  std::vector<ecmcAsynDataItem*> vectorAsynItems_;
   std::string exprStr_;
   std::string exprStrRaw_; // Before compile and preprocess
   bool compiled_;
