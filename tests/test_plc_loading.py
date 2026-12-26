@@ -14,6 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'devEcmcSup/plc/ecmcPLCMain.cpp').read_text()
 header = (ROOT / 'devEcmcSup/plc/ecmcPLCMain.h').read_text()
+data_source = (ROOT / 'devEcmcSup/plc/ecmcPLCDataIF.cpp').read_text()
 definitions = (ROOT / 'devEcmcSup/main/ecmcDefinitions.h').read_text()
 
 
@@ -21,6 +22,9 @@ def method(signature):
     start = source.index(signature)
     return source[start:source.index('\n}', start) + 2] + '\n'
 
+
+scalar_start = data_source.index('int ecmcPLCDataIF::updateAsyn(int force)')
+scalar_refresh = data_source[scalar_start:data_source.index('\n}', scalar_start) + 2].replace('ecmcPLCDataIF::', 'ScalarRefresh::')
 
 constants = '#define ERROR_PLC_DATA_SOURCE_BOUND 0x20511\n' + '\n'.join(line for line in definitions.splitlines() if line.startswith(
     ('#define ECMC_MAX_PLCS ', '#define ECMC_MAX_AXES ', '#define ECMC_PLC_FILE_COMMENT_CHAR ')))
@@ -53,6 +57,10 @@ struct VectorItem {
   bool hasDataUpdatedCallbacks() { return callback; }
   void refreshParamRT(int force) { ++refreshes; lastForce = force; }
   void setAllowWriteToEcmc(bool value) { writable = value; }
+};
+struct ScalarRefresh {
+  VectorItem* asynDataItem_ = nullptr;
+  int updateAsyn(int force);
 };
 struct VectorPort {
   VectorItem item;
@@ -135,6 +143,27 @@ tests = r'''
 int main(int argc, char **argv) {
   assert(argc == 2);
   static_assert(ECMC_MAX_PLCS == 32);
+  ScalarRefresh scalar;
+  VectorItem scalarItem;
+  assert(scalar.updateAsyn(0) == 0);
+  scalar.asynDataItem_ = &scalarItem;
+  scalar.updateAsyn(0);
+  assert(scalarItem.refreshes == 0);
+  scalar.updateAsyn(1);
+  assert(scalarItem.refreshes == 1 && scalarItem.lastForce == 1);
+  scalarItem.linked = true;
+  scalar.updateAsyn(0);
+  assert(scalarItem.refreshes == 2 && scalarItem.lastForce == 0);
+  scalarItem.linked = false;
+  scalarItem.callback = true;
+  scalar.updateAsyn(0);
+  assert(scalarItem.refreshes == 3);
+  scalarItem.linked = true;
+  scalar.updateAsyn(0);
+  assert(scalarItem.refreshes == 4);
+  scalarItem.linked = scalarItem.callback = false;
+  scalar.updateAsyn(0);
+  assert(scalarItem.refreshes == 4);
   ecmcPLCMain dispatch;
   dispatch.plcs_[0] = nullptr;
   dispatch.rebuildStandalonePlcList();
@@ -278,7 +307,7 @@ int main(int argc, char **argv) {
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
-    (path / 'test.cpp').write_text(stubs + constants + '\n' + checks + cls + implementation + tests)
+    (path / 'test.cpp').write_text(stubs + constants + '\n' + checks + cls + implementation + scalar_refresh + tests)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-Wall', '-Wextra',
                     '-Werror', str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test'), directory], check=True)
