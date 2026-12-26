@@ -217,6 +217,26 @@ int main(int argc, char **argv) {
   assert(vectors.task.code.find("static.a[0]:=global.b[1];") != std::string::npos);
   { std::ofstream f(filename); f << "VAR\n b : global.b[4];\nEND_VAR\n"; }
   assert(load(vectors) == ERROR_PLC_ADD_VARIABLE_FAIL);
+  // Invalid declarations must not enable a fresh PLC or register storage.
+  for (const char* declaration : {
+      "a : static.a[0];",
+      "a : static.a[1000001];",
+      "a : static.a[UNKNOWN];",
+      "a : static.a[2] := {1};",
+      "a : static.a[2] := {1,2,3};",
+      "a : static.a[2] := {1,2,};",
+      "a : static.a[2] := nan;",
+      "a : global.a[2] := inf;"}) {
+    { std::ofstream f(filename); f << "VAR\n" << declaration << "\nEND_VAR\n"; }
+    ecmcPLCMain invalid;
+    assert(load(invalid) == ERROR_PLC_ADD_VARIABLE_FAIL);
+    assert(invalid.enable.updates == 0);
+    assert(invalid.task.vectors.empty() && invalid.globalVectors_.empty());
+  }
+  { std::ofstream f(filename); f << "VAR\n a : static.a[3];\nEND_VAR\n"; }
+  ecmcPLCMain zero;
+  assert(load(zero) == 0);
+  assert((zero.task.vectors.at("static.a") == std::vector<double>{0,0,0}));
   puts("PLC loading: files, indices, aliases, comments, append errors, enable and reload passed.");
 }
 '''
