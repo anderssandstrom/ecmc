@@ -409,6 +409,10 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   ssCode << fsCode.rdbuf();
   auto alias = parseVarBlock(ssCode.str(),codeNoVar);
 
+  // Resolve dimension constants against the original alias table, independent
+  // of unordered-map iteration and subsequent declaration normalization.
+  const auto declarationAliases = alias;
+
   // Vector declarations in VAR are configuration-only; aliases refer to
   // the registered symbol, not to its dimension or initializer.
   const std::regex vectorDecl(
@@ -423,8 +427,8 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
       return ERROR_PLC_ADD_VARIABLE_FAIL;
     const std::string name = match[1].str();
     std::string dimension = match[2].str();
-    auto constant = alias.find(dimension);
-    if (constant != alias.end()) dimension = constant->second.base;
+    auto constant = declarationAliases.find(dimension);
+    if (constant != declarationAliases.end()) dimension = constant->second.base;
     char* end = nullptr;
     const unsigned long count = std::strtoul(dimension.c_str(), &end, 10);
     // Bound configuration memory and worst-case vector operation cost.
