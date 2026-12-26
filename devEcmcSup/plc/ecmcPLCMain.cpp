@@ -409,8 +409,44 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   ssCode << fsCode.rdbuf();
   auto alias = parseVarBlock(ssCode.str(),codeNoVar);
 
-  codeNoVar = substituteWithSuffix(codeNoVar, alias);
   std::unordered_map<std::string, Alias> vectorDeclarations;
+  const std::regex initializedAlias(
+      R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\])?\s*(?::=\s*(.+))?\s*$)");
+  for (auto& item : alias) {
+    auto& rhs = item.second.base;
+    std::smatch m;
+    if (!std::regex_match(rhs, m, initializedAlias) ||
+        (!m[2].matched && !m[3].matched)) continue;
+    const std::string name = m[1].str();
+    if (!m[2].matched && m[3].str().find('{') == std::string::npos) {
+      std::string init = m[3].str();
+      char* end = nullptr;
+      const double value = std::strtod(init.c_str(), &end);
+      if (end == init.c_str() || *end || !std::isfinite(value))
+        return ERROR_PLC_ADD_VARIABLE_FAIL;
+      ecmcPLCDataIF* data = nullptr;
+      int error = 0;
+      if (name.compare(0, 7, "global.") == 0) {
+        findGlobalDataIF(name.c_str(), &data);
+        if (data || globalVectors_.count(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+        error = parseGlobal(plcIndex, name.c_str());
+        if (!error) findGlobalDataIF(name.c_str(), &data);
+      } else {
+        if (plcs_[plcIndex]->findBindingVariable(name.c_str()) ||
+            plcs_[plcIndex]->hasLocalVector(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+        error = parseStatic(plcIndex, name.c_str());
+        if (!error) data = plcs_[plcIndex]->findBindingVariable(name.c_str());
+      }
+      if (error) return error;
+      if (!data) return ERROR_PLC_ADD_VARIABLE_FAIL;
+      data->setData(value);
+    } else {
+      vectorDeclarations.emplace(item.first, item.second);
+    }
+    rhs = name;
+    item.second.allow_suffix = false;
+  }
+  codeNoVar = substituteWithSuffix(codeNoVar, alias);
 
   // Direct declarations are accepted in the leading declaration section.
   // Indexed scalar assignments are deliberately not inferred as declarations:
