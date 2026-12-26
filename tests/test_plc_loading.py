@@ -34,6 +34,24 @@ stubs = r'''
 #include <algorithm>
 #include <cctype>
 #include <vector>
+#include <map>
+#include <regex>
+#include <cmath>
+#include <cstdlib>
+#define ERROR_PLC_ADD_VARIABLE_FAIL 0x20512
+#define ERROR_ASYN_CREATE_PARAM_FAIL 0x20513
+#define ECMC_PLCS_DATA_STR "plcs"
+#define ECMC_EC_F64 0
+#define asynParamFloat64Array 0
+struct VectorItem {
+  bool linkedToAsynClient() { return false; }
+  bool hasDataUpdatedCallbacks() { return false; }
+  void refreshParamRT(int) {}
+  void setAllowWriteToEcmc(bool) {}
+};
+struct VectorPort {
+  VectorItem* addNewAvailParam(const char*, int, uint8_t*, size_t, int, double, int) { return nullptr; }
+};
 void ecmcRtLoggerLogError(const char *, ...) {}
 int allowCallbackEpicsState = 1;
 std::vector<int> dispatched;
@@ -42,6 +60,10 @@ struct ecmcPLCTask {
   void execute(bool) { dispatched.push_back(id); }
   int getFirstScanDone() { return 1; }
   std::string code;
+  std::map<std::string, std::vector<double>> vectors;
+  int addAndRegisterVector(const std::string& name, const std::vector<double>& values) {
+    return vectors.emplace(name, values).second ? 0 : ERROR_PLC_ADD_VARIABLE_FAIL;
+  }
   int calls = 0, failAt = 0;
   bool hasDataBindings() const { return false; }
   int appendRawExpr(const char *line) {
@@ -70,6 +92,11 @@ public:
   ecmcPLCDataIF *ecStatus_ = nullptr;
   ecmcPLCDataIF *plcFirstScan_[ECMC_MAX_PLCS + ECMC_MAX_AXES] = {};
   int plcStartAfterEpics_[ECMC_MAX_PLCS + ECMC_MAX_AXES] = {};
+  std::map<std::string, std::vector<double>> globalVectors_;
+  std::vector<VectorItem*> globalVectorAsynItems_;
+  VectorPort* asynPortDriver_ = nullptr;
+  double mcuFreq_ = 1000;
+  int findGlobalDataIF(const char*, ecmcPLCDataIF**) { return 0; }
   int globalVariableCount_ = 0;
   ecmcPLCDataIF *globalDataArray_[1] = {};
   ecmcPLCMain() { plcs_[0] = &task; plcEnable_[0] = &enable; }
@@ -178,6 +205,18 @@ int main(int argc, char **argv) {
   { std::ofstream f(filename); }
   ecmcPLCMain empty;
   assert(load(empty) == 0 && empty.task.code.empty() && empty.enable.value == 1);
+  {
+    std::ofstream f(filename);
+    f << "VAR\n N : 3;\n a : static.a[N] := {1,2,3};\n b : global.b[3] := 2;\nEND_VAR\n"
+         "a[0]:=b[1];\n";
+  }
+  ecmcPLCMain vectors;
+  assert(load(vectors) == 0);
+  assert((vectors.task.vectors.at("static.a") == std::vector<double>{1,2,3}));
+  assert((vectors.globalVectors_.at("global.b") == std::vector<double>{2,2,2}));
+  assert(vectors.task.code.find("static.a[0]:=global.b[1];") != std::string::npos);
+  { std::ofstream f(filename); f << "VAR\n b : global.b[4];\nEND_VAR\n"; }
+  assert(load(vectors) == ERROR_PLC_ADD_VARIABLE_FAIL);
   puts("PLC loading: files, indices, aliases, comments, append errors, enable and reload passed.");
 }
 '''
