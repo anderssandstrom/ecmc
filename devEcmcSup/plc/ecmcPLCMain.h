@@ -215,6 +215,9 @@ private:
   };
   std::vector<DataInputLink> dataInputs_;
   std::vector<size_t> dataInputIndices_[ECMC_MAX_AXES];
+  // Global vector storage is owned by the PLC manager, never resized after binding.
+  std::map<std::string, std::vector<double>> globalVectors_;
+  std::vector<ecmcAsynDataItem*> globalVectorAsynItems_;
   int          globalVariableCount_;
 
   void rebuildStandalonePlcList();
