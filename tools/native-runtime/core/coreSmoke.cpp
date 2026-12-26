@@ -1,0 +1,81 @@
+#include "ecmcNativePort.h"
+#include "ecmcNativeDiagnostics.h"
+#include "ecmcNativePVTReadback.h"
+#include "ecmcRtLoggerPortDriver.h"
+#include "ecmcEcDiagCounter.h"
+#include "ecmcCom.h"
+#include "ecmcCmdParser.h"
+#include "ecmcPLC.h"
+#include "ecmcGlobalsExtern.h"
+#include <cstring>
+#include <cstdio>
+
+#define CHECK(condition) do { if (!(condition)) { fprintf(stderr, "check failed at %d: %s\n", __LINE__, #condition); return 1; } } while (0)
+static bool command(const char *text) {
+  ecmcOutputBufferType output{};
+  output.bufferSize = sizeof(output.buffer);
+  const int status = ecmcCmdParser(text, std::strlen(text), &output);
+  if (status || std::strncmp(output.buffer, "OK", 2)) {
+    fprintf(stderr, "%s => status %d, %s\n", text, status, output.buffer);
+    return false;
+  }
+  return true;
+}
+int main() {
+  // ECMC's process-lifetime runtime owns global objects. No RT worker is
+  // started: exercise real configuration, motion and PLC code without hardware.
+  static ecmcNativePort port;
+  CHECK(ecmcInit(&port) == 0);
+  CHECK(command("Cfg.CreateAxis(1,2)"));
+  CHECK(command("Cfg.CreatePLC(0)"));
+  char expression[] = "static.counter:=static.counter+1;";
+  CHECK(appendPLCExpr(0, expression) == 0);
+  CHECK(compilePLCExpr(0) == 0);
+  CHECK(setPLCEnable(0, 1) == 0);
+  for (int i = 0; i < 10; ++i) CHECK(plcs->execute(0, true) == 0);
+  double value = 0;
+  const int readStatus = readPLCVar(0, "static.counter", &value);
+  fprintf(stderr, "PLC counter: status=%d value=%g\n", readStatus, value);
+  CHECK(readStatus == 0 && value > 0);
+  CHECK(port.find("ax1.actpos") != nullptr);
+  ecmcRtLoggerPortDriverSetAxisWarning(1, 123);
+  CHECK(ecmcNativeReadDiagnostic("axis.warning", 1, 0, &value) == 0 && value == 123);
+  CHECK(ecmcNativeReadDiagnostic("axis.warning", -1, 0, &value) != 0);
+  auto *counter = ecmcRtLoggerRegisterDomainFailCounter(0, 0);
+  CHECK(counter != nullptr);
+  counter->store(17);
+  int count = 0;
+  CHECK(ecmcNativeReadDomainCounter(0, 0, &count) == 0 && count == 17);
+  CHECK(ecmcRtLoggerRegisterDomainFailCounter(0, 0) == counter);
+  ecmcEcTimingDiag timing{};
+  timing.cycleTimeNs = 1000000;
+  ecmcRtLoggerPortDriverSetEcTiming(0, 0, &timing);
+  int64_t fields[13]{};
+  CHECK(ecmcNativeReadTiming(0, 0, fields, 13) == 0 && fields[7] == 1000000);
+  ecmcRtLoggerPortDriverPublishMessage(2, 1, 1, "native test");
+  ecmcRtLoggerPortDriverPublishDropped(3);
+  ecmcNativeLogSnapshot log;
+  CHECK(ecmcNativeReadLog(&log) == 0 && log.messages == 1 && log.dropped == 3 &&
+        std::strcmp(log.message, "native test") == 0);
+  CHECK(enablePVTReadback() == 0);
+  auto profile = std::make_unique<ecmcPVTProfileStore::Profile>();
+  CHECK(ecmcPVTProfileStore::appendAxis(*profile, 1, 0.001, {{0, 0, 0}, {0.01, 1, 0}}, false, 2));
+  profile->acquisitionDone = true;
+  profile->acquisitionRun = 7;
+  const auto *identity = profile.get();
+  CHECK(pvtCtrl_->registerProfile(1, std::move(profile)));
+  auto visitor = [](const ecmcPVTProfileStore::Profile &result, void *ctx) {
+    return &result == ctx && result.acquisitionRun == 7 && pvtCtrl_->asynReserved() ? 0 : 1;
+  };
+  CHECK(ecmcNativeVisitPVTResult(1, visitor, const_cast<void *>(static_cast<const void *>(identity))) == 0);
+  CHECK(!pvtCtrl_->asynReserved());
+  CHECK(ecmcNativeVisitPVTResult(2, visitor, nullptr) != 0 && !pvtCtrl_->asynReserved());
+  // Native teardown removes registry entries before their owners disappear.
+  auto descriptor = port.find("ax1.actpos")->getArrayAccess();
+  CHECK(descriptor && descriptor->valid());
+  delete axes[1]; axes[1] = nullptr;
+  CHECK(!descriptor->valid() && !port.find("ax1.actpos"));
+  CHECK(deletePLC(0) == 0);
+  CHECK(command("Cfg.CreatePLC(0)"));
+  return 0;
+}

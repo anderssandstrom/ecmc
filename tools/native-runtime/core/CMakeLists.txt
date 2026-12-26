@@ -14,7 +14,7 @@ foreach(dir IN LISTS core_dirs)
 endforeach()
 # Only clearly EPICS-specific adapters are excluded initially.
 # Mixed runtime files stay in the target until their dependencies are separated.
-list(FILTER core_sources EXCLUDE REGEX "/(ecmcMain|ecmcAsynLink|ecmcAsynDataItem|ecmcAsynPortDriver|ecmcRtLoggerPortDriver)\\.cpp$")
+list(FILTER core_sources EXCLUDE REGEX "/(ecmcMain|ecmcAsynPortDriverUtils|ecmcAsynLink|ecmcAsynDataItem|ecmcAsynPortDriver)\\.cpp$")
 set(ECMC_ETHERLAB_ROOT "/opt/etherlab" CACHE PATH "EtherLab installation")
 set(ECMC_RUCKIG_ROOT "" CACHE PATH "Ruckig source or installation")
 set(ECMC_EXPRTK_ROOT "" CACHE PATH "ExprTk header directory")
@@ -40,8 +40,8 @@ if(NOT version_result EQUAL 0)
 endif()
 list(FILTER core_sources EXCLUDE REGEX "/gitversion\\.c$")
 add_library(ecmc-native-core SHARED ${core_sources} "${version_source}")
-target_compile_definitions(ecmc-native-core PRIVATE ECMC_NATIVE_RUNTIME)
-target_include_directories(ecmc-native-core PRIVATE "${SUP}" ${core_includes}
+target_compile_definitions(ecmc-native-core PUBLIC ECMC_NATIVE_RUNTIME)
+target_include_directories(ecmc-native-core PUBLIC "${SUP}" ${core_includes}
   "${ECMC_ETHERLAB_ROOT}/include"
   "${ECMC_RUCKIG_ROOT}/include" "${ECMC_RUCKIG_ROOT}/include/ruckig"
   "${ECMC_EXPRTK_ROOT}")
@@ -53,3 +53,22 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 list(LENGTH core_sources count)
 message(STATUS "Native core: ${count} existing production translation units")
+
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_BINARY_DIR}/native-unit")
+  add_executable(native-core-smoke coreSmoke.cpp)
+  target_compile_definitions(native-core-smoke PRIVATE ECMC_NATIVE_RUNTIME)
+  target_include_directories(native-core-smoke PRIVATE "${SUP}" ${core_includes}
+    "${ECMC_ETHERLAB_ROOT}/include" "${ECMC_RUCKIG_ROOT}/include"
+    "${ECMC_RUCKIG_ROOT}/include/ruckig" "${ECMC_EXPRTK_ROOT}")
+  target_link_libraries(native-core-smoke PRIVATE ecmc-native-core)
+  add_test(NAME native_production_core COMMAND native-core-smoke)
+  set_tests_properties(native_production_core PROPERTIES TIMEOUT 30)
+  add_executable(native-runtime-smoke runtimeSmoke.cpp)
+  target_compile_definitions(native-runtime-smoke PRIVATE ECMC_NATIVE_RUNTIME)
+  target_include_directories(native-runtime-smoke PRIVATE "${SUP}/com" "${SUP}/main" "${SUP}/plc")
+  target_link_libraries(native-runtime-smoke PRIVATE ecmc-native-core Threads::Threads)
+  add_test(NAME native_production_rt_loop COMMAND native-runtime-smoke)
+  set_tests_properties(native_production_rt_loop PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE)
+endif()

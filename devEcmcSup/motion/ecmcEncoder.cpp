@@ -93,6 +93,14 @@ ecmcEncoder::ecmcEncoder(ecmcBackendPort *asynPortDriver,
 }
 
 ecmcEncoder::~ecmcEncoder() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) {
+    for (auto *item : {encPosAct_, encVelAct_, encErrId_, statusWordParam_,
+        touchProbeAsynValidParam_, touchProbeAsynSequenceParam_, touchProbeAsynPositionParam_,
+        touchProbeAsynTimestampValidParam_, touchProbeAsynTimestampRawParam_,
+        touchProbeAsynEventTimeParam_, encoderControlWordParam_}) asynPortDriver_->removeItem(item);
+  }
+#endif
   if (powerEnabled_) --data_->powerEnabledEncoderCount_;
   delete velocityFilter_;
   velocityFilter_ = NULL;

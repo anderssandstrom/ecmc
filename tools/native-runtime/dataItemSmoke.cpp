@@ -1,5 +1,5 @@
 #include "ecmcNativePort.h"
-#include "ecmcAsynPortDriverUtils.h"
+#include "ecmcDataTypeUtils.h"
 #include <cstdint>
 #include <cstring>
 
@@ -85,7 +85,8 @@ int main() {
   if (registered->executeNative(&requested, sizeof(requested), ecmcBackendInt32) != ecmcBackendError) return 11;
   if (registered->executeNative(&requested, 1, ecmcBackendFloat64) != ecmcBackendError ||
       registered->executeNative(&requested, sizeof(requested), ecmcBackendFloat64) != ecmcBackendSuccess ||
-      commandResult != requested || value != 4) return 10;
+      commandResult != requested || value != 4 ||
+      !registered->writeNative(reinterpret_cast<uint8_t *>(&requested), sizeof(requested))) return 10;
   if (!port.removeParam("0") || port.find("0") ||
       port.removeParam("0") || port.removeParam(nullptr) ||
       port.find("axis.position") != registered) return 15;
@@ -113,5 +114,39 @@ int main() {
       getEcDataTypeByteSize(ECMC_EC_F64) != sizeof(double) ||
       getEcDataTypeMinVal(ECMC_EC_S16) != -32768 ||
       getEcDataTypeMaxVal(ECMC_EC_U16) != 65535) return 20;
+  // Array descriptors share the active extent without reallocating and
+  // become invalid when storage is rebound or its owner is removed.
+  auto view = item.getArrayAccess();
+  if (!view || !view->valid() || view->data != arrayPtr) return 21;
+  if (item.refreshParamRT(0, size_t(0)) || view->bytes != 0 || !view->valid()) return 22;
+  if (item.refreshParamRT(0, sizeof(array)) || view->bytes != sizeof(array)) return 23;
+  item.setAllowWriteToEcmc(true);
+  uint32_t replacementArray[] = {7, 8, 9};
+  if (item.writeNative(reinterpret_cast<uint8_t *>(replacementArray), sizeof(replacementArray)) ||
+      array[2] != 9 || !item.writeNative(arrayPtr, 1)) return 24;
+  item.setAllowWriteToEcmc(false);
+  if (!item.writeNative(arrayPtr, sizeof(array))) return 25;
+  item.setEcmcDataPointer(ptr, sizeof(value));
+  if (view->valid()) return 26;
+  auto *bounded = port.add("bounded", reinterpret_cast<uint8_t *>(array), sizeof(uint32_t), ECMC_EC_U32);
+  if (!bounded) return 27;
+  bounded->setAllowWriteToEcmc(true);
+  bounded->setEcmcMinValueInt(2); bounded->setEcmcMaxValueInt(10);
+  uint32_t bad = 11, good = 5;
+  if (!bounded->writeNative(reinterpret_cast<uint8_t *>(&bad), sizeof(bad)) ||
+      bounded->writeNative(reinterpret_cast<uint8_t *>(&good), sizeof(good)) || array[0] != 5) return 28;
+  auto retained = bounded->getArrayAccess();
+  if (!port.removeItem(bounded) || retained->valid()) return 29;
+  static const char first[] = "first", second[] = "second static text";
+  ecmcNativeDataItem text("error.text");
+  text.setEcmcDataType(ECMC_EC_S8);
+  text.setEcmcDataPointer((uint8_t *)first, sizeof(first)-1);
+  text.setAllowWriteToEcmc(false);
+  if (!text.enableStaticRebinding()) return 30;
+  auto textView = text.getArrayAccess();
+  if (text.publishStaticRT((const uint8_t *)second, sizeof(second)-1) ||
+      textView->data != (const uint8_t *)second || textView->bytes != sizeof(second)-1) return 31;
+  text.setAllowWriteToEcmc(true);
+  if (!text.writeNative((const uint8_t *)second, sizeof(second)-1)) return 32;
   return 0;
 }

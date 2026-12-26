@@ -94,6 +94,11 @@ static std::atomic<int> startupSharedBlockingAxis {-1};
 static std::atomic<bool> startupGateConfigured {true};
 
 void ecmcNotifyIocRunning(void) {
+#ifdef ECMC_NATIVE_RUNTIME
+  // Native hosts announce readiness during configuration, before starting
+  // the cyclic thread. EPICS continues to set this in its existing init hook.
+  allowCallbackEpicsState = 1;
+#endif
   iocRunning.store(true, std::memory_order_release);
 }
 

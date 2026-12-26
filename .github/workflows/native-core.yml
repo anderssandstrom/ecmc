@@ -102,21 +102,14 @@ jobs:
           test -x "ecmcExampleTop/bin/$arch/ecmcIoc"
           ldd "ecmcExampleTop/bin/$arch/ecmcIoc" | tee build-logs/ecmc-epics-dependencies.log
           if grep -F 'not found' build-logs/ecmc-epics-dependencies.log; then exit 1; fi
-      - name: Configure production native core
+      - name: Build, link and test production native core without EPICS
         if: matrix.backend == 'native'
+        env:
+          ECMC_ETHERLAB_ROOT: ${{ github.workspace }}/.ci-deps/etherlab
+          ECMC_RUCKIG_ROOT: ${{ github.workspace }}/.ci-deps/ruckig
         run: |
-          cmake -S tools/native-runtime/core -B build/native-core \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DECMC_EXPRTK_ROOT="$PWD/exprtkSupport" \
-            -DECMC_ETHERLAB_ROOT="$PWD/.ci-deps/etherlab" \
-            -DECMC_RUCKIG_ROOT="$PWD/.ci-deps/ruckig"
-      - name: Build and link production native core without EPICS
-        if: matrix.backend == 'native'
-        run: |
-          cmake --build build/native-core -- -k -j2 2>&1 | tee build-logs/ecmc-native.log
-          test -s build/native-core/libecmc-native-core.so
-          ldd -r build/native-core/libecmc-native-core.so 2>&1 | tee build-logs/ecmc-native-dependencies.log
-          if grep -E 'not found|undefined symbol|lib(Com|ca|asyn|motor|dbCore|dbRecStd|pvAccess|pvData)\.so' build-logs/ecmc-native-dependencies.log; then exit 1; fi
+          # Same verification entry point used locally with Podman.
+          tools/native-runtime/check-linux.sh 2>&1 | tee build-logs/ecmc-native.log
       - name: Upload full build diagnostics
         if: always()
         uses: actions/upload-artifact@v4

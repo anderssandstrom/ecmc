@@ -129,7 +129,13 @@ void ecmcPIDController::initVars() {
   notchRequestedA2_.store(0, std::memory_order_relaxed);
 }
 
-ecmcPIDController::~ecmcPIDController() {}
+ecmcPIDController::~ecmcPIDController() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) {
+    for (auto *item : {asynKp_, asynKi_, asynKd_, asynKff_}) asynPortDriver_->removeItem(item);
+  }
+#endif
+}
 
 void ecmcPIDController::reset() {
   outputP_                   = 0;

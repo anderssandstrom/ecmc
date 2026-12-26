@@ -48,6 +48,12 @@ ecmcDataStorage::ecmcDataStorage(ecmcBackendPort *asynPortDriver,
 }
 
 ecmcDataStorage::~ecmcDataStorage() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) {
+    for (auto *item : {dataAsynDataItem_, statusAsynDataItem_, indexAsynDataItem_, sizeAsynDataItem_})
+      asynPortDriver_->removeItem(item);
+  }
+#endif
   delete[] buffer_;
 }
 

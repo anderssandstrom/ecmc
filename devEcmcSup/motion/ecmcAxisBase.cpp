@@ -350,6 +350,13 @@ ecmcAxisBase::ecmcAxisBase(ecmcBackendPort *asynPortDriver,
 ecmcAxisBase::~ecmcAxisBase() {
   if (excManager_) excManager_->detach(this);
   invalidateDataSources();
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) {
+    positionCompare_.removeNativeParams(asynPortDriver_);
+    for (auto *item : data_.axAsynParams_) asynPortDriver_->removeItem(item);
+    asynPortDriver_->removeItem(statusWord2Param_);
+  }
+#endif
   for (int i = 0; i < ECMC_MAX_ENCODERS; i++) {
     delete encArray_[i];
   }

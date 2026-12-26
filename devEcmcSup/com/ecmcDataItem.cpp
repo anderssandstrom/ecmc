@@ -12,6 +12,7 @@
 
 #include "ecmcDataItem.h"
 #include "ecmcDataAccess.h"
+#include "ecmcArrayAccess.h"
 #include "string.h"
 
 ecmcDataItem::ecmcDataItem(const char *name) {
@@ -124,6 +125,9 @@ size_t ecmcDataItem::getEcmcDataElementSize() {
 }
 
 void ecmcDataItem::setEcmcDataMaxSize(size_t bytes) {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (ecmcMaxSize_ != bytes) invalidateDataBindings();
+#endif
   ecmcMaxSize_ = bytes;
 }
 
@@ -217,6 +221,10 @@ char * ecmcDataItem::getDataPtr() {
 void ecmcDataItem::invalidateDataBindings() {
   if (dataAccess_) { dataAccess_->data = nullptr; dataAccess_->publish = nullptr; }
   dataAccess_.reset();
+#ifdef ECMC_NATIVE_RUNTIME
+  if (arrayAccess_) { arrayAccess_->data = nullptr; arrayAccess_->bytes = 0; }
+  arrayAccess_.reset();
+#endif
 }
 
 std::shared_ptr<ecmcDataAccess> ecmcDataItem::getDataAccess() {
@@ -227,3 +235,19 @@ std::shared_ptr<ecmcDataAccess> ecmcDataItem::getDataAccess() {
   }
   return dataAccess_;
 }
+
+#ifdef ECMC_NATIVE_RUNTIME
+std::shared_ptr<ecmcArrayAccess> ecmcDataItem::getArrayAccess() {
+  if (!dataItem_.data || !dataItem_.dataPointerValid ||
+      dataItem_.dataSize > ecmcMaxSize_) return nullptr;
+  if (!arrayAccess_) {
+    arrayAccess_ = std::make_shared<ecmcArrayAccess>();
+    arrayAccess_->data = dataItem_.data;
+    arrayAccess_->bytes = dataItem_.dataSize;
+    arrayAccess_->capacity = ecmcMaxSize_;
+    arrayAccess_->type = dataItem_.dataType;
+  }
+  return arrayAccess_;
+}
+
+#endif

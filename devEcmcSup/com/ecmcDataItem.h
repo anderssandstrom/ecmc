@@ -21,6 +21,7 @@
 #include <memory>
 
 struct ecmcDataAccess;
+struct ecmcArrayAccess;
 
 #define ECMC_DATA_ITEM_MAX_CALLBACK_FUNCS 8
 typedef enum {
@@ -89,6 +90,9 @@ public:
   // default. Owners must invalidate before destroying/replacing the data.
   std::shared_ptr<ecmcDataAccess> getDataAccess();
   void invalidateDataBindings();
+#ifdef ECMC_NATIVE_RUNTIME
+  std::shared_ptr<ecmcArrayAccess> getArrayAccess();
+#endif
 
   /** general write function
      asyn param callback will not be made if this function is used */
@@ -113,6 +117,9 @@ protected:
   virtual void refresh();
 
   std::shared_ptr<ecmcDataAccess> dataAccess_;
+#ifdef ECMC_NATIVE_RUNTIME
+  std::shared_ptr<ecmcArrayAccess> arrayAccess_;
+#endif
   ecmcDataItemInfo dataItem_;
   int checkIntRange_;
   int arrayCheckSize_;

@@ -116,6 +116,9 @@ private:
   bool readValid_ = false;
   ecmcBackendDataItem *asynParamReadValue_ = nullptr;
   int initAsyn();
+#ifdef ECMC_NATIVE_RUNTIME
+  void removeNativeParams();
+#endif
   int writeValue();
   int readValue();
 

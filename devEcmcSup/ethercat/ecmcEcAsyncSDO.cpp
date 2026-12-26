@@ -153,6 +153,9 @@ ecmcEcAsyncSDO::ecmcEcAsyncSDO(ecmcBackendPort *asynDriver,
   float32Ptr_        = (float *)&buffer_;
   float64Ptr_        = (double *)&buffer_;
 
+#ifdef ECMC_NATIVE_RUNTIME
+  try {
+#endif
   // create object
   sdoreq_ = ecrt_slave_config_create_sdo_request(
     sc_,                      /**< Slave configuration. */
@@ -191,21 +194,21 @@ ecmcEcAsyncSDO::ecmcEcAsyncSDO(ecmcBackendPort *asynDriver,
 
     throw std::bad_alloc();
   }
+#ifdef ECMC_NATIVE_RUNTIME
+  } catch (...) {
+    // Constructor failure does not run this object's destructor. Remove
+    // partially registered parameters before vector/scalar storage disappears.
+    removeNativeParams();
+    free(idStringChar_);
+    idStringChar_ = nullptr;
+    throw;
+  }
+#endif
 }
 
 ecmcEcAsyncSDO::~ecmcEcAsyncSDO() {
 #ifdef ECMC_NATIVE_RUNTIME
-  if (asynPortDriver_) {
-    asynPortDriver_->removeItem(asynParamStartupData_);
-    asynPortDriver_->removeItem(asynParamReadValue_);
-    asynPortDriver_->removeItem(asynParamReadBytes_);
-    asynPortDriver_->removeItem(asynParamWriteValue_);
-    asynPortDriver_->removeItem(asynParamWrite_);
-    asynPortDriver_->removeItem(asynParamRead_);
-    asynPortDriver_->removeItem(asynParamValue_);
-    asynPortDriver_->removeItem(asynParamError_);
-    asynPortDriver_->removeItem(asynParamBusy_);
-  }
+  removeNativeParams();
 #endif
   free(idStringChar_);
 }
@@ -1395,3 +1398,19 @@ int ecmcEcAsyncSDO::restoreStartupData(const uint8_t *data, size_t bytes) {
   asynParamValue_->refreshParam(1);
   return requestWrite();
 }
+
+#ifdef ECMC_NATIVE_RUNTIME
+void ecmcEcAsyncSDO::removeNativeParams() {
+  if (asynPortDriver_) {
+    asynPortDriver_->removeItem(asynParamStartupData_);
+    asynPortDriver_->removeItem(asynParamReadValue_);
+    asynPortDriver_->removeItem(asynParamReadBytes_);
+    asynPortDriver_->removeItem(asynParamWriteValue_);
+    asynPortDriver_->removeItem(asynParamWrite_);
+    asynPortDriver_->removeItem(asynParamRead_);
+    asynPortDriver_->removeItem(asynParamValue_);
+    asynPortDriver_->removeItem(asynParamError_);
+    asynPortDriver_->removeItem(asynParamBusy_);
+  }
+}
+#endif

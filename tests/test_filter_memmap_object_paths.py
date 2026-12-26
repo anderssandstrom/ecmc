@@ -45,7 +45,7 @@ public:
   int setErrorID(int error) { return error; }
 };
 '''
-utils = read('com/ecmcAsynPortDriverUtils.cpp')
+utils = read('com/ecmcDataTypeUtils.cpp')
 # Include the shared validator and every object-path helper.
 a = utils.index('static bool validObjectPath(')
 b = utils.index('// Convert string to datatype', a)

@@ -108,6 +108,9 @@ class ecmcPositionCompare : public ecmcDataLink {
   friend class ecmcMotionStateYamlWriter;
 public:
   ecmcPositionCompare();
+#ifdef ECMC_NATIVE_RUNTIME
+  void removeNativeParams(ecmcBackendPort *port);
+#endif
   int configure(uint64_t minLeadTimeNs,
                 uint64_t maxLeadTimeNs,
                 uint64_t activateIdle,

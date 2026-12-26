@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SUP = ROOT/'devEcmcSup'
 api = (SUP/'ethercat/ecmcEthercat.cpp').read_text()
-utils = (SUP/'com/ecmcAsynPortDriverUtils.cpp').read_text()
+utils = (SUP/'com/ecmcDataTypeUtils.cpp').read_text()
 parser = (SUP/'com/ecmcCmdParser.c').read_text()
 configuration = (SUP/'main/ecmcIoConfig.cpp').read_text()
 motion = (SUP/'motion/ecmcMotion.cpp').read_text()

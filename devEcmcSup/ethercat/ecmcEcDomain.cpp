@@ -83,7 +83,14 @@ void ecmcEcDomain::initVars() {
   cycleCounter_      = 0;
 }
 
-ecmcEcDomain::~ecmcEcDomain() {}
+ecmcEcDomain::~ecmcEcDomain() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) {
+    asynPortDriver_->removeItem(asynParStat_);
+    asynPortDriver_->removeItem(asynParFailCount_);
+  }
+#endif
+}
 
 ec_domain_t * ecmcEcDomain::getDomain() {
   return domain_;

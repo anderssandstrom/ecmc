@@ -84,6 +84,9 @@ ecmcPVTController::ecmcPVTController(ecmcBackendPort *asynPortDriver,
 }
 
 ecmcPVTController::~ecmcPVTController() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) asynPortDriver_->removeItem(asynSoftTrigger_);
+#endif
 }
 
 void ecmcPVTController::addAxis(ecmcAxisBase* axis) {

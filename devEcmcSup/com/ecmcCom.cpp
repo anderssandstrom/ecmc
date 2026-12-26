@@ -73,20 +73,11 @@ constexpr auto asynParamInt64Array = ecmcBackendInt64Array;
 
 static std::atomic<unsigned int> globalMotionCommands {0};
 #ifdef ECMC_NATIVE_RUNTIME
-namespace {
-// Fixed, configuration-time storage. Error text changes do not rebind an
-// exported data pointer or allocate in the cyclic thread.
-char nativeControllerErrorText[512]{};
-size_t copyControllerErrorText(const char *text) {
-  const size_t bytes = strnlen(text, sizeof(nativeControllerErrorText)-1);
-  memcpy(nativeControllerErrorText, text, bytes);
-  nativeControllerErrorText[bytes] = 0;
-  return bytes;
-}
-}
 void ecmcPublishNativeControllerErrorText(const char *text) {
-  const auto bytes = copyControllerErrorText(text);
-  mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID]->refreshParamRT(1, bytes);
+  // getErrorString returns process-lifetime strings. Publish their original
+  // address, matching the EPICS direct-memory path without a native copy.
+  mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID]->publishStaticRT(
+      reinterpret_cast<const uint8_t *>(text), strlen(text));
 }
 #else
 static volatile sig_atomic_t ecmcShutdownRequested = 0;
@@ -576,7 +567,7 @@ int ecmcAddDefaultAsynParams() {
   name               = ECMC_ASYN_MAIN_PAR_ERROR_MSG_NAME;
 #ifdef ECMC_NATIVE_RUNTIME
   paramTemp = asynPort->addNewAvailParam(name, asynParamInt8Array,
-      reinterpret_cast<uint8_t *>(nativeControllerErrorText), sizeof(nativeControllerErrorText), ECMC_EC_S8, 0);
+      (uint8_t *)controllerErrorMsg, strlen(controllerErrorMsg), ECMC_EC_S8, 0);
 #else
   paramTemp          = asynPort->addNewAvailParam(name,
                                                   asynParamInt8Array,
@@ -599,7 +590,7 @@ int ecmcAddDefaultAsynParams() {
   paramTemp->setAllowWriteToEcmc(false);
   paramTemp->setArrayCheckSize(false);
 #ifdef ECMC_NATIVE_RUNTIME
-  if (!paramTemp->enableVariableLength()) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
+  if (!paramTemp->enableStaticRebinding()) return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
   mainAsynParams[ECMC_ASYN_MAIN_PAR_ERROR_MSG_ID] = paramTemp;
   ecmcPublishNativeControllerErrorText(controllerErrorMsg);
 #else
@@ -665,3 +656,14 @@ int ecmcAddDefaultAsynParams() {
 
   return 0;
 }
+
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcAsynRefreshBalance.h"
+extern "C" int ecmcGetAsynGroup(const char *object, int *group) {
+  char env[64];
+  if (!group || !ecmcAsynRefreshBalance::objectGroupEnv(object, false, env) ||
+      !ecmcAsynRefreshBalance::parseGroup(getenv(env), *group))
+    return ERROR_MAIN_PARSER_INVALID_FORMAT;
+  return 0;
+}
+#endif

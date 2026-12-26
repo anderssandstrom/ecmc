@@ -35,13 +35,13 @@
 
 #ifdef __cplusplus
 extern "C" {
+#endif
 
 void ecmcNotifyIocRunning(void);
 int ecmcIocRunning(void);
 int ecmcStartupMotionHeld(void);
 int ecmcStartupCommandsHeld(void);
 int ecmcStartupSharedBlockingAxis(void);
-#endif  // ifdef __cplusplus
 
 // Error Codes
 #define ECMC_PARSER_READ_STORAGE_BUFFER_DATA_NULL 0x200000

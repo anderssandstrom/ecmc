@@ -85,13 +85,14 @@ void ecmcEcMemMap::initVars() {
 }
 
 ecmcEcMemMap::~ecmcEcMemMap() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) asynPortDriver_->removeItem(memMapAsynParam_);
+#endif
   delete[] buffer_;
   buffer_ = NULL;
   free(idStringChar_);
   idStringChar_ = NULL;
-#ifdef ECMC_NATIVE_RUNTIME
-  if (asynPortDriver_) asynPortDriver_->removeItem(memMapAsynParam_);
-#else
+#ifndef ECMC_NATIVE_RUNTIME
   delete memMapAsynParam_;
 #endif
   memMapAsynParam_ = NULL;

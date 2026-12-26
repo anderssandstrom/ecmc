@@ -134,7 +134,11 @@ ecmcPLCDataIF::ecmcPLCDataIF(int                 plcIndex,
 }
 
 ecmcPLCDataIF::~ecmcPLCDataIF() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) asynPortDriver_->removeItem(asynDataItem_);
+#else
   if (asynDataItem_) asynDataItem_->invalidateDataBindings();
+#endif
 }
 
 void ecmcPLCDataIF::initVars() {

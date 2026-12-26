@@ -1,21 +1,78 @@
-# Full native core build (development target)
+# Production native core
 
-This target deliberately compiles the existing production sources, including the
-RT main loop, command parser, axis state machines, EtherCAT, PLC and plugins.
-It excludes the motor-record directory and four explicitly asyn-specific
-translation units. Mixed EPICS/core files remain visible as build blockers.
-No test stubs or EPICS libraries are included.
+This Linux target compiles and links the existing EtherCAT, motion, PLC/ExprTk,
+sequencer, PVT, plugin, command parser and cyclic-loop production sources. It
+uses the real EtherLab and Ruckig libraries. It excludes the EPICS entry point,
+motor-record adapters and asyn-only adapters, rather than substituting test
+implementations for production algorithms. Linux linking rejects unresolved
+symbols, and the verification script rejects EPICS/asyn/motor dependencies.
+
+## Build and verify
 
 ```sh
-cmake -S tools/native-runtime/core -B build/native-core \
-  -DECMC_ETHERLAB_ROOT=/opt/etherlab \
-  -DECMC_RUCKIG_ROOT=/path/to/ruckig \
-  -DECMC_EXPRTK_ROOT=/path/to/exprtk
-cmake --build build/native-core -- -k -j4
+git submodule update --init -- exprtkSupport
+export ECMC_ETHERLAB_ROOT=/opt/etherlab
+export ECMC_RUCKIG_ROOT=/path/to/ruckig
+# Ruckig must have include/ and build/libruckig.so.
+tools/native-runtime/check-linux.sh
 ```
 
-This is intentionally not yet a passing build. Resolve compiler and linker
-failures at shared backend/platform boundaries; do not remove core functionality
-to make it pass. Linux linking rejects unresolved symbols. Keep the existing
-EPICS build and its regression tests unchanged. The smaller native smoke tests
-remain independent of this development target.
+Optional: `ECMC_NATIVE_BUILD_DIR`, `ECMC_EXPRTK_ROOT`, `ECMC_BUILD_JOBS`.
+The GitHub Actions native job uses this same script. It also works inside a
+Linux Podman container with the checkout mounted and those dependencies
+installed; no container privileges or EtherCAT device access are needed for
+the tests. A container smoke run uses the production low-priority fallback
+when FIFO scheduling/memory locking are unavailable. This is not an RT timing
+qualification.
+
+The tests cover production initialization, parser-based virtual-axis and PLC
+creation, ExprTk execution, diagnostics, PVT result reservations, owner
+teardown/recreation, and a live hardware-free cyclic PLC with synchronous
+parameter callbacks. Separate tests exercise trajectory, parameter storage,
+arrays, aliases, command/raw writes and POSIX services.
+
+## Host contract
+
+Create a process-lifetime `ecmcNativePort`, call `ecmcInit(&port)`, and configure
+through the existing `ecmcCmdParser`. Call `ecmcNotifyIocRunning()` during
+configuration, before starting the cyclic loop, to announce host readiness.
+`setAppMode(1)` uses the existing runtime, including its startup gates and
+scheduling fallback. `setAppMode(0)` requests the normal configuration
+transition; it is not a library-unload or worker-join operation.
+
+Configuration/teardown and direct native reads/writes require the existing
+runtime/port exclusion. Subscribers execute synchronously in the publishing
+thread, including the cyclic thread; they must not block or retain borrowed
+storage beyond its owner's lifetime. Native explicit publication is not asyn's
+client-specific sample-rate scheduling.
+
+`executeNative` invokes existing typed command callbacks. `writeNative` permits
+exact-size raw native-representation writes only for writable non-command
+items, enforces configured integer bounds, and publishes synchronously. It
+never silently bypasses a command or converts an asyn scalar representation.
+
+`getArrayAccess()` creates a configuration-time shared descriptor over borrowed
+storage. Variable-length publication updates its extent without copying,
+allocating, or destroying descriptors in RT. Configuration rebinding and owner
+removal invalidate retained descriptors. Static error strings use opt-in
+read-only rebinding and retain their original addresses, without a text buffer.
+
+Native diagnostic readers in `ecmcNativeDiagnostics.h` read the same atomic
+state updated by the production setters. Scalars are individually consistent;
+`ecmcNativeReadTiming` reports concurrent updates rather than returning an
+accepted mixed snapshot. Log reads are non-RT. PVT readback uses
+`ecmcNativeVisitPVTResult`, retaining the existing reservation while a host
+visitor reads the original result buffers. The visitor must not retain pointers
+or call mutation APIs.
+
+## Qualification still required
+
+A successful build and hardware-free tests do **not** establish EPICS/native
+behavioral or timing parity. Real EtherCAT startup, SDO/device behavior,
+distributed-clock synchronization, drive/motion safety, plugins on hardware,
+worst-case scheduling/latency and loaded EPICS callback timing need validation
+on the deployment system. No library unload/reinitialize contract is provided;
+the logger and runtime retain the existing process-lifetime worker model.
+EPICS IOC-shell/record services and asyn-specific transport configuration remain
+EPICS frontend features, not emulated native services. Native consumers use the
+production APIs and the explicitly documented native read/write interfaces.

@@ -822,3 +822,17 @@ void ecmcRtLoggerLogWarning(const char *fmt, ...) {
               args);
   va_end(args);
 }
+
+#ifdef ECMC_NATIVE_RUNTIME
+// Same final output boundary used by the existing logging macros. The
+// production deferred RT logger remains in use; never link prototype logging.
+extern "C" int ecmcNativePrint(int level, const char *format, ...) {
+  (void)level;
+  if (!format) return -1;
+  va_list args;
+  va_start(args, format);
+  const int result = vfprintf(stderr, format, args);
+  va_end(args);
+  return result;
+}
+#endif

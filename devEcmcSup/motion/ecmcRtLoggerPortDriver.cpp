@@ -30,8 +30,12 @@
 #include <memory>
 #include <vector>
 
+#ifndef ECMC_NATIVE_RUNTIME
 #include "asynPortDriver.h"
 #include "envDefs.h"
+#else
+#include "ecmcNativeDiagnostics.h"
+#endif
 #include "ecmcDefinitions.h"
 #include "ecmcGlobalsExtern.h"
 #include "ecmcMotion.h"
@@ -160,6 +164,7 @@ enum ecmcRtLoggerPortLevel {
   ECMC_RT_LOGGER_PORT_LEVEL_DEBUG = 3
 };
 
+#ifndef ECMC_NATIVE_RUNTIME
 class ecmcRtLoggerPortDriver : public asynPortDriver {
 public:
   explicit ecmcRtLoggerPortDriver(const char *portName)
@@ -1959,6 +1964,10 @@ private:
   std::atomic<int> filterIndex_;
 };
 
+#else
+#include "ecmcNativeDiagnosticPort.inc"
+#endif
+
 ecmcRtLoggerPortDriver *portDriver_ = NULL;
 
 }  // namespace
@@ -1970,7 +1979,9 @@ int ecmcRtLoggerPortDriverStart() {
 
   try {
     portDriver_ = new ecmcRtLoggerPortDriver(ECMC_RT_LOGGER_PORT_NAME);
+#ifndef ECMC_NATIVE_RUNTIME
     epicsEnvSet("ECMC_SAFETY_PROFILE_SUPPORTED", "1");
+#endif
   } catch (const std::exception &ex) {
     LOGERR("%s/%s:%d: ERROR: Failed to create RT logger asyn port driver: %s.\n",
            __FILE__,
@@ -2177,3 +2188,7 @@ void ecmcRtLoggerPortDriverSetAxisMotorMessage(int axis, const char *message) {
 void ecmcRtLoggerPortDriverSetPlcWriteEnabled(bool enabled) {
   plcWriteEnabled.store(enabled ? 1 : 0, std::memory_order_release);
 }
+
+#ifdef ECMC_NATIVE_RUNTIME
+#include "ecmcNativeDiagnosticRead.inc"
+#endif

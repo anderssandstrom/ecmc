@@ -62,6 +62,11 @@ ecmcPLCTask::ecmcPLCTask(int                 plcIndex,
 }
 
 ecmcPLCTask::~ecmcPLCTask() {
+#ifdef ECMC_NATIVE_RUNTIME
+  if (asynPortDriver_) asynPortDriver_->removeItem(asynParamExpr_);
+  delete exprtk_;
+  exprtk_ = nullptr;
+#endif
   ecmcPlcDiagnostic::invalidate(plcIndex_);
   for (int i = 0; i < ECMC_MAX_PLC_VARIABLES; i++) {
     delete localArray_[i];
@@ -1237,6 +1242,12 @@ int ecmcPLCTask::initAsyn(int plcIndex) {
 }
 
 void ecmcPLCTask::updateAsyn() {
+#ifdef ECMC_NATIVE_RUNTIME
+  // Expression editing is configuration-time, under existing exclusion.
+  // Rebind explicitly and invalidate retained views before publication.
+  if (!asynParamExpr_) return;
+  asynParamExpr_->setEcmcDataPointer((uint8_t *)exprStr_.c_str(), exprStr_.size());
+#endif
   asynParamExpr_->refreshParam(1, (uint8_t *)exprStr_.c_str(),
                                strlen(exprStr_.c_str()));
 }

@@ -105,7 +105,7 @@ private:
   std::string exprStr_;
   std::string exprStrRaw_; // Before compile and preprocess
   bool compiled_;
-  exprtkWrap *exprtk_;
+  exprtkWrap *exprtk_ = nullptr;
   ecmcPLCDataIF *globalArray_[ECMC_MAX_PLC_VARIABLES];
   ecmcPLCDataIF *localArray_[ECMC_MAX_PLC_VARIABLES];
   ecmcPLCDataIF *readArray_[2 * ECMC_MAX_PLC_VARIABLES];

@@ -33,7 +33,7 @@ common = r'''
 // Checks must execute even when the production code is built with NDEBUG.
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "Failed: %s at %d\n", #x, __LINE__); abort(); } } while (0)
 '''
-utils = (ROOT / 'devEcmcSup/com/ecmcAsynPortDriverUtils.cpp').read_text()
+utils = (ROOT / 'devEcmcSup/com/ecmcDataTypeUtils.cpp').read_text()
 path_code = common + '#define EC_MAX_OBJECT_PATH_CHAR_LENGTH 256\n' + method(utils, 'int parseEcPath(') + r'''
 int main() {
   int master = 7, slave = 8, bit = 9;

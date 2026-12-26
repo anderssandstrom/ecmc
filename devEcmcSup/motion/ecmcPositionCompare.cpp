@@ -708,3 +708,10 @@ bool ecmcPositionCompare::calculateTimeToTargetNs(
   *dtNs = selected * 1E9L;
   return true;
 }
+
+#ifdef ECMC_NATIVE_RUNTIME
+void ecmcPositionCompare::removeNativeParams(ecmcBackendPort *port) {
+  if (!port) return;
+  for (auto *item : {asynStateParam_, asynReasonParam_, asynSequenceParam_, asynTargetParam_, asynPositionParam_, asynVelocityParam_, asynAccelerationParam_, asynDirectionParam_, asynScheduledTimeParam_, asynLeadTimeParam_, asynSampleAgeParam_, asynPulseWidthParam_, asynResetTimeParam_, asynLastActivateParam_, asynLastOutputParam_, asynTargetCmdParam_, asynDirectionCmdParam_, asynOutputCmdParam_, asynArmCmdParam_, asynCancelCmdParam_}) port->removeItem(item);
+}
+#endif

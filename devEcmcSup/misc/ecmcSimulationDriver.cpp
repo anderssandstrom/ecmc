@@ -73,8 +73,13 @@ public:
     writeCmd_->setExeCmdFunctPtr(writeCommand, this);
   }
   ~ecmcSimulationAsyncSDO() {
-    for (auto *item : {value_, error_, readCmd_, writeCmd_, busy_, writeValue_, bytesParam_})
+    for (auto *item : {value_, error_, readCmd_, writeCmd_, busy_, writeValue_, bytesParam_}) {
+#ifdef ECMC_NATIVE_RUNTIME
+      if (port_) port_->removeItem(item);
+#else
       if (item) item->setEcmcDataPointer(nullptr, 0);
+#endif
+    }
   }
 
 private:
@@ -271,8 +276,19 @@ ecmcSimulationDriver::~ecmcSimulationDriver() {
     simulationPort_->unlock();
   }
   *healthy_ = 0;
+#ifdef ECMC_NATIVE_RUNTIME
+  if (port_) {
+    for (auto &device : devices_) for (auto &item : device.second.entries) {
+      port_->removeItem(item.second->parameter);
+      item.second->parameter = nullptr;
+    }
+    port_->removeItem(healthParameter_);
+    for (auto *parameter : diagnosticParameters_) port_->removeItem(parameter);
+  }
+#else
   if (healthParameter_) healthParameter_->setEcmcDataPointer(nullptr, 0);
   for (auto *parameter : diagnosticParameters_) parameter->setEcmcDataPointer(nullptr, 0);
+#endif
 }
 
 int ecmcSimulationDriver::addDevice(int alias, int position, uint32_t vendor, uint32_t product) {

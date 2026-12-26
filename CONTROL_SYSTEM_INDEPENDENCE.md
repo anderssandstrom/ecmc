@@ -25,3 +25,20 @@ Baseline: v11.2.5_RC2. Preserve the native EPICS build and its RT callbacks.
 4. Evaluate standalone platform primitives and native data backend separately. Do not change RT locking without dedicated equivalence tests.
 
 This is an initial audit, not a completed dependency inventory or performance qualification.
+
+## Production native implementation and verification
+
+The native target now includes the production diagnostic publisher with a
+compile-time native host binding. Its existing RT setters and backing atomics
+are shared with EPICS. Native host reads, process-lifetime logging, zero-copy
+PVT result visits, exact-storage writes and variable array views are available.
+Owner teardown removes native registry entries and aliases; async SDO
+constructor failure removes partially registered items. PLC expression edits
+explicitly rebind their configuration-time storage, including empty expressions.
+Controller error text borrows the existing static strings without a native copy.
+
+`tools/native-runtime/check-linux.sh` is the common Podman/local/CI build,
+link-dependency and CTest entry point. The full core is no longer merely a
+compiler dependency audit. See `tools/native-runtime/core/README.md` for the
+host contract and qualification limits. Hardware-free success must not be
+reported as EPICS/native parity or hardware/RT qualification.

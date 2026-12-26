@@ -29,7 +29,7 @@ public:
   void setAllowRtThreadCom(bool allow) { allowRtThreadCom_.store(allow, std::memory_order_release); }
   ecmcNativeDataItem *add(const char *name, uint8_t *data, size_t bytes,
                           ecmcEcDataType type) {
-    if (!name || !*name || !data || !bytes || find(name)) return nullptr;
+    if (!name || !*name || !data || find(name)) return nullptr;
     auto item = std::make_unique<ecmcNativeDataItem>(name);
     item->setEcmcDataType(type);
     item->setEcmcDataPointer(data, bytes);
