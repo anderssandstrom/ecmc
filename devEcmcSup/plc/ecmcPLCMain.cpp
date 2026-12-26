@@ -407,11 +407,11 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   // Vector declarations in VAR are configuration-only; aliases refer to
   // the registered symbol, not to its dimension or initializer.
   const std::regex vectorDecl(
-      R"(^\s*(static\.[A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\]\s*(?::=\s*(.+))?\s*$)");
+      R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\]\s*(?::=\s*(.+))?\s*$)");
   const std::regex vectorName(R"(^static\.[A-Za-z_][A-Za-z0-9_]*$)");
   for (auto& item : alias) {
     auto& rhs = item.second.base;
-    if (rhs.compare(0, 7, "static.") != 0 || rhs.find('[') == std::string::npos) continue;
+    if ((rhs.compare(0, 7, "static.") != 0 && rhs.compare(0, 7, "global.") != 0) || rhs.find('[') == std::string::npos) continue;
     std::smatch match;
     if (std::regex_match(rhs, vectorName)) continue;
     if (!std::regex_match(rhs, match, vectorDecl))
@@ -454,8 +454,18 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
         std::fill(values.begin(), values.end(), value);
       }
     }
-    const int vectorError = plcs_[plcIndex]->addAndRegisterVector(name, values);
-    if (vectorError) return vectorError;
+    if (name.compare(0, 7, "global.") == 0) {
+      auto existing = globalVectors_.find(name);
+      if (existing != globalVectors_.end()) {
+        if (existing->second.size() != values.size() || match[3].matched)
+          return ERROR_PLC_ADD_VARIABLE_FAIL;
+      } else {
+        globalVectors_.emplace(name, std::move(values));
+      }
+    } else {
+      const int vectorError = plcs_[plcIndex]->addAndRegisterVector(name, values);
+      if (vectorError) return vectorError;
+    }
     rhs = name;
     item.second.allow_suffix = false;
   }
