@@ -1,7 +1,40 @@
-# Persistent PLC vectors
+# Persistent PLC variables and vectors
 
-Persistent fixed-size double vectors are declared in the existing PLC file
-VAR block. No new keyword or ExprTk fork is required.
+The existing PLC file VAR block supports aliases, constants and optional
+configuration-time initialization of static and global variables. No new
+keyword or ExprTk fork is required.
+
+## Scalar initialization
+
+```text
+VAR
+  gain : static.gain := 2.5;
+  offset : global.offset := -10;
+  counter : static.counter := 0;
+  result : static.result;
+END_VAR
+
+counter += 1;
+result := gain * counter + offset;
+```
+
+An explicit scalar initializer must be a finite numeric literal. It is
+applied during PLC configuration, not on each scan. Existing aliases
+without initializers retain their original meaning and implicit scalar
+registration behavior. Existing executable assignments and firstscan
+initialization remain valid; an assignment such as `static.gain := 2.5;`
+in executable code is still evaluated cyclically.
+
+Initialize a global scalar in one PLC only, before other PLCs reference
+it. A subsequent initializer for an already registered global scalar is
+rejected, rather than overwriting shared state. Other PLCs use an ordinary
+alias such as `offset : global.offset;`. Static variables are private to
+their PLC. Initialized values are not intended to reset on disable/re-enable
+or to survive IOC restart.
+
+## Vector declarations
+
+Persistent fixed-size double vectors can be declared using VAR aliases.
 
 ```
 VAR
@@ -16,6 +49,21 @@ shared[0] := history[0];
 scratch[0] := sum(history);
 ```
 
+A brace initializer can also infer the size, for example
+`weights : static.weights := {1,2,3};` declares three elements.
+The following equivalent leading declarations outside VAR are supported:
+
+```text
+static.weights := {1,2,3};
+static.history[100];
+global.samples[4] := {1,2,3,4};
+static.history[0] := sum(static.weights);
+```
+
+Place direct declarations before executable statements. Prefer VAR aliases
+for scalar-fill vector initialization, since `static.history[3] := 5;`
+in executable code is an element assignment, not a declaration.
+
 Indices are zero-based. The size is fixed at configuration time and must
 be an integer from 1 to 1000000, expressed as a literal or a size alias.
 Omitting the initializer zero-fills new storage; a finite scalar fills
@@ -27,7 +75,8 @@ numbers. No resizing is supported. Use indices within the declared bounds.
 Static vectors belong to one PLC task. Global vectors belong to the PLC
 manager and are shared between tasks. Declare and initialize a global
 vector once; subsequent PLC files may declare the same name and size
-without an initializer:
+without an initializer, or reference the existing vector using a plain
+alias. A second initializer or incompatible size is rejected:
 
 ```
 VAR
@@ -41,6 +90,18 @@ whose initialization runs when the declaration is evaluated. Persistence
 does not mean nonvolatile storage across IOC restart. Configure declarations
 before runtime; live replacement of bound PLC expressions is not supported.
 A failed configuration must be corrected before starting the IOC.
+
+## Backward compatibility and examples
+
+Existing VAR constants, axis/EtherCAT aliases, uninitialized scalar aliases,
+firstscan logic and native ExprTk `var` declarations do not require migration.
+Configuration-time initialization is optional. Do not reuse the same
+persistent name for both a scalar and a vector.
+
+See the real PLC examples in the integration fixture:
+[initialized writer](../tests/integration/plc_vectors/initialized_writer.plc),
+[shared reader](../tests/integration/plc_vectors/initialized_reader.plc), and
+[legacy initialization](../tests/integration/plc_vectors/legacy_aliases.plc).
 
 ## EPICS/asyn
 
