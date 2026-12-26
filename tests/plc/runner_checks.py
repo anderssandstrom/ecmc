@@ -97,6 +97,42 @@ with tempfile.TemporaryDirectory() as directory:
                  'var v[3] := {1,2,3}; global.x := sum(v);')
     assert result.returncode == 0, result.stdout + result.stderr
 
+    # Execute the real fixture bodies using the offline ExprTk runner.
+    # VAR preprocessing and initial storage registration are separately tested
+    # by test_plc_loading.py; this runner accepts already resolved symbols.
+    fixtures = Path(__file__).resolve().parents[1] / 'integration' / 'plc_vectors'
+    import re
+
+    def fixture_body(filename, aliases):
+        source = (fixtures / filename).read_text()
+        body = source.split('END_VAR', 1)[1]
+        return re.sub(r'\b[A-Za-z_][A-Za-z0-9_]*\b',
+                      lambda m: aliases.get(m.group(), m.group()), body)
+
+    aliases = {'gain': 'static.gain', 'offset': 'global.offset',
+               'counter': 'static.counter', 'result': 'static.result'}
+    writer = fixture_body('initialized_writer.plc',
+                          dict(aliases, weights='static.weights', buffer='global.buffer'))
+    registration = ('var static.gain 2\nvar global.offset 10\n'
+                    'var static.counter 0\nvar static.result 0\n'
+                    'vector static.weights 3 0\nvector global.buffer 3 5\n')
+    # The runner supports scalar fill only. Seed the list once in a
+    # separate expression prefix guarded by the persistent scan counter.
+    writer = ('if (static.counter == 0) { static.weights[0] := 1; '
+              'static.weights[1] := 2; static.weights[2] := 3; };\n' + writer)
+    checks = ('plc logic.plc\nrun 1\nexpect static.result 22\n'
+              'expect static.counter 1\nrun 9999\n'
+              'expect static.result 22\nexpect static.counter 10000')
+    result = run(case(registration + checks, 'initialized_fixture'), writer, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    legacy = fixture_body('legacy_aliases.plc', dict(aliases, N='3'))
+    legacy = legacy.replace('${SELF}.firstscan', '(static.counter == 0)')
+    registration = ('var static.gain 0\nvar global.offset 0\n'
+                    'var static.counter 0\nvar static.result 0\n')
+    result = run(case(registration + checks, 'legacy_fixture'), legacy, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
     # Compare identical per-scan work, excluding compile and process startup.
     # Report timings rather than enforcing a noisy shared-CI speed ratio.
     import re
