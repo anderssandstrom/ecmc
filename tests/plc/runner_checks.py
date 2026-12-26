@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory() as directory:
                 registration = f'vector static.v {size} 2\n' if mode == 'static' else ''
                 code = declaration + f'{name}[0] := global.x; global.y := sum({name});'
                 body = ('var global.x 3\nvar global.y 0\n' + registration +
-                        'plc logic.plc\nrun 100\nbenchmark 20000\n' +
+                        'plc logic.plc\nrun 100\nbenchmark 20000\nqualify 20000\n' +
                         f'expect global.y {2 * size + 1}')
                 result = run(case(body), code, timeout=30)
                 assert result.returncode == 0, result.stdout + result.stderr
@@ -119,6 +119,15 @@ with tempfile.TemporaryDirectory() as directory:
                 assert match, result.stdout
                 timing = float(match.group(1))
                 assert 0 < timing < float('inf'), timing
+                qualification = re.search(r'QUALIFY allocations (\d+) max_ns ([0-9.eE+-]+)', result.stdout)
+                assert qualification, result.stdout
+                allocations = int(qualification.group(1))
+                maximum = float(qualification.group(2))
+                assert 0 < maximum < float('inf'), maximum
+                if mode == 'static':
+                    assert allocations == 0, (size, allocations)
+                print(f'PLC vector N={size} {mode}: allocations={allocations}/20000 scans, '
+                      f'observed max={maximum:.1f} ns', flush=True)
                 timings[mode].append(timing)
                 print(f'PLC vector N={size} {mode} repeat={repeat}: {timing:.1f} ns/scan', flush=True)
         static = statistics.median(timings['static'])
