@@ -90,7 +90,24 @@ struct VectorPort {
 void ecmcRtLoggerLogError(const char *, ...) {}
 int allowCallbackEpicsState = 1;
 std::vector<int> dispatched;
+struct ecmcPLCDataIF {
+  double getData() const { return value; }
+  double value = 0; int updates = 0;
+  bool linkedSource = false, writable = true;
+  int traceId = 0;
+  bool needsWrite() const { return linkedSource && writable; }
+  void read() { scanTrace.push_back(traceId); }
+  void write() { scanTrace.push_back(traceId + 10); }
+  bool needsRead() const { return linkedSource; }
+  void setData(double v) { value = v; }
+  void updateAsyn(int) { ++updates; if (traceId) scanTrace.push_back(traceId + 20); }
+};
 struct ecmcPLCTask {
+  std::map<std::string, ecmcPLCDataIF> scalars;
+  bool hasLocalVector(const std::string& n) { return vectors.count(n); }
+  ecmcPLCDataIF* findBindingVariable(const char* n) {
+    auto i = scalars.find(n); return i == scalars.end() ? nullptr : &i->second;
+  }
   int id = -1;
   void execute(bool) { dispatched.push_back(id); }
   int getFirstScanDone() { return 1; }
@@ -107,18 +124,6 @@ struct ecmcPLCTask {
   }
 };
 using Task = ecmcPLCTask;
-struct ecmcPLCDataIF {
-  double getData() const { return value; }
-  double value = 0; int updates = 0;
-  bool linkedSource = false, writable = true;
-  int traceId = 0;
-  bool needsWrite() const { return linkedSource && writable; }
-  void read() { scanTrace.push_back(traceId); }
-  void write() { scanTrace.push_back(traceId + 10); }
-  bool needsRead() const { return linkedSource; }
-  void setData(double v) { value = v; }
-  void updateAsyn(int) { ++updates; if (traceId) scanTrace.push_back(traceId + 20); }
-};
 using Enable = ecmcPLCDataIF;
 #define ECMC_MAX_PLC_VARIABLES 64
 #define ECMC_PLC_DATA_STR "plc"
@@ -175,7 +180,12 @@ public:
   std::vector<VectorItem*> globalVectorAsynItems_;
   VectorPort* asynPortDriver_ = nullptr;
   double mcuFreq_ = 1000;
-  int findGlobalDataIF(const char*, ecmcPLCDataIF**) { return 0; }
+  std::map<std::string, ecmcPLCDataIF> globalScalars;
+  int findGlobalDataIF(const char* n, ecmcPLCDataIF** p) {
+    auto i = globalScalars.find(n); *p = i == globalScalars.end() ? nullptr : &i->second; return 0;
+  }
+  int parseGlobal(int, const char* n) { globalScalars.try_emplace(n); return 0; }
+  int parseStatic(int, const char* n) { task.scalars.try_emplace(n); return 0; }
   int globalVariableCount_ = 0;
   ecmcPLCDataIF *globalDataArray_[1] = {};
   ecmcPLCMain() { plcs_[0] = &task; plcEnable_[0] = &enable; }
@@ -460,6 +470,25 @@ int main(int argc, char **argv) {
   assert((blockVectors.globalVectors_.at("global.positions") == std::vector<double>{4,4,4}));
   assert((blockVectors.task.vectors.at("static.other") == std::vector<double>{7,8}));
   assert(blockVectors.task.code.find("static.weights[0] := static.other[1];") != std::string::npos);
+  {
+    std::ofstream f(filename);
+    f << "VAR\n N : 3;\n gain : static.gain := 2;\n offset : global.offset := 10;\n"
+         " weights : static.weights := {1,2,3};\n buffer : global.buffer[N] := 5;\nEND_VAR\n"
+         "static.result := gain * sum(weights) + offset;\n";
+  }
+  ecmcPLCMain initialized;
+  assert(load(initialized) == 0);
+  assert(initialized.task.scalars.at("static.gain").value == 2);
+  assert(initialized.globalScalars.at("global.offset").value == 10);
+  assert((initialized.task.vectors.at("static.weights") == std::vector<double>{1,2,3}));
+  assert((initialized.globalVectors_.at("global.buffer") == std::vector<double>{5,5,5}));
+  assert(initialized.task.code.find("static.result := static.gain * sum(static.weights) + global.offset;") != std::string::npos);
+  initialized.setEnable(0, 0);
+  initialized.setEnable(0, 1);
+  assert(initialized.task.scalars.at("static.gain").value == 2);
+  { std::ofstream f(filename); f << "VAR\n offset : global.offset := 11;\nEND_VAR\n"; }
+  assert(load(initialized) == ERROR_PLC_ADD_VARIABLE_FAIL);
+  assert(initialized.globalScalars.at("global.offset").value == 10);
   puts("PLC loading: files, indices, aliases, comments, append errors, enable and reload passed.");
 }
 '''
