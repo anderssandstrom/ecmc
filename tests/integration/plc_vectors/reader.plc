@@ -1,0 +1,4 @@
+VAR
+  sharedVec : global.testVec[3];
+END_VAR
+static.echo := sharedVec[1];
