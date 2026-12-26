@@ -212,7 +212,12 @@ int ecmcPLCTask::addAndRegisterVector(
           reinterpret_cast<uint8_t*>(storage.data()),
           storage.size() * sizeof(double), ECMC_EC_F64,
           plcScanTimeInSecs_ * 1000.0, false);
-      if (!item) return ERROR_ASYN_CREATE_PARAM_FAIL;
+      if (!item) {
+        // ExprTk already references storage. Keep it alive until task destruction
+        // and latch the configuration error rather than leave a runnable PLC.
+        compiled_ = false;
+        return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_ASYN_CREATE_PARAM_FAIL);
+      }
       item->setAllowWriteToEcmc(true);
       vectorAsynItems_.push_back(item);
     }
