@@ -25,7 +25,7 @@ readbacks and the second PLC's shared-vector echo, and requires a matching
 CA monitor event for every change. It restores the input on exit.
 No plant or motion is needed for these assertions.
 
-This is an opt-in live test, not part of the hardware-free CI. Direct array
-writes, actual asyn client attach/detach, reload and linked axis/PDO behavior
-are not yet covered by this fixture. The IOC database and test have not yet
+This is an opt-in live test, not part of the hardware-free CI. Direct array writes are also checked using the output records, including
+PLC-owned element updates and restoration. Actual asyn client attach/detach,
+reload and linked axis/PDO behavior are not yet covered by this fixture. The IOC database and test have not yet
 been validated against a running IOC.
