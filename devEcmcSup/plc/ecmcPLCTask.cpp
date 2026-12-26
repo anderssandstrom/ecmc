@@ -110,6 +110,7 @@ void ecmcPLCTask::initVars() {
 }
 
 int ecmcPLCTask::addAndRegisterLocalVar(char *localVarStr) {
+  if (hasLocalVector(localVarStr)) return ERROR_PLC_ADD_VARIABLE_FAIL;
   // Already added?
   if (localVarExist(localVarStr)) {
     return 0;
@@ -190,6 +191,9 @@ int ecmcPLCTask::addAndRegisterVector(
       vectors_.count(name) || vectors_.size() >= ECMC_MAX_PLC_VARIABLES) {
     return ERROR_PLC_ADD_VARIABLE_FAIL;
   }
+  ecmcPLCDataIF* scalar = nullptr;
+  findLocalVar(name.c_str(), &scalar);
+  if (scalar) return ERROR_PLC_ADD_VARIABLE_FAIL;
   try {
     vectorAsynItems_.reserve(vectors_.size() + 1);
     auto entry = vectors_.emplace(name, initialValues);
