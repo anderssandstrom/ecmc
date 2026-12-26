@@ -409,6 +409,37 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   ssCode << fsCode.rdbuf();
   auto alias = parseVarBlock(ssCode.str(),codeNoVar);
 
+  // Direct declarations are accepted in the leading declaration section.
+  // Indexed scalar assignments are deliberately not inferred as declarations:
+  // they are indistinguishable from ordinary element writes.
+  const std::regex directDecl(
+      R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\])?\s*(?::=\s*(\{[^{}]*\}))?\s*;\s*$)");
+  std::istringstream directInput(codeNoVar);
+  std::string directLine, remainingCode;
+  bool declarationSection = true;
+  size_t directIndex = 0;
+  while (std::getline(directInput, directLine)) {
+    std::string candidate = directLine.substr(0, directLine.find(ECMC_PLC_FILE_COMMENT_CHAR));
+    trimInplace(candidate);
+    std::smatch direct;
+    if (declarationSection && std::regex_match(candidate, direct, directDecl) &&
+        (direct[2].matched || direct[3].matched)) {
+      std::string key;
+      do { key = "@direct_vector_" + std::to_string(directIndex++); }
+      while (alias.count(key));
+      Alias entry{};
+      entry.base = candidate.substr(0, candidate.size()-1);
+      entry.allow_suffix = false;
+      alias.emplace(key, entry);
+      remainingCode += "\n";
+    } else {
+      if (!candidate.empty() && candidate.compare(0, 2, "//") != 0)
+        declarationSection = false;
+      remainingCode += directLine + "\n";
+    }
+  }
+  codeNoVar = remainingCode;
+
   // Resolve dimension constants against the original alias table, independent
   // of unordered-map iteration and subsequent declaration normalization.
   const auto declarationAliases = alias;
@@ -416,15 +447,22 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   // Vector declarations in VAR are configuration-only; aliases refer to
   // the registered symbol, not to its dimension or initializer.
   const std::regex vectorDecl(
-      R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\]\s*(?::=\s*(.+))?\s*$)");
+      R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\])?\s*(?::=\s*(.+))?\s*$)");
   for (auto& item : alias) {
     auto& rhs = item.second.base;
-    if ((rhs.compare(0, 7, "static.") != 0 && rhs.compare(0, 7, "global.") != 0) || rhs.find('[') == std::string::npos) continue;
+    if ((rhs.compare(0, 7, "static.") != 0 && rhs.compare(0, 7, "global.") != 0) || (rhs.find('[') == std::string::npos && rhs.find('{') == std::string::npos)) continue;
     std::smatch match;
     if (!std::regex_match(rhs, match, vectorDecl))
       return ERROR_PLC_ADD_VARIABLE_FAIL;
     const std::string name = match[1].str();
     std::string dimension = match[2].str();
+    if (!match[2].matched) {
+      std::string init = match[3].str();
+      trimInplace(init);
+      if (init.size() < 3 || init.front() != '{' || init.back() != '}')
+        return ERROR_PLC_ADD_VARIABLE_FAIL;
+      dimension = std::to_string(1 + std::count(init.begin(), init.end(), ','));
+    }
     auto constant = declarationAliases.find(dimension);
     if (constant != declarationAliases.end()) dimension = constant->second.base;
     char* end = nullptr;
