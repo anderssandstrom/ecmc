@@ -489,6 +489,28 @@ int main(int argc, char **argv) {
   { std::ofstream f(filename); f << "VAR\n offset : global.offset := 11;\nEND_VAR\n"; }
   assert(load(initialized) == ERROR_PLC_ADD_VARIABLE_FAIL);
   assert(initialized.globalScalars.at("global.offset").value == 10);
+  // Malformed unused aliases must fail rather than disappear during substitution.
+  for (const char* declaration : {
+      "bad : static.bad :=;",
+      "bad : global.bad[2+2] := 1;",
+      "bad : static.bad := nan;",
+      "bad : global.bad := 1+2;"}) {
+    { std::ofstream f(filename); f << "VAR\n" << declaration << "\nEND_VAR\n"; }
+    ecmcPLCMain invalid;
+    assert(load(invalid) == ERROR_PLC_ADD_VARIABLE_FAIL);
+    assert(invalid.enable.updates == 0);
+    assert(invalid.task.scalars.empty() && invalid.globalScalars.empty());
+    assert(invalid.task.vectors.empty() && invalid.globalVectors_.empty());
+  }
+  {
+    std::ofstream f(filename);
+    f << "VAR\n gain : static.gain :=  -2.5  ;\nEND_VAR\n"
+         "static.gain := 7;\n";
+  }
+  ecmcPLCMain whitespace;
+  assert(load(whitespace) == 0);
+  assert(whitespace.task.scalars.at("static.gain").value == -2.5);
+  assert(whitespace.task.code.find("static.gain := 7;") != std::string::npos);
   puts("PLC loading: files, indices, aliases, comments, append errors, enable and reload passed.");
 }
 '''
