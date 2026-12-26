@@ -36,6 +36,7 @@ ecmcPLCMain::~ecmcPLCMain() {
   // Invalidate before producer storage is destroyed. Consumers retain the
   // status token, so an old binding cannot dereference a freed PLC variable.
   for (const auto &link : dataInputs_) *link.health = 0;
+  for (auto* item : globalVectorAsynItems_) item->invalidateDataBindings();
   for (int i = 0; i < ECMC_MAX_PLCS + ECMC_MAX_AXES; i++) {
     delete plcs_[i];
     plcs_[i] = NULL;
@@ -257,6 +258,10 @@ int ecmcPLCMain::execute(bool ecOK) {
       globalData->updateAsyn(0);
     }
   }
+  for (auto* item : globalVectorAsynItems_) {
+    if (item->linkedToAsynClient() || item->hasDataUpdatedCallbacks())
+      item->refreshParamRT(0);
+  }
 
   return 0;
 }
@@ -460,7 +465,23 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
         if (existing->second.size() != values.size() || match[3].matched)
           return ERROR_PLC_ADD_VARIABLE_FAIL;
       } else {
-        globalVectors_.emplace(name, std::move(values));
+        globalVectorAsynItems_.reserve(globalVectors_.size() + 1);
+        auto inserted = globalVectors_.emplace(name, std::move(values));
+        auto& storage = inserted.first->second;
+        if (asynPortDriver_) {
+          const std::string paramName = std::string(ECMC_PLCS_DATA_STR) + "." + name;
+          auto* param = asynPortDriver_->addNewAvailParam(
+              paramName.c_str(), asynParamFloat64Array,
+              reinterpret_cast<uint8_t*>(storage.data()),
+              storage.size() * sizeof(double), ECMC_EC_F64,
+              1000.0 / mcuFreq_, 0);
+          if (!param) {
+            globalVectors_.erase(inserted.first);
+            return ERROR_ASYN_CREATE_PARAM_FAIL;
+          }
+          param->setAllowWriteToEcmc(true);
+          globalVectorAsynItems_.push_back(param);
+        }
       }
     } else {
       const int vectorError = plcs_[plcIndex]->addAndRegisterVector(name, values);
