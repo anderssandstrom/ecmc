@@ -428,6 +428,22 @@ int main(int argc, char **argv) {
   ecmcPLCMain zero;
   assert(load(zero) == 0);
   assert((zero.task.vectors.at("static.a") == std::vector<double>{0,0,0}));
+  {
+    std::ofstream f(filename);
+    f << "static.weights := {1,2,3};\n"
+         "global.positions := {10,20,30,40};\n"
+         "static.history[100];\n"
+         "static.weights[1] := 5;\n"
+         "static.scalar := 7;\n";
+  }
+  ecmcPLCMain direct;
+  assert(load(direct) == 0);
+  assert((direct.task.vectors.at("static.weights") == std::vector<double>{1,2,3}));
+  assert(direct.task.vectors.at("static.history").size() == 100);
+  assert((direct.globalVectors_.at("global.positions") == std::vector<double>{10,20,30,40}));
+  assert(direct.task.code.find("static.weights[1] := 5;") != std::string::npos);
+  assert(direct.task.code.find("static.scalar := 7;") != std::string::npos);
+  assert(direct.task.code.find("{1,2,3}") == std::string::npos);
   puts("PLC loading: files, indices, aliases, comments, append errors, enable and reload passed.");
 }
 '''
