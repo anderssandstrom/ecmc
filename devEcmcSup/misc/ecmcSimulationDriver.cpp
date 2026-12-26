@@ -288,7 +288,11 @@ void ecmcSimulationDriver::publishSimulation() {
 
 ecmcSimulationDriver::Entry::~Entry() {
   if (access) { access->data = nullptr; access->publish = nullptr; }
+#ifdef ECMC_NATIVE_RUNTIME
+  if (parameterPort) parameterPort->removeItem(parameter);
+#else
   if (parameter) parameter->setEcmcDataPointer(nullptr, 0);
+#endif
   if (simulationParameter) simulationParameter->setEcmcDataPointer(nullptr, 0);
 }
 
@@ -328,6 +332,47 @@ int ecmcSimulationDriver::addDevice(int alias, int position, uint32_t vendor, ui
   if (found != devices_.end())
     return found->second.alias == alias && found->second.vendor == vendor &&
       found->second.product == product ? 0 : ERROR_MAIN_ECMC_LINK_INVALID;
+#ifdef ECMC_NATIVE_RUNTIME
+  // Configuration transaction: a failed default entry or diagnostic must not
+  // leave a device that a subsequent identical request mistakes for success.
+  const size_t diagnosticCount = diagnosticParameters_.size();
+  const size_t orderCount = deviceOrder_.size();
+  const uint32_t previousSlaveCount = slaveCount_;
+  const int previousError = configurationError_;
+  const bool previousActive = active_;
+  auto rollback = [&]() {
+    while (diagnosticParameters_.size() > diagnosticCount) {
+      if (port_) port_->removeItem(diagnosticParameters_.back());
+      diagnosticParameters_.pop_back();
+    }
+    devices_.erase(position); // Entries unregister before their storage dies.
+    deviceOrder_.resize(orderCount);
+    slaveCount_ = previousSlaveCount;
+    configurationError_ = previousError;
+    active_ = previousActive;
+  };
+  try {
+    Device device;
+    device.alias = alias; device.vendor = vendor; device.product = product;
+    devices_.emplace(position, std::move(device));
+    if (position >= 0) {
+      deviceOrder_.push_back(position);
+      slaveCount_ = static_cast<uint32_t>(deviceOrder_.size());
+      int error = registerDiagnostic("ec" + std::to_string(id_) + ".s" +
+        std::to_string(position) + ".slavestatus", &devices_.at(position).status);
+      if (error) { rollback(); return error; }
+    }
+    int error = addEntry(position, vendor, product, 2, 0, 0, 0, 0, ECMC_EC_U32, "ZERO", true);
+    if (!error) error = addEntry(position, vendor, product, 2, 0, 0, 0, 0, ECMC_EC_U32, "ONE", true);
+    if (!error) error = setValue(position, "ONE", "0xffffffff");
+    if (error) { rollback(); return error; }
+    active_ = false;
+    return 0;
+  } catch (...) {
+    rollback();
+    throw;
+  }
+#else
   Device device;
   device.alias = alias; device.vendor = vendor; device.product = product;
   devices_.emplace(position, std::move(device));
@@ -343,6 +388,7 @@ int ecmcSimulationDriver::addDevice(int alias, int position, uint32_t vendor, ui
   if (error) return error;
   error = addEntry(position, vendor, product, 2, 0, 0, 0, 0, ECMC_EC_U32, "ONE", true);
   return error ? error : setValue(position, "ONE", "0xffffffff");
+#endif
 }
 
 ecmcSimulationDriver::Device *ecmcSimulationDriver::findDevice(int position) {
@@ -406,7 +452,14 @@ int ecmcSimulationDriver::addEntryInternal(int position, uint32_t vendor,
   }
   if (device->vendor != vendor || device->product != product || findEntry(position, name))
     return ERROR_MAIN_ECMC_LINK_INVALID;
+#ifdef ECMC_NATIVE_RUNTIME
+  // Allocate publication membership before registering borrowed storage.
+  device->entryOrder.reserve(device->entryOrder.size() + 1);
+#endif
   auto entry = std::make_unique<Entry>();
+#ifdef ECMC_NATIVE_RUNTIME
+  entry->parameterPort = port_;
+#endif
   entry->direction = direction; entry->syncManager = syncManager;
   entry->pdo = pdo; entry->index = index; entry->subIndex = subIndex;
   entry->realtime = realtime;

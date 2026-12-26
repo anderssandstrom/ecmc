@@ -34,7 +34,24 @@ int main() {
   CHECK(collision);
   {
     ecmcSimulationDriver simulation(4, &port);
+    // Fail after ZERO has registered, then verify complete rollback and retry.
+    auto *oneCollision = port.add("ec4.s1.ONE", collisionStorage, 4, ECMC_EC_U32);
+    CHECK(oneCollision);
+    CHECK(simulation.addDevice(0, 1, 0, 0) != 0);
+    CHECK(!simulation.findDevice(1));
+    CHECK(!port.find("ec4.s1.ZERO") && !port.find("ec4.s1.slavestatus"));
+    CHECK(port.find("ec4.s1.ONE") == oneCollision);
+    CHECK(simulation.configurationError() == 0);
+    CHECK(port.removeItem(oneCollision));
     CHECK(simulation.addDevice(0, 1, 0, 0) == 0);
+    CHECK(port.find("ec4.s1.ZERO") && port.find("ec4.s1.ONE"));
+    auto *statusCollision = port.add("ec4.s2.slavestatus", collisionStorage, 4, ECMC_EC_U32);
+    CHECK(statusCollision);
+    CHECK(simulation.addDevice(0, 2, 0, 0) != 0);
+    CHECK(!simulation.findDevice(2) && simulation.configurationError() == 0);
+    CHECK(port.find("ec4.s2.slavestatus") == statusCollision);
+    CHECK(port.removeItem(statusCollision));
+    CHECK(simulation.addDevice(0, 2, 0, 0) == 0);
     CHECK(simulation.addSDOAsync(1, 0x2000, 0, ECMC_EC_U8, "payload", 8) != 0);
     CHECK(port.find("ec4.s1.sdo.payload.writevalue") == collision);
     CHECK(!port.find("ec4.s1.sdo.payload.value"));
@@ -44,6 +61,22 @@ int main() {
   }
   CHECK(!port.find("ec4.s1.sdo.payload.value"));
   CHECK(!port.find("ec4.s1.sdo.payload.writevalue"));
+  CHECK(!port.find("ec4.s1.ZERO") && !port.find("ec4.s2.slavestatus"));
+  // An entry destroyed before insertion must release its native registration
+  // and aliases, and invalidate externally retained borrowed descriptors.
+  std::shared_ptr<ecmcArrayAccess> abandonedView;
+  {
+    ecmcSimulationDriver::Entry abandoned;
+    abandoned.parameterPort = &port;
+    abandoned.parameter = port.add("abandoned.entry",
+      reinterpret_cast<uint8_t *>(&abandoned.value), sizeof(abandoned.value), ECMC_EC_U64);
+    CHECK(abandoned.parameter);
+    CHECK(port.addParamAlias("abandoned.entry", "abandoned.alias") == 0);
+    abandonedView = abandoned.parameter->getArrayAccess();
+    CHECK(abandonedView && abandonedView->valid());
+  }
+  CHECK(!abandonedView->valid());
+  CHECK(!port.find("abandoned.entry") && !port.find("abandoned.alias"));
   CHECK(command("Cfg.CreateAxis(1,2)"));
   CHECK(command("Cfg.CreatePLC(0)"));
   char expression[] = "static.counter:=static.counter+1;";

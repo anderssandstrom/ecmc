@@ -30,3 +30,12 @@ The production smoke test also exercises a simulated SDO registration collision,
 checks rollback preserves the pre-existing parameter, and retries successfully.
 Constructor allocation failures remove native diagnostic registrations before
 freeing their backing storage.
+
+Native simulated-device creation is transactional: diagnostic/default-entry
+registration failures remove only the new device's registrations and restore
+its ordering, counters and configuration status, so an identical request can
+be retried. Entry ownership also unregisters parameters and aliases if an entry
+is destroyed before insertion. Production smoke tests cover default-entry and
+diagnostic collisions, retry, and retained-descriptor invalidation on cleanup.
+These changes are configuration-time only; EPICS creation and cyclic publication
+paths retain their existing behavior.

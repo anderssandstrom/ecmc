@@ -38,7 +38,10 @@ public:
     void applyRequest();
     void capture();
     std::string recordsPrefix;
-    ecmcBackendDataItem *parameter = nullptr; // Registered/owned by asyn.
+    ecmcBackendDataItem *parameter = nullptr; // Registered/owned by the backend.
+#ifdef ECMC_NATIVE_RUNTIME
+    ecmcBackendPort *parameterPort = nullptr;
+#endif
   };
   struct Device {
     int alias = 0;
