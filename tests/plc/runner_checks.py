@@ -106,7 +106,8 @@ with tempfile.TemporaryDirectory() as directory:
         for repeat in range(3):
             for mode in (('static', 'native') if repeat % 2 == 0 else ('native', 'static')):
                 name = 'static.v' if mode == 'static' else 'v'
-                declaration = '' if mode == 'static' else f'var v[{size}] := 2; '
+                declaration = ('' if mode == 'static' else
+                               f'var v[{size}] := {{' + ','.join(['2'] * size) + '}; ')
                 registration = f'vector static.v {size} 2\n' if mode == 'static' else ''
                 code = declaration + f'{name}[0] := global.x; global.y := sum({name});'
                 body = ('var global.x 3\nvar global.y 0\n' + registration +
@@ -119,6 +120,7 @@ with tempfile.TemporaryDirectory() as directory:
                 timing = float(match.group(1))
                 assert 0 < timing < float('inf'), timing
                 timings[mode].append(timing)
+                print(f'PLC vector N={size} {mode} repeat={repeat}: {timing:.1f} ns/scan', flush=True)
         static = statistics.median(timings['static'])
         native = statistics.median(timings['native'])
         print(f'PLC vector benchmark N={size}: static={static:.1f} ns/scan, '
