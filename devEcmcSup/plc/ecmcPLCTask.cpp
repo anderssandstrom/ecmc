@@ -173,7 +173,7 @@ int ecmcPLCTask::addAndRegisterLocalVar(char *localVarStr) {
 
 int ecmcPLCTask::addAndRegisterVector(
     const std::string& name, const std::vector<double>& initialValues) {
-  if (!exprtk_ || initialValues.empty() || name.compare(0, 7, "vector.") != 0 ||
+  if (!exprtk_ || initialValues.empty() || name.compare(0, 7, "static.") != 0 ||
       vectors_.count(name) || vectors_.size() >= ECMC_MAX_PLC_VARIABLES) {
     return ERROR_PLC_ADD_VARIABLE_FAIL;
   }
