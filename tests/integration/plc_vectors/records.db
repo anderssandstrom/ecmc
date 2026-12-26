@@ -1,0 +1,31 @@
+record(longin,"$(P)PLCVectorTest:Schema") {
+  field(VAL,"1")
+}
+record(ao,"$(P)PLCVectorTest:Input") {
+  field(DTYP,"asynFloat64")
+  field(OUT,"@asyn($(PORT),0,1)TYPE=asynFloat64/plcs.plc$(WRITER).static.input?")
+}
+record(ai,"$(P)PLCVectorTest:Echo") {
+  field(DTYP,"asynFloat64")
+  field(INP,"@asyn($(PORT),0,1)T_SMP_MS=20/TYPE=asynFloat64/plcs.plc$(WRITER).static.echo?")
+  field(SCAN,"I/O Intr")
+}
+record(ai,"$(P)PLCVectorTest:SharedEcho") {
+  field(DTYP,"asynFloat64")
+  field(INP,"@asyn($(PORT),0,1)T_SMP_MS=20/TYPE=asynFloat64/plcs.plc$(READER).static.echo?")
+  field(SCAN,"I/O Intr")
+}
+record(waveform,"$(P)PLCVectorTest:Static") {
+  field(DTYP,"asynFloat64ArrayIn")
+  field(INP,"@asyn($(PORT),0,1)T_SMP_MS=20/TYPE=asynFloat64Array/plcs.plc$(WRITER).static.testVec?")
+  field(FTVL,"DOUBLE")
+  field(NELM,"3")
+  field(SCAN,"I/O Intr")
+}
+record(waveform,"$(P)PLCVectorTest:Global") {
+  field(DTYP,"asynFloat64ArrayIn")
+  field(INP,"@asyn($(PORT),0,1)T_SMP_MS=20/TYPE=asynFloat64Array/plcs.global.testVec?")
+  field(FTVL,"DOUBLE")
+  field(NELM,"3")
+  field(SCAN,"I/O Intr")
+}
