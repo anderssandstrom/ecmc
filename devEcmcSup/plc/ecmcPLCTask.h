@@ -57,6 +57,7 @@ public:
   int          compile();
   int          addAndReisterGlobalVar(ecmcPLCDataIF *dataIF);
   int          addAndRegisterLocalVar(char *localVarStr);
+  std::map<std::string, double*> globalVectorBindings_;
   int registerGlobalVector(const std::string& name, std::vector<double>& storage);
   bool hasLocalVector(const std::string& name) const { return vectors_.count(name) != 0; }
   int          addAndRegisterVector(const std::string& name,
