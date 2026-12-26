@@ -57,6 +57,7 @@ public:
   int          compile();
   int          addAndReisterGlobalVar(ecmcPLCDataIF *dataIF);
   int          addAndRegisterLocalVar(char *localVarStr);
+  bool hasLocalVector(const std::string& name) const { return vectors_.count(name) != 0; }
   int          addAndRegisterVector(const std::string& name,
                                     const std::vector<double>& initialValues);
   int          setPluginPointer(ecmcPluginLib *plugin,
