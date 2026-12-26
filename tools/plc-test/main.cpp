@@ -6,6 +6,7 @@
 #include "ecmcLookupTable.h"
 #include "ecmcEc.h"
 #include "ecmcAxisVirt.h"
+#include <chrono>
 #include <cmath>
 #include <csignal>
 #include <filesystem>
@@ -368,6 +369,16 @@ class Context {
           count(a, 3);
           if (!variables_.count(a[1])) fail("unknown variable: " + a[1]);
           variables_.at(a[1]) = number(a[2]);
+        } else if (command == "benchmark") {
+          count(a, 2);
+          if (!compiled_) fail("benchmark requires a compiled plc");
+          const int cycles = integer(a[1], 1, 1000000);
+          const auto start = std::chrono::steady_clock::now();
+          for (int i = 0; i < cycles; ++i) expression_.refresh();
+          const auto elapsed = std::chrono::steady_clock::now() - start;
+          const double ns = std::chrono::duration<double, std::nano>(elapsed).count();
+          std::cout << "BENCHMARK ns/scan " << ns / cycles << "\n";
+          runs += cycles;
         } else if (command == "run" || command == "step") {
           count(a, 2);
           if (!compiled_) fail("run requires a compiled plc");
