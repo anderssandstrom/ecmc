@@ -171,6 +171,14 @@ int ecmcPLCTask::addAndRegisterLocalVar(char *localVarStr) {
   return 0;
 }
 
+int ecmcPLCTask::registerGlobalVector(
+    const std::string& name, std::vector<double>& storage) {
+  if (!exprtk_ || storage.empty() || name.compare(0, 7, "global.") != 0)
+    return ERROR_PLC_ADD_VARIABLE_FAIL;
+  return exprtk_->addVector(name, storage.data(), storage.size())
+      ? ERROR_PLC_ADD_VARIABLE_FAIL : 0;
+}
+
 int ecmcPLCTask::addAndRegisterVector(
     const std::string& name, const std::vector<double>& initialValues) {
   if (!exprtk_ || initialValues.empty() || name.compare(0, 7, "static.") != 0 ||
