@@ -14,6 +14,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'devEcmcSup/plc/ecmcPLCMain.cpp').read_text()
 header = (ROOT / 'devEcmcSup/plc/ecmcPLCMain.h').read_text()
+task_source = (ROOT / 'devEcmcSup/plc/ecmcPLCTask.cpp').read_text()
 data_source = (ROOT / 'devEcmcSup/plc/ecmcPLCDataIF.cpp').read_text()
 definitions = (ROOT / 'devEcmcSup/main/ecmcDefinitions.h').read_text()
 
@@ -25,6 +26,16 @@ def method(signature):
 
 scalar_start = data_source.index('int ecmcPLCDataIF::updateAsyn(int force)')
 scalar_refresh = data_source[scalar_start:data_source.index('\n}', scalar_start) + 2].replace('ecmcPLCDataIF::', 'ScalarRefresh::')
+
+def task_method(signature):
+    start = task_source.index(signature)
+    return task_source[start:task_source.index('\n}', start) + 2].replace('ecmcPLCTask::', 'StaticTask::')
+
+static_registration = task_method('int ecmcPLCTask::addAndRegisterVector(')
+static_destructor = task_method('ecmcPLCTask::~ecmcPLCTask()').replace('~ecmcPLCTask', '~StaticTask')
+refresh_start = task_source.index('  // No array refresh or data copy for vectors without subscribers.')
+refresh_end = task_source.index('\n\n', refresh_start)
+static_refresh = 'void StaticTask::refresh() {\n' + task_source[refresh_start:refresh_end] + '\n}\n'
 
 constants = '#define ERROR_PLC_DATA_SOURCE_BOUND 0x20511\n' + '\n'.join(line for line in definitions.splitlines() if line.startswith(
     ('#define ECMC_MAX_PLCS ', '#define ECMC_MAX_AXES ', '#define ECMC_PLC_FILE_COMMENT_CHAR ')))
@@ -49,7 +60,8 @@ stubs = r'''
 #define ECMC_EC_F64 0
 #define asynParamFloat64Array 0
 struct VectorItem {
-  bool linked = false, callback = false, writable = false;
+  bool linked = false, callback = false, writable = false, invalidated = false;
+  void invalidateDataBindings() { invalidated = true; data = nullptr; }
   int refreshes = 0, lastForce = -1;
   uint8_t* data = nullptr;
   size_t bytes = 0;
@@ -97,6 +109,27 @@ struct ecmcPLCDataIF {
   void updateAsyn(int) { ++updates; }
 };
 using Enable = ecmcPLCDataIF;
+#define ECMC_MAX_PLC_VARIABLES 64
+#define ECMC_PLC_DATA_STR "plc"
+#define ECMC_AX_STR "ax"
+#define ERROR_MAIN_EXCEPTION 0x20514
+struct ecmcPlcDiagnostic { static void invalidate(int) {} };
+struct FakeExpression {
+  bool addVector(const std::string&, double*, size_t) { return false; }
+};
+struct StaticTask {
+  FakeExpression* exprtk_ = new FakeExpression;
+  std::map<std::string, std::vector<double>> vectors_;
+  std::vector<VectorItem*> vectorAsynItems_;
+  VectorPort* asynPortDriver_ = nullptr;
+  int plcIndex_ = 0;
+  double plcScanTimeInSecs_ = 0.001;
+  ecmcPLCDataIF* localArray_[ECMC_MAX_PLC_VARIABLES] = {};
+  void findLocalVar(const char*, ecmcPLCDataIF** p) { *p = nullptr; }
+  int addAndRegisterVector(const std::string&, const std::vector<double>&);
+  void refresh();
+  ~StaticTask();
+};
 '''
 cls = r'''
 class ecmcPLCMain {
@@ -143,6 +176,26 @@ tests = r'''
 int main(int argc, char **argv) {
   assert(argc == 2);
   static_assert(ECMC_MAX_PLCS == 32);
+  VectorPort staticPort;
+  {
+    StaticTask task;
+    task.asynPortDriver_ = &staticPort;
+    assert(task.addAndRegisterVector("static.v", {1,2,3}) == 0);
+    assert(staticPort.item.writable && staticPort.item.bytes == 3*sizeof(double));
+    assert(staticPort.item.data == reinterpret_cast<uint8_t*>(task.vectors_.at("static.v").data()));
+    task.refresh();
+    assert(staticPort.item.refreshes == 0);
+    staticPort.item.linked = true;
+    task.refresh();
+    assert(staticPort.item.refreshes == 1);
+    staticPort.item.linked = false;
+    staticPort.item.callback = true;
+    task.refresh();
+    assert(staticPort.item.refreshes == 2);
+    reinterpret_cast<double*>(staticPort.item.data)[0] = 9;
+    assert(task.vectors_.at("static.v")[0] == 9);
+  }
+  assert(staticPort.item.invalidated && staticPort.item.data == nullptr);
   ScalarRefresh scalar;
   VectorItem scalarItem;
   assert(scalar.updateAsyn(0) == 0);
@@ -307,7 +360,7 @@ int main(int argc, char **argv) {
 '''
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory)
-    (path / 'test.cpp').write_text(stubs + constants + '\n' + checks + cls + implementation + scalar_refresh + tests)
+    (path / 'test.cpp').write_text(constants + '\n' + stubs + checks + cls + implementation + scalar_refresh + static_registration + static_destructor + static_refresh + tests)
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-Wall', '-Wextra',
                     '-Werror', str(path / 'test.cpp'), '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test'), directory], check=True)
