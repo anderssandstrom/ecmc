@@ -415,11 +415,18 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   for (auto& item : alias) {
     auto& rhs = item.second.base;
     std::smatch m;
-    if (!std::regex_match(rhs, m, initializedAlias) ||
-        (!m[2].matched && !m[3].matched)) continue;
+    if (!std::regex_match(rhs, m, initializedAlias)) {
+      if ((rhs.compare(0, 7, "static.") == 0 ||
+           rhs.compare(0, 7, "global.") == 0) &&
+          rhs.find(":=") != std::string::npos)
+        return ERROR_PLC_ADD_VARIABLE_FAIL;
+      continue;
+    }
+    if (!m[2].matched && !m[3].matched) continue;
     const std::string name = m[1].str();
     if (!m[2].matched && m[3].str().find('{') == std::string::npos) {
       std::string init = m[3].str();
+      trimInplace(init);
       char* end = nullptr;
       const double value = std::strtod(init.c_str(), &end);
       if (end == init.c_str() || *end || !std::isfinite(value))
