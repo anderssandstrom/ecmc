@@ -88,6 +88,15 @@ with tempfile.TemporaryDirectory() as directory:
     result = run(case(setup + 'expect global.x 0'), 'global.x := sqrt(-1);')
     assert result.returncode == 1, result.stdout + result.stderr
 
+    result = run(case('var global.x 0\nvector static.history 3 2\nplc logic.plc\n'
+                      'run 1\nexpect global.x 7\nrun 2\nexpect global.x 9'),
+                 'static.history[0] += 1; global.x := sum(static.history);')
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    result = run(case(setup + 'expect global.x 6'),
+                 'var v[3] := {1,2,3}; global.x := sum(v);')
+    assert result.returncode == 0, result.stdout + result.stderr
+
     for suite in ('', 'case missing_end\n', 'run 1\n',
                   'case same\nend\ncase same\nend\n'):
         result = run(suite)
