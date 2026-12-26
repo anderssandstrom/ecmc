@@ -82,10 +82,12 @@ struct ScalarRefresh {
 };
 struct VectorPort {
   VectorItem item;
-  bool fail = false;
+  bool fail = false, failAllocation = false;
   VectorItem* addNewAvailParam(const char*, int, uint8_t* data, size_t bytes, int, double, int) {
     if (fail) return nullptr;
-    item.data = data; item.bytes = bytes; return &item;
+    item.data = data; item.bytes = bytes;
+    if (failAllocation) throw std::bad_alloc();
+    return &item;
   }
 };
 void ecmcRtLoggerLogError(const char *, ...) {}
@@ -451,6 +453,24 @@ int main(int argc, char **argv) {
   assert(registrationFailure.globalVectors_.empty());
   assert(registrationFailure.globalVectorAsynItems_.empty());
   assert(registrationFailure.enable.updates == 0);
+  // Simulate an allocation exception after asyn has observed the storage.
+  {
+    std::ofstream f(filename);
+    f << "VAR\n a : global.alloc[3] := 2;\nEND_VAR\n";
+  }
+  VectorPort allocationPort;
+  allocationPort.failAllocation = true;
+  ecmcPLCMain allocationFailure;
+  allocationFailure.asynPortDriver_ = &allocationPort;
+  allocationFailure.enable.value = 1;
+  assert(load(allocationFailure) == ERROR_MAIN_EXCEPTION);
+  assert(allocationFailure.enable.value == 0);
+  assert(allocationFailure.task.code.empty());
+  assert(allocationFailure.globalVectorAsynItems_.empty());
+  assert(allocationPort.item.data == reinterpret_cast<uint8_t*>(
+      allocationFailure.globalVectors_.at("global.alloc").data()));
+  assert((allocationFailure.globalVectors_.at("global.alloc") ==
+          std::vector<double>{2,2,2}));
   { std::ofstream f(filename); f << "global.b[4];\n"; }
   assert(load(vectors) == ERROR_PLC_ADD_VARIABLE_FAIL);
   // Invalid declarations must not enable a fresh PLC or register storage.
