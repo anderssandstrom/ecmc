@@ -1034,9 +1034,11 @@ int ecmcPLCMain::parseGlobal(int plcIndex, const char *exprStr) {
     int nvals = sscanf(strGlobal, ECMC_PLC_VAR_FORMAT, varName);
 
     if (nvals == 1) {
-      int errorCode = createAndRegisterNewDataIF(plcIndex,
-                                                 varName,
-                                                 ECMC_RECORDER_SOURCE_GLOBAL_VAR);
+      auto vector = globalVectors_.find(varName);
+      int errorCode = vector != globalVectors_.end()
+          ? plcs_[plcIndex]->registerGlobalVector(vector->first, vector->second)
+          : createAndRegisterNewDataIF(plcIndex, varName,
+                                       ECMC_RECORDER_SOURCE_GLOBAL_VAR);
 
       if (errorCode) {
         free(strLocal);
