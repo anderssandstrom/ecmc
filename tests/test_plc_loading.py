@@ -511,6 +511,47 @@ int main(int argc, char **argv) {
   assert(load(whitespace) == 0);
   assert(whitespace.task.scalars.at("static.gain").value == -2.5);
   assert(whitespace.task.code.find("static.gain := 7;") != std::string::npos);
+  // Validate complete declaration batches before mutating storage.
+  for (const char* declarations : {
+      "a : static.good := 2;\nb : global.bad[0];",
+      "a : global.good[3] := 2;\nb : static.bad := nan;",
+      "a : static.same := 2;\nb : static.same[3];",
+      "a : global.same := 2;\nb : global.same[3];",
+      "a : static.same[3];\nb : static.same[4];",
+      "a : global.same[3] := 2;\nb : global.same[3] := 3;",
+      "a : static.same := 2;\nb : static.same := 3;"}) {
+    { std::ofstream f(filename); f << "VAR\n" << declarations << "\nEND_VAR\n"; }
+    ecmcPLCMain invalid;
+    assert(load(invalid) == ERROR_PLC_ADD_VARIABLE_FAIL);
+    assert(invalid.enable.updates == 0 && invalid.task.code.empty());
+    assert(invalid.task.scalars.empty() && invalid.globalScalars.empty());
+    assert(invalid.task.vectors.empty() && invalid.globalVectors_.empty());
+    assert(invalid.globalVectorAsynItems_.empty());
+  }
+  // Existing shared storage must remain intact when a later load fails.
+  {
+    std::ofstream f(filename);
+    f << "VAR\n a : global.shared[3] := 4;\nEND_VAR\n";
+  }
+  ecmcPLCMain shared;
+  assert(load(shared) == 0);
+  auto* address = shared.globalVectors_.at("global.shared").data();
+  address[1] = 17;
+  { std::ofstream f(filename); f << "VAR\n a : global.shared[3];\nEND_VAR\n"; }
+  assert(load(shared) == 0);
+  assert(shared.globalVectors_.at("global.shared").data() == address);
+  assert(address[1] == 17);
+  for (const char* declaration : {"a : global.shared[4];",
+                                  "a : global.shared[3] := 9;",
+                                  "a : global.shared := 9;"}) {
+    { std::ofstream f(filename); f << "VAR\n b : static.newValue := 1;\n"
+                                  << declaration << "\nEND_VAR\n"; }
+    assert(load(shared) == ERROR_PLC_ADD_VARIABLE_FAIL);
+    assert(shared.task.scalars.empty());
+    assert(shared.globalVectors_.at("global.shared").data() == address);
+    assert(address[1] == 17);
+    assert(shared.enable.updates == 2);
+  }
   puts("PLC loading: files, indices, aliases, comments, append errors, enable and reload passed.");
 }
 '''
