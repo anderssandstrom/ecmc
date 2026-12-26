@@ -60,6 +60,8 @@ ecmcPLCTask::ecmcPLCTask(int                 plcIndex,
 
 ecmcPLCTask::~ecmcPLCTask() {
   ecmcPlcDiagnostic::invalidate(plcIndex_);
+  delete exprtk_;
+  exprtk_ = NULL;
   for (int i = 0; i < ECMC_MAX_PLC_VARIABLES; i++) {
     delete localArray_[i];
     localArray_[i] = NULL;
@@ -68,6 +70,7 @@ ecmcPLCTask::~ecmcPLCTask() {
 
 void ecmcPLCTask::initVars() {
   errorReset();
+  exprtk_ = NULL;
   plcIndex_            = 0;
   exprStr_             = "";
   exprStrRaw_          = "";
@@ -161,6 +164,25 @@ int ecmcPLCTask::addAndRegisterLocalVar(char *localVarStr) {
 
   localVariableCount_++;
   rebuildVariableAccessLists();
+  return 0;
+}
+
+int ecmcPLCTask::addAndRegisterVector(
+    const std::string& name, const std::vector<double>& initialValues) {
+  if (!exprtk_ || initialValues.empty() || name.compare(0, 7, "vector.") != 0 ||
+      vectors_.count(name) || vectors_.size() >= ECMC_MAX_PLC_VARIABLES) {
+    return ERROR_PLC_ADD_VARIABLE_FAIL;
+  }
+  try {
+    auto entry = vectors_.emplace(name, initialValues);
+    auto& storage = entry.first->second;
+    if (exprtk_->addVector(name, storage.data(), storage.size())) {
+      vectors_.erase(entry.first);
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+  } catch (const std::bad_alloc&) {
+    return ERROR_MAIN_EXCEPTION;
+  }
   return 0;
 }
 
