@@ -22,7 +22,16 @@ int main() {
   const auto id = UA_NODEID_STRING(ns, name);
   int result = 0;
   size_t added = 0;
-  if (ecmcOpcUaDiscoverScalars(server, ns, port, added) != UA_STATUSCODE_GOOD || added != 3) result = 3;
+  if (ecmcOpcUaDiscoverScalars(server, ns, port, added) != UA_STATUSCODE_GOOD || added != 4) result = 3;
+  char arrayName[] = "test.array";
+  array[0] = 12; array[1] = 34;
+  UA_Variant av;
+  UA_Variant_init(&av);
+  if (UA_Server_readValue(server, UA_NODEID_STRING(ns, arrayName), &av) ||
+      av.type != &UA_TYPES[UA_TYPES_UINT32] || av.arrayLength != 2 ||
+      static_cast<UA_UInt32 *>(av.data)[0] != 12 ||
+      static_cast<UA_UInt32 *>(av.data)[1] != 34) result = 13;
+  UA_Variant_clear(&av);
   char posName[] = "ax1.actpos";
   char velName[] = "ax1.actvel";
   UA_Variant floating;

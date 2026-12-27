@@ -7,6 +7,8 @@
 #include <cstring>
 #include <set>
 #include <cmath>
+#include <vector>
+#include <algorithm>
 
 namespace {
 struct PortGuard {
@@ -29,6 +31,57 @@ const UA_DataType *scalarType(ecmcEcDataType type) {
     case ECMC_EC_F64: return &UA_TYPES[UA_TYPES_DOUBLE];
     default: return nullptr;
   }
+}
+constexpr size_t maxArrayBytes = 65536;
+bool arrayItem(ecmcNativeDataItem &item, const UA_DataType *type) {
+  return item.isNativeArray() || item.getEcmcDataMaxSize() != type->memSize;
+}
+bool supportedItem(ecmcNativeDataItem &item, const UA_DataType *type) {
+  if (!type) return false;
+  const auto cap = item.getEcmcDataMaxSize();
+  return cap && cap <= maxArrayBytes && cap % type->memSize == 0;
+}
+UA_StatusCode readArray(UA_Server *, const UA_NodeId *, void *,
+    const UA_NodeId *node, void *context, UA_Boolean,
+    const UA_NumericRange *range, UA_DataValue *value) {
+  if (range && range->dimensionsSize != 1) return UA_STATUSCODE_BADINDEXRANGEINVALID;
+  auto &port = *static_cast<ecmcNativePort *>(context);
+  const auto &id = node->identifier.string;
+  std::string name(reinterpret_cast<const char *>(id.data), id.length);
+  const UA_DataType *type = nullptr;
+  size_t capacity = 0;
+  {
+    PortGuard guard(port);
+    if (!guard.locked) return UA_STATUSCODE_BADRESOURCEUNAVAILABLE;
+    auto *item = port.find(name.c_str());
+    if (!item) return UA_STATUSCODE_BADNODEIDUNKNOWN;
+    type = scalarType(item->getEcmcDataType());
+    if (!supportedItem(*item, type) || !arrayItem(*item, type)) return UA_STATUSCODE_BADTYPEMISMATCH;
+    capacity = item->getEcmcDataMaxSize();
+  }
+  // Allocate outside the cyclic exclusion window.
+  std::vector<uint8_t> snapshot(capacity);
+  size_t count = 0;
+  {
+    PortGuard guard(port);
+    if (!guard.locked) return UA_STATUSCODE_BADRESOURCEUNAVAILABLE;
+    auto *item = port.find(name.c_str());
+    if (!item || scalarType(item->getEcmcDataType()) != type) return UA_STATUSCODE_BADTYPEMISMATCH;
+    auto view = item->getArrayAccess();
+    if (!view || !view->valid() || view->bytes > capacity || view->bytes % type->memSize)
+      return UA_STATUSCODE_BADTYPEMISMATCH;
+    count = view->bytes / type->memSize;
+    size_t first = 0;
+    if (range) {
+      first = range->dimensions[0].min;
+      if (first >= count || range->dimensions[0].max < first) return UA_STATUSCODE_BADINDEXRANGENODATA;
+      count = std::min<size_t>(range->dimensions[0].max, count - 1) - first + 1;
+    }
+    if (count) std::memcpy(snapshot.data(), view->data + first * type->memSize, count * type->memSize);
+  }
+  auto status = UA_Variant_setArrayCopy(&value->value, snapshot.data(), count, type);
+  value->hasValue = status == UA_STATUSCODE_GOOD;
+  return status;
 }
 UA_StatusCode readScalar(UA_Server *, const UA_NodeId *, void *,
     const UA_NodeId *node, void *context, UA_Boolean,
@@ -107,26 +160,30 @@ static UA_StatusCode addScalar(UA_Server *server, UA_UInt16 ns,
                                 UA_NodeId parent, const char *browseName, bool allowWrite = false) {
   const UA_DataType *type = nullptr;
   bool writable = false;
+  bool array = false;
+  UA_UInt32 dimension = 0;
   {
     PortGuard guard(port);
     if (!guard.locked) return UA_STATUSCODE_BADRESOURCEUNAVAILABLE;
     auto *item = port.find(name);
     if (!item) return UA_STATUSCODE_BADNODEIDUNKNOWN;
     type = scalarType(item->getEcmcDataType());
-    if (!type || item->getEcmcDataSize()!=type->memSize || item->getEcmcDataMaxSize()!=type->memSize)
-      return UA_STATUSCODE_BADTYPEMISMATCH;
-    writable = allowWrite && writableScalar(*item, type);
+    if (!supportedItem(*item, type)) return UA_STATUSCODE_BADTYPEMISMATCH;
+    array = arrayItem(*item, type);
+    if (array && !item->getArrayAccess()) return UA_STATUSCODE_BADTYPEMISMATCH;
+    writable = !array && allowWrite && writableScalar(*item, type);
   }
   auto *label = const_cast<char *>(name);
   UA_VariableAttributes attr = UA_VariableAttributes_default;
   auto *browse = const_cast<char *>(browseName);
   attr.displayName = UA_LOCALIZEDTEXT(const_cast<char *>("en"), browse);
   attr.dataType = type->typeId;
-  attr.valueRank = UA_VALUERANK_SCALAR;
+  attr.valueRank = array ? UA_VALUERANK_ONE_DIMENSION : UA_VALUERANK_SCALAR;
+  if (array) { attr.arrayDimensionsSize = 1; attr.arrayDimensions = &dimension; }
   attr.accessLevel = UA_ACCESSLEVELMASK_READ;
   attr.userAccessLevel = UA_ACCESSLEVELMASK_READ;
   UA_DataSource source{};
-  source.read = readScalar;
+  source.read = array ? readArray : readScalar;
   if (writable) {
     attr.accessLevel |= UA_ACCESSLEVELMASK_WRITE;
     attr.userAccessLevel |= UA_ACCESSLEVELMASK_WRITE;
@@ -162,8 +219,7 @@ UA_StatusCode ecmcOpcUaDiscoverScalars(UA_Server *server, UA_UInt16 ns,
       auto *item = port.find(name.c_str());
       if (!item) return UA_STATUSCODE_BADNODEIDUNKNOWN;
       auto *type = scalarType(item->getEcmcDataType());
-      if (!type || item->getEcmcDataSize() != type->memSize ||
-          item->getEcmcDataMaxSize() != type->memSize) continue;
+      if (!supportedItem(*item, type)) continue;
     }
     UA_NodeId parent = UA_NODEID_NUMERIC(0, UA_NS0ID_OBJECTSFOLDER);
     std::string parentKey;
