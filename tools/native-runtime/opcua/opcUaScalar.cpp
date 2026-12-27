@@ -120,6 +120,45 @@ bool writableScalar(ecmcNativeDataItem &item, const UA_DataType *type) {
   return item.getAllowWriteToEcmc() &&
       (item.hasNativeCommand() ? commandType(item, type, backend) : item.canWriteNativeStorage());
 }
+UA_StatusCode writeArray(UA_Server *, const UA_NodeId *, void *,
+    const UA_NodeId *node, void *context, const UA_NumericRange *range,
+    const UA_DataValue *value) {
+  // Whole-array replacement only; never resize or partially update storage.
+  if (range) return UA_STATUSCODE_BADINDEXRANGEINVALID;
+  if (!value || !value->hasValue) return UA_STATUSCODE_BADTYPEMISMATCH;
+  const auto &v = value->value;
+  if (!v.type || !v.data || UA_Variant_isScalar(&v) || !v.arrayLength ||
+      v.arrayDimensionsSize > 1 || !v.type->memSize ||
+      v.arrayLength > maxArrayBytes / v.type->memSize)
+    return UA_STATUSCODE_BADTYPEMISMATCH;
+  // Validate floating point values before acquiring cyclic exclusion.
+  if (v.type == &UA_TYPES[UA_TYPES_FLOAT]) {
+    const auto *data = static_cast<const UA_Float *>(v.data);
+    for (size_t i = 0; i < v.arrayLength; ++i)
+      if (!std::isfinite(data[i])) return UA_STATUSCODE_BADOUTOFRANGE;
+  }
+  if (v.type == &UA_TYPES[UA_TYPES_DOUBLE]) {
+    const auto *data = static_cast<const UA_Double *>(v.data);
+    for (size_t i = 0; i < v.arrayLength; ++i)
+      if (!std::isfinite(data[i])) return UA_STATUSCODE_BADOUTOFRANGE;
+  }
+  auto &port = *static_cast<ecmcNativePort *>(context);
+  const auto &id = node->identifier.string;
+  std::string name(reinterpret_cast<const char *>(id.data), id.length);
+  PortGuard guard(port);
+  if (!guard.locked) return UA_STATUSCODE_BADRESOURCEUNAVAILABLE;
+  auto *item = port.find(name.c_str());
+  if (!item) return UA_STATUSCODE_BADNODEIDUNKNOWN;
+  if (!item->canWriteNativeStorage()) return UA_STATUSCODE_BADNOTWRITABLE;
+  auto *type = scalarType(item->getEcmcDataType());
+  if (!supportedItem(*item, type) || !arrayItem(*item, type) || type != v.type)
+    return UA_STATUSCODE_BADTYPEMISMATCH;
+  const auto bytes = v.arrayLength * type->memSize;
+  if (bytes != item->getEcmcDataSize() || bytes != item->getEcmcDataMaxSize())
+    return UA_STATUSCODE_BADOUTOFRANGE;
+  return item->writeNative(static_cast<const uint8_t *>(v.data), bytes)
+      ? UA_STATUSCODE_BADOUTOFRANGE : UA_STATUSCODE_GOOD;
+}
 UA_StatusCode writeScalar(UA_Server *, const UA_NodeId *, void *,
     const UA_NodeId *node, void *context, const UA_NumericRange *range,
     const UA_DataValue *value) {
@@ -171,7 +210,7 @@ static UA_StatusCode addScalar(UA_Server *server, UA_UInt16 ns,
     if (!supportedItem(*item, type)) return UA_STATUSCODE_BADTYPEMISMATCH;
     array = arrayItem(*item, type);
     if (array && !item->getArrayAccess()) return UA_STATUSCODE_BADTYPEMISMATCH;
-    writable = !array && allowWrite && writableScalar(*item, type);
+    writable = allowWrite && (array ? item->canWriteNativeStorage() : writableScalar(*item, type));
   }
   auto *label = const_cast<char *>(name);
   UA_VariableAttributes attr = UA_VariableAttributes_default;
@@ -187,7 +226,7 @@ static UA_StatusCode addScalar(UA_Server *server, UA_UInt16 ns,
   if (writable) {
     attr.accessLevel |= UA_ACCESSLEVELMASK_WRITE;
     attr.userAccessLevel |= UA_ACCESSLEVELMASK_WRITE;
-    source.write = writeScalar;
+    source.write = array ? writeArray : writeScalar;
   }
   return UA_Server_addDataSourceVariableNode(server, UA_NODEID_STRING(ns,label),
       parent,

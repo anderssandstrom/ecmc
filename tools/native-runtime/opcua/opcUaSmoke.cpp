@@ -15,6 +15,7 @@ int main() {
       !port.add("ax1.actvel", reinterpret_cast<uint8_t *>(&velocity), sizeof(velocity), ECMC_EC_F32) ||
       !port.add("test.array", reinterpret_cast<uint8_t *>(array), sizeof(array), ECMC_EC_U32) ||
       port.addParamAlias("test.scalar", "test.alias")) return 1;
+  port.find("test.array")->setAllowWriteToEcmc(true);
   UA_Server *server = UA_Server_new();
   if (!server) return 2;
   const auto ns = UA_Server_addNamespace(server, "urn:ecmc:test");
@@ -32,6 +33,14 @@ int main() {
       static_cast<UA_UInt32 *>(av.data)[0] != 12 ||
       static_cast<UA_UInt32 *>(av.data)[1] != 34) result = 13;
   UA_Variant_clear(&av);
+  UA_UInt32 replacement[] = {56, 78};
+  UA_Variant_setArray(&av, replacement, 2, &UA_TYPES[UA_TYPES_UINT32]);
+  if (UA_Server_writeValue(server, UA_NODEID_STRING(ns, arrayName), av) || array[0] != 56 || array[1] != 78) result = 14;
+  UA_Variant_setArray(&av, replacement, 1, &UA_TYPES[UA_TYPES_UINT32]);
+  if (UA_Server_writeValue(server, UA_NODEID_STRING(ns, arrayName), av) == UA_STATUSCODE_GOOD || array[0] != 56 || array[1] != 78) result = 15;
+  port.find("test.array")->setAllowWriteToEcmc(false);
+  UA_Variant_setArray(&av, replacement, 2, &UA_TYPES[UA_TYPES_UINT32]);
+  if (UA_Server_writeValue(server, UA_NODEID_STRING(ns, arrayName), av) == UA_STATUSCODE_GOOD) result = 16;
   char posName[] = "ax1.actpos";
   char velName[] = "ax1.actvel";
   UA_Variant floating;
