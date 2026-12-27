@@ -4,7 +4,7 @@
 #include <open62541/server_config_default.h>
 #include <cstdio>
 
-int ecmcOpcUaServe(ecmcNativePort &port, const volatile std::sig_atomic_t &stop) {
+int ecmcOpcUaServe(ecmcNativePort &port, const volatile std::sig_atomic_t &stop, bool readOnly) {
   UA_Server *server = UA_Server_new();
   if (!server) return 1;
   auto *config = UA_Server_getConfig(server);
@@ -18,7 +18,7 @@ int ecmcOpcUaServe(ecmcNativePort &port, const volatile std::sig_atomic_t &stop)
   if (!config->serverUrls[0].data) { UA_Server_delete(server); return 1; }
   const auto ns = UA_Server_addNamespace(server, "urn:ecmc");
   size_t added = 0;
-  auto status = ecmcOpcUaDiscoverScalars(server, ns, port, added);
+  auto status = ecmcOpcUaDiscoverScalars(server, ns, port, added, readOnly);
   if (status == UA_STATUSCODE_GOOD) status = UA_Server_run_startup(server);
   if (status == UA_STATUSCODE_GOOD) {
     std::printf("OPC UA localhost:4840, %zu scalar nodes\n", added);

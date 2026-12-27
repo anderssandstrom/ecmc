@@ -14,7 +14,7 @@ static volatile std::sig_atomic_t stopRequested = 0;
 static void stopHandler(int) { stopRequested = 1; }
 #endif
 
-static int run(const char *path, bool opcua) {
+static int run(const char *path, bool opcua, bool readOnly) {
   std::ifstream input(path);
   if (!input) { std::cerr << "Cannot open " << path << '\n'; return 1; }
   // Existing runtime workers and their port have process lifetime.
@@ -61,7 +61,7 @@ static int run(const char *path, bool opcua) {
       std::cerr << "OPC UA mode requires @start and no final @stop\n";
       result = 1;
     } else {
-      result = ecmcOpcUaServe(*port, stopRequested);
+      result = ecmcOpcUaServe(*port, stopRequested, readOnly);
     }
   }
 #endif
@@ -69,8 +69,9 @@ static int run(const char *path, bool opcua) {
   return result ? 1 : 0;
 }
 int main(int argc, char **argv) {
-  const bool opcua = argc == 3 && std::string(argv[2]) == "--opcua";
-  if (argc != 2 && !opcua) { std::cerr << "Usage: ecmc-native <script> [--opcua]\n"; return 2; }
+  const bool readOnly = argc == 3 && std::string(argv[2]) == "--opcua-read-only";
+  const bool opcua = readOnly || (argc == 3 && std::string(argv[2]) == "--opcua");
+  if (argc != 2 && !opcua) { std::cerr << "Usage: ecmc-native <script> [--opcua|--opcua-read-only]\n"; return 2; }
 #ifdef ECMC_ENABLE_OPCUA
   if (opcua) {
     std::signal(SIGINT, stopHandler);
@@ -79,7 +80,7 @@ int main(int argc, char **argv) {
 #else
   if (opcua) { std::cerr << "OPC UA not enabled at build time\n"; return 2; }
 #endif
-  const int result = run(argv[1], opcua);
+  const int result = run(argv[1], opcua, readOnly);
   std::cout.flush();
   std::cerr.flush();
   std::fflush(nullptr);

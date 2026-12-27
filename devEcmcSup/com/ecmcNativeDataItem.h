@@ -124,6 +124,7 @@ public:
   }
 
   // Configuration/host-side query; command items are never raw writable.
+  bool hasNativeCommand() const { return command_ != nullptr; }
   bool canWriteNativeStorage() { return getAllowWriteToEcmc() && !command_ && !staticRebinding_ && !variableLength_; }
 
   // Raw storage writes require exact native representation and explicit

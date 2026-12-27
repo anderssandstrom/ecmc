@@ -61,6 +61,23 @@ int main() {
     requested = 19;
     if (UA_Server_writeValue(server, writableId, v) == UA_STATUSCODE_GOOD || writable != 17) result = 10;
   }
+  // Discovery must use the existing permission, not a second allowlist.
+  UA_Server *automatic = UA_Server_new();
+  if (!automatic || !item) result = 11;
+  else {
+    item->setAllowWriteToEcmc(true);
+    auto autoNs = UA_Server_addNamespace(automatic, "urn:ecmc:auto");
+    size_t count = 0;
+    char writableName[] = "test.writable";
+    UA_Int32 requested = 23;
+    UA_Variant v;
+    UA_Variant_init(&v);
+    UA_Variant_setScalar(&v, &requested, &UA_TYPES[UA_TYPES_INT32]);
+    if (ecmcOpcUaDiscoverScalars(automatic, autoNs, port, count) ||
+        UA_Server_writeValue(automatic, UA_NODEID_STRING(autoNs, writableName), v) ||
+        writable != 23) result = 12;
+    UA_Server_delete(automatic);
+  }
   UA_Server_delete(server);
   if (result) std::fprintf(stderr, "OPC UA scalar smoke failed: %d\n", result);
   return result;
