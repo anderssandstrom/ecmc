@@ -1,4 +1,4 @@
-// Initial read-only OPC UA adapter. No RT callbacks are registered.
+// Scalar OPC UA adapter; explicit opt-in for raw native writes. No RT callbacks are registered.
 #include "ecmcNativePort.h"
 #include "opcUaScalar.h"
 #include <open62541/server.h>
@@ -6,6 +6,7 @@
 #include <array>
 #include <cstring>
 #include <set>
+#include <cmath>
 
 namespace {
 struct PortGuard {
@@ -53,11 +54,37 @@ UA_StatusCode readScalar(UA_Server *, const UA_NodeId *, void *,
   value->hasValue = status == UA_STATUSCODE_GOOD;
   return status;
 }
+UA_StatusCode writeScalar(UA_Server *, const UA_NodeId *, void *,
+    const UA_NodeId *node, void *context, const UA_NumericRange *range,
+    const UA_DataValue *value) {
+  if (range) return UA_STATUSCODE_BADINDEXRANGEINVALID;
+  if (!value || !value->hasValue || !UA_Variant_isScalar(&value->value))
+    return UA_STATUSCODE_BADTYPEMISMATCH;
+  const auto &v = value->value;
+  if (v.type == &UA_TYPES[UA_TYPES_FLOAT] && !std::isfinite(*static_cast<const UA_Float *>(v.data)))
+    return UA_STATUSCODE_BADOUTOFRANGE;
+  if (v.type == &UA_TYPES[UA_TYPES_DOUBLE] && !std::isfinite(*static_cast<const UA_Double *>(v.data)))
+    return UA_STATUSCODE_BADOUTOFRANGE;
+  auto &port = *static_cast<ecmcNativePort *>(context);
+  const auto &id = node->identifier.string;
+  std::string name(reinterpret_cast<const char *>(id.data), id.length);
+  PortGuard guard(port);
+  if (!guard.locked) return UA_STATUSCODE_BADRESOURCEUNAVAILABLE;
+  auto *item = port.find(name.c_str());
+  if (!item) return UA_STATUSCODE_BADNODEIDUNKNOWN;
+  if (!item->canWriteNativeStorage()) return UA_STATUSCODE_BADNOTWRITABLE;
+  auto *type = scalarType(item->getEcmcDataType());
+  if (!type || v.type != type || item->getEcmcDataSize() != type->memSize ||
+      item->getEcmcDataMaxSize() != type->memSize) return UA_STATUSCODE_BADTYPEMISMATCH;
+  return item->writeNative(static_cast<const uint8_t *>(v.data), type->memSize)
+      ? UA_STATUSCODE_BADOUTOFRANGE : UA_STATUSCODE_GOOD;
+}
 }
 static UA_StatusCode addScalar(UA_Server *server, UA_UInt16 ns,
                                 ecmcNativePort &port, const char *name,
-                                UA_NodeId parent, const char *browseName) {
+                                UA_NodeId parent, const char *browseName, bool allowWrite = false) {
   const UA_DataType *type = nullptr;
+  bool writable = false;
   {
     PortGuard guard(port);
     if (!guard.locked) return UA_STATUSCODE_BADRESOURCEUNAVAILABLE;
@@ -66,6 +93,7 @@ static UA_StatusCode addScalar(UA_Server *server, UA_UInt16 ns,
     type = scalarType(item->getEcmcDataType());
     if (!type || item->getEcmcDataSize()!=type->memSize || item->getEcmcDataMaxSize()!=type->memSize)
       return UA_STATUSCODE_BADTYPEMISMATCH;
+    writable = allowWrite && item->canWriteNativeStorage();
   }
   auto *label = const_cast<char *>(name);
   UA_VariableAttributes attr = UA_VariableAttributes_default;
@@ -77,6 +105,11 @@ static UA_StatusCode addScalar(UA_Server *server, UA_UInt16 ns,
   attr.userAccessLevel = UA_ACCESSLEVELMASK_READ;
   UA_DataSource source{};
   source.read = readScalar;
+  if (writable) {
+    attr.accessLevel |= UA_ACCESSLEVELMASK_WRITE;
+    attr.userAccessLevel |= UA_ACCESSLEVELMASK_WRITE;
+    source.write = writeScalar;
+  }
   return UA_Server_addDataSourceVariableNode(server, UA_NODEID_STRING(ns,label),
       parent,
       UA_NODEID_NUMERIC(0,UA_NS0ID_ORGANIZES), UA_QUALIFIEDNAME(ns,browse),
@@ -84,8 +117,8 @@ static UA_StatusCode addScalar(UA_Server *server, UA_UInt16 ns,
 }
 
 UA_StatusCode ecmcOpcUaAddScalar(UA_Server *server, UA_UInt16 ns,
-                                ecmcNativePort &port, const char *name) {
-  return addScalar(server, ns, port, name, UA_NODEID_NUMERIC(0, UA_NS0ID_OBJECTSFOLDER), name);
+                                ecmcNativePort &port, const char *name, bool allowWrite) {
+  return addScalar(server, ns, port, name, UA_NODEID_NUMERIC(0, UA_NS0ID_OBJECTSFOLDER), name, allowWrite);
 }
 
 UA_StatusCode ecmcOpcUaDiscoverScalars(UA_Server *server, UA_UInt16 ns,

@@ -123,6 +123,9 @@ public:
     return command_(data, bytes, type, user_);
   }
 
+  // Configuration/host-side query; command items are never raw writable.
+  bool canWriteNativeStorage() { return getAllowWriteToEcmc() && !command_ && !staticRebinding_ && !variableLength_; }
+
   // Raw storage writes require exact native representation and explicit
   // permission. Command parameters must use executeNative, never bypass it.
   // Caller holds the existing port lock or executes on the cyclic thread.

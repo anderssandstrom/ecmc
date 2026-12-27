@@ -44,6 +44,23 @@ int main() {
         *static_cast<UA_Int32 *>(value.data) != expected) result = 4;
     UA_Variant_clear(&value);
   }
+  int32_t writable = 5;
+  auto *item = port.add("test.writable", reinterpret_cast<uint8_t *>(&writable), sizeof(writable), ECMC_EC_S32);
+  if (!item) result = 7;
+  else {
+    item->setAllowWriteToEcmc(true);
+    char writableName[] = "test.writable";
+    auto writableId = UA_NODEID_STRING(ns, writableName);
+    if (ecmcOpcUaAddScalar(server, ns, port, writableName, true)) result = 8;
+    UA_Int32 requested = 17;
+    UA_Variant v;
+    UA_Variant_init(&v);
+    UA_Variant_setScalar(&v, &requested, &UA_TYPES[UA_TYPES_INT32]);
+    if (UA_Server_writeValue(server, writableId, v) || writable != 17) result = 9;
+    item->setAllowWriteToEcmc(false);
+    requested = 19;
+    if (UA_Server_writeValue(server, writableId, v) == UA_STATUSCODE_GOOD || writable != 17) result = 10;
+  }
   UA_Server_delete(server);
   if (result) std::fprintf(stderr, "OPC UA scalar smoke failed: %d\n", result);
   return result;
