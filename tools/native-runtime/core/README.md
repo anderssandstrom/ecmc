@@ -76,3 +76,7 @@ the logger and runtime retain the existing process-lifetime worker model.
 EPICS IOC-shell/record services and asyn-specific transport configuration remain
 EPICS frontend features, not emulated native services. Native consumers use the
 production APIs and the explicitly documented native read/write interfaces.
+
+## Native script runner (initial version)
+
+Run `ecmc-native examples/plc.ecmc` using the executable in the full-core build directory (supply the example path relative to your working directory). One parser command per line; blank lines and full-line `#` comments are ignored. `@start` and `@stop` request runtime mode transitions. EOF stops the runtime and exits. Parser commands while running are deliberately rejected in this first version. This example creates a PLC but does not yet configure its expression. Interactive mode, persistent running, includes and macros are future work.

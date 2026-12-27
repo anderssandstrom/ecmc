@@ -1,0 +1,4 @@
+# Hardware-free configuration example
+Cfg.CreatePLC(0)
+@start
+@stop
