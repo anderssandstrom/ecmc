@@ -7,6 +7,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 build=${ECMC_NATIVE_BUILD_DIR:-"$repo/build/native-core"}
 cmake -S "$repo/tools/native-runtime/core" -B "$build" \
   -DCMAKE_BUILD_TYPE=Release \
+  -DECMC_ENABLE_OPCUA="${ECMC_ENABLE_OPCUA:-OFF}" \
   -DECMC_EXPRTK_ROOT="${ECMC_EXPRTK_ROOT:-$repo/exprtkSupport}" \
   -DECMC_ETHERLAB_ROOT="$ECMC_ETHERLAB_ROOT" \
   -DECMC_RUCKIG_ROOT="$ECMC_RUCKIG_ROOT"

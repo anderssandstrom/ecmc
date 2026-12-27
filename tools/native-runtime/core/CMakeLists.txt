@@ -58,12 +58,12 @@ add_executable(ecmc-native-runner scriptRunner.cpp)
 set_target_properties(ecmc-native-runner PROPERTIES OUTPUT_NAME ecmc-native)
 target_link_libraries(ecmc-native-runner PRIVATE ecmc-native-core)
 
+include(CTest)
 option(ECMC_ENABLE_OPCUA "Build optional OPC UA scalar adapter" OFF)
 if(ECMC_ENABLE_OPCUA)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../opcua" "${CMAKE_CURRENT_BINARY_DIR}/opcua")
 endif()
 
-include(CTest)
 if(BUILD_TESTING)
   add_test(NAME native_script_runner COMMAND ecmc-native-runner "${CMAKE_CURRENT_SOURCE_DIR}/examples/plc.ecmc")
   set_tests_properties(native_script_runner PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE)

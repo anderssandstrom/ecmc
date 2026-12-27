@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [epics, native]
+        backend: [epics, native, opcua]
     defaults:
       run:
         shell: bash
@@ -40,6 +40,9 @@ jobs:
           cmake --version
       - name: Initialize expression engine
         run: git submodule update --init -- exprtkSupport
+      - name: Initialize OPC UA dependency
+        if: matrix.backend == 'opcua'
+        run: git submodule update --init -- open62541
       - name: Build actual EtherLab userspace library
         run: |
           git clone --depth 1 --branch stable-1.6 https://gitlab.com/etherlab.org/ethercat.git .ci-deps/ethercat
@@ -103,8 +106,9 @@ jobs:
           ldd "ecmcExampleTop/bin/$arch/ecmcIoc" | tee build-logs/ecmc-epics-dependencies.log
           if grep -F 'not found' build-logs/ecmc-epics-dependencies.log; then exit 1; fi
       - name: Build, link and test production native core without EPICS
-        if: matrix.backend == 'native'
+        if: matrix.backend != 'epics'
         env:
+          ECMC_ENABLE_OPCUA: ${{ matrix.backend == 'opcua' && 'ON' || 'OFF' }}
           ECMC_ETHERLAB_ROOT: ${{ github.workspace }}/.ci-deps/etherlab
           ECMC_RUCKIG_ROOT: ${{ github.workspace }}/.ci-deps/ruckig
         run: |
