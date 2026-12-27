@@ -54,6 +54,28 @@ static int run() {
       UA_UInt16 clientNs = 0;
       UA_String uri = UA_STRING(const_cast<char *>("urn:ecmc"));
       if (UA_Client_NamespaceGetIndex(client, &uri, &clientNs)) result = 10;
+      // Browse the root and require the generated PLC folder.
+      UA_BrowseRequest request;
+      UA_BrowseRequest_init(&request);
+      UA_BrowseDescription desc;
+      UA_BrowseDescription_init(&desc);
+      desc.nodeId = UA_NODEID_NUMERIC(0, UA_NS0ID_OBJECTSFOLDER);
+      desc.browseDirection = UA_BROWSEDIRECTION_FORWARD;
+      desc.resultMask = UA_BROWSERESULTMASK_ALL;
+      request.nodesToBrowse = &desc;
+      request.nodesToBrowseSize = 1;
+      auto response = UA_Client_Service_browse(client, request);
+      bool found = false;
+      UA_String plcs = UA_STRING(const_cast<char *>("plcs"));
+      if (response.responseHeader.serviceResult == UA_STATUSCODE_GOOD && response.resultsSize == 1) {
+        const auto &browse = response.results[0];
+        for (size_t i = 0; i < browse.referencesSize; ++i) {
+          const auto &ref = browse.references[i];
+          if (ref.browseName.namespaceIndex == clientNs && UA_String_equal(&ref.browseName.name, &plcs)) found = true;
+        }
+      }
+      UA_BrowseResponse_clear(&response);
+      if (!result && !found) result = 17;
       char name[] = "plcs.plc0.static.counter";
       auto id = UA_NODEID_STRING(clientNs, name);
       auto read = [&](double &out) {

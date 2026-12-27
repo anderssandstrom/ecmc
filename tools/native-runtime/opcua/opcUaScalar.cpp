@@ -5,6 +5,7 @@
 #include <open62541/server_config_default.h>
 #include <array>
 #include <cstring>
+#include <set>
 
 namespace {
 struct PortGuard {
@@ -53,8 +54,9 @@ UA_StatusCode readScalar(UA_Server *, const UA_NodeId *, void *,
   return status;
 }
 }
-UA_StatusCode ecmcOpcUaAddScalar(UA_Server *server, UA_UInt16 ns,
-                                ecmcNativePort &port, const char *name) {
+static UA_StatusCode addScalar(UA_Server *server, UA_UInt16 ns,
+                                ecmcNativePort &port, const char *name,
+                                UA_NodeId parent, const char *browseName) {
   const UA_DataType *type = nullptr;
   {
     PortGuard guard(port);
@@ -67,7 +69,8 @@ UA_StatusCode ecmcOpcUaAddScalar(UA_Server *server, UA_UInt16 ns,
   }
   auto *label = const_cast<char *>(name);
   UA_VariableAttributes attr = UA_VariableAttributes_default;
-  attr.displayName = UA_LOCALIZEDTEXT(const_cast<char *>("en"), label);
+  auto *browse = const_cast<char *>(browseName);
+  attr.displayName = UA_LOCALIZEDTEXT(const_cast<char *>("en"), browse);
   attr.dataType = type->typeId;
   attr.valueRank = UA_VALUERANK_SCALAR;
   attr.accessLevel = UA_ACCESSLEVELMASK_READ;
@@ -75,9 +78,14 @@ UA_StatusCode ecmcOpcUaAddScalar(UA_Server *server, UA_UInt16 ns,
   UA_DataSource source{};
   source.read = readScalar;
   return UA_Server_addDataSourceVariableNode(server, UA_NODEID_STRING(ns,label),
-      UA_NODEID_NUMERIC(0,UA_NS0ID_OBJECTSFOLDER),
-      UA_NODEID_NUMERIC(0,UA_NS0ID_ORGANIZES), UA_QUALIFIEDNAME(ns,label),
+      parent,
+      UA_NODEID_NUMERIC(0,UA_NS0ID_ORGANIZES), UA_QUALIFIEDNAME(ns,browse),
       UA_NODEID_NUMERIC(0,UA_NS0ID_BASEDATAVARIABLETYPE), attr, source, &port, nullptr);
+}
+
+UA_StatusCode ecmcOpcUaAddScalar(UA_Server *server, UA_UInt16 ns,
+                                ecmcNativePort &port, const char *name) {
+  return addScalar(server, ns, port, name, UA_NODEID_NUMERIC(0, UA_NS0ID_OBJECTSFOLDER), name);
 }
 
 UA_StatusCode ecmcOpcUaDiscoverScalars(UA_Server *server, UA_UInt16 ns,
@@ -90,8 +98,43 @@ UA_StatusCode ecmcOpcUaDiscoverScalars(UA_Server *server, UA_UInt16 ns,
     names = port.parameterNames();
   }
   // Configuration only: no registry mutation or cyclic execution during discovery.
+  std::set<std::string> folders;
   for (const auto &name : names) {
-    auto status = ecmcOpcUaAddScalar(server, ns, port, name.c_str());
+    // Skip unsupported items before creating their folders.
+    {
+      PortGuard guard(port);
+      if (!guard.locked) return UA_STATUSCODE_BADRESOURCEUNAVAILABLE;
+      auto *item = port.find(name.c_str());
+      if (!item) return UA_STATUSCODE_BADNODEIDUNKNOWN;
+      auto *type = scalarType(item->getEcmcDataType());
+      if (!type || item->getEcmcDataSize() != type->memSize ||
+          item->getEcmcDataMaxSize() != type->memSize) continue;
+    }
+    UA_NodeId parent = UA_NODEID_NUMERIC(0, UA_NS0ID_OBJECTSFOLDER);
+    std::string parentKey;
+    size_t begin = 0;
+    for (size_t dot = name.find('.'); dot != std::string::npos;
+         dot = name.find('.', begin)) {
+      if (dot == begin) break;
+      auto segment = name.substr(begin, dot - begin);
+      auto key = name.substr(0, dot);
+      // Numeric and string NodeIds are distinct. Folder IDs use opaque
+      // byte strings to avoid collision with any canonical parameter name.
+      UA_NodeId folder = UA_NODEID_BYTESTRING(ns, const_cast<char *>(key.c_str()));
+      if (folders.insert(key).second) {
+        UA_ObjectAttributes attr = UA_ObjectAttributes_default;
+        attr.displayName = UA_LOCALIZEDTEXT(const_cast<char *>("en"), segment.data());
+        auto status = UA_Server_addObjectNode(server, folder, parent,
+            UA_NODEID_NUMERIC(0, UA_NS0ID_ORGANIZES),
+            UA_QUALIFIEDNAME(ns, segment.data()),
+            UA_NODEID_NUMERIC(0, UA_NS0ID_FOLDERTYPE), attr, nullptr, nullptr);
+        if (status != UA_STATUSCODE_GOOD) return status;
+      }
+      parentKey = key;
+      parent = UA_NODEID_BYTESTRING(ns, parentKey.data());
+      begin = dot + 1;
+    }
+    auto status = addScalar(server, ns, port, name.c_str(), parent, name.c_str() + begin);
     if (status == UA_STATUSCODE_BADTYPEMISMATCH) continue;
     if (status != UA_STATUSCODE_GOOD) return status;
     ++added;
