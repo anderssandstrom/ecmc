@@ -1,0 +1,98 @@
+#include "opcUaScalar.h"
+#include "ecmcNativePort.h"
+#include "ecmcCom.h"
+#include "ecmcCmdParser.h"
+#include "ecmcPLC.h"
+#include "ecmcMainThread.h"
+#include <open62541/client.h>
+#include <open62541/client_config_default.h>
+#include <open62541/client_highlevel.h>
+#include <open62541/server_config_default.h>
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+static int run() {
+  auto *port = new ecmcNativePort;
+  if (ecmcInit(port)) return 1;
+  ecmcOutputBufferType output{};
+  output.bufferSize = sizeof(output.buffer);
+  const char *cmd = "Cfg.CreatePLC(0)";
+  if (ecmcCmdParser(cmd, std::strlen(cmd), &output) || std::strncmp(output.buffer, "OK", 2)) return 2;
+  char expr[] = "static.counter:=static.counter+1;";
+  if (appendPLCExpr(0, expr) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
+      setPLCStartAfterEpics(0, 1)) return 3;
+  UA_Server *server = UA_Server_new();
+  if (!server) return 4;
+  auto *cfg = UA_Server_getConfig(server);
+  UA_Array_delete(cfg->serverUrls, cfg->serverUrlsSize, &UA_TYPES[UA_TYPES_STRING]);
+  cfg->serverUrls = static_cast<UA_String *>(UA_Array_new(1, &UA_TYPES[UA_TYPES_STRING]));
+  cfg->serverUrlsSize = cfg->serverUrls ? 1 : 0;
+  if (!cfg->serverUrls) { UA_Server_delete(server); return 4; }
+  cfg->serverUrls[0] = UA_STRING_ALLOC("opc.tcp://127.0.0.1:48481");
+  const auto ns = UA_Server_addNamespace(server, "urn:ecmc");
+  size_t added = 0;
+  if (ecmcOpcUaDiscoverScalars(server, ns, *port, added) || !added) {
+    UA_Server_delete(server); return 5;
+  }
+  ecmcNotifyIocRunning();
+  if (setAppMode(1)) { UA_Server_delete(server); return 6; }
+  if (UA_Server_run_startup(server)) { setAppMode(0); UA_Server_delete(server); return 7; }
+  std::atomic<bool> stop{false};
+  std::thread worker([&] { while (!stop.load()) UA_Server_run_iterate(server, true); });
+  UA_Client *client = UA_Client_new();
+  int result = 0;
+  if (!client) result = 8;
+  else {
+    UA_ClientConfig_setDefault(UA_Client_getConfig(client));
+    UA_Client_getConfig(client)->timeout = 2000;
+    if (UA_Client_connect(client, "opc.tcp://127.0.0.1:48481")) result = 9;
+    else {
+      UA_UInt16 clientNs = 0;
+      UA_String uri = UA_STRING(const_cast<char *>("urn:ecmc"));
+      if (UA_Client_NamespaceGetIndex(client, &uri, &clientNs)) result = 10;
+      char name[] = "plcs.plc0.static.counter";
+      auto id = UA_NODEID_STRING(clientNs, name);
+      auto read = [&](double &out) {
+        UA_Variant v;
+        UA_Variant_init(&v);
+        auto status = UA_Client_readValueAttribute(client, id, &v);
+        bool ok = !status && UA_Variant_hasScalarType(&v, &UA_TYPES[UA_TYPES_DOUBLE]);
+        if (ok) out = *static_cast<UA_Double *>(v.data);
+        UA_Variant_clear(&v);
+        return ok;
+      };
+      double before = 0, after = 0;
+      if (!result && !read(before)) result = 11;
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+      while (!result && after <= before && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        if (!read(after)) result = 12;
+      }
+      if (!result && after <= before) result = 13;
+      UA_Variant v;
+      UA_Variant_init(&v);
+      UA_Double requested = -100;
+      UA_Variant_setScalar(&v, &requested, &UA_TYPES[UA_TYPES_DOUBLE]);
+      if (!result && UA_Client_writeValueAttribute(client, id, &v) == UA_STATUSCODE_GOOD) result = 14;
+      std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
+      UA_Client_disconnect(client);
+    }
+    UA_Client_delete(client);
+  }
+  stop.store(true);
+  worker.join();
+  if (UA_Server_run_shutdown(server) && !result) result = 15;
+  UA_Server_delete(server);
+  if (setAppMode(0) && !result) result = 16;
+  return result;
+}
+int main() {
+  const int result = run();
+  if (result) std::fprintf(stderr, "OPC UA TCP smoke failed: %d\n", result);
+  std::fflush(nullptr);
+  std::_Exit(result);
+}
