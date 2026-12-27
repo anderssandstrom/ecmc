@@ -80,3 +80,7 @@ production APIs and the explicitly documented native read/write interfaces.
 ## Native script runner (initial version)
 
 Run `ecmc-native examples/plc.ecmc` using the executable in the full-core build directory (supply the example path relative to your working directory). One parser command per line; blank lines and full-line `#` comments are ignored. `@start` and `@stop` request runtime mode transitions. EOF stops the runtime and exits. Parser commands while running are deliberately rejected in this first version. This example creates a PLC but does not yet configure its expression. Interactive mode, persistent running, includes and macros are future work.
+
+## Optional OPC UA adapter (initial development)
+
+Configure the full core with `-DECMC_ENABLE_OPCUA=ON` and an installed open62541 1.4 package. The optional library exposes explicitly selected integer scalar parameters as read-only OPC UA data-source nodes. It does not start a network listener. The host owns the server and port lifetimes. Reads use the existing port lock for a bounded scalar copy; UA allocation occurs after unlock. No callbacks are registered on the RT thread. Floating point, automatic discovery, server lifecycle, security and integration tests remain pending. The optional build is not yet qualified.
