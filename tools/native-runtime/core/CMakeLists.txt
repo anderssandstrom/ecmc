@@ -62,6 +62,8 @@ include(CTest)
 option(ECMC_ENABLE_OPCUA "Build optional OPC UA scalar adapter" OFF)
 if(ECMC_ENABLE_OPCUA)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../opcua" "${CMAKE_CURRENT_BINARY_DIR}/opcua")
+  target_link_libraries(ecmc-native-runner PRIVATE ecmc-native-opcua)
+  target_compile_definitions(ecmc-native-runner PRIVATE ECMC_ENABLE_OPCUA)
 endif()
 
 if(BUILD_TESTING)

@@ -7,8 +7,14 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#ifdef ECMC_ENABLE_OPCUA
+#include "opcUaServer.h"
+#include <csignal>
+static volatile std::sig_atomic_t stopRequested = 0;
+static void stopHandler(int) { stopRequested = 1; }
+#endif
 
-static int run(const char *path) {
+static int run(const char *path, bool opcua) {
   std::ifstream input(path);
   if (!input) { std::cerr << "Cannot open " << path << '\n'; return 1; }
   // Existing runtime workers and their port have process lifetime.
@@ -49,12 +55,31 @@ static int run(const char *path) {
     }
   }
   if (input.bad()) result = 1;
+#ifdef ECMC_ENABLE_OPCUA
+  if (!result && opcua) {
+    if (!running) {
+      std::cerr << "OPC UA mode requires @start and no final @stop\n";
+      result = 1;
+    } else {
+      result = ecmcOpcUaServe(*port, stopRequested);
+    }
+  }
+#endif
   if (running && setAppMode(0)) result = 1;
   return result ? 1 : 0;
 }
 int main(int argc, char **argv) {
-  if (argc != 2) { std::cerr << "Usage: ecmc-native <script>\n"; return 2; }
-  const int result = run(argv[1]);
+  const bool opcua = argc == 3 && std::string(argv[2]) == "--opcua";
+  if (argc != 2 && !opcua) { std::cerr << "Usage: ecmc-native <script> [--opcua]\n"; return 2; }
+#ifdef ECMC_ENABLE_OPCUA
+  if (opcua) {
+    std::signal(SIGINT, stopHandler);
+    std::signal(SIGTERM, stopHandler);
+  }
+#else
+  if (opcua) { std::cerr << "OPC UA not enabled at build time\n"; return 2; }
+#endif
+  const int result = run(argv[1], opcua);
   std::cout.flush();
   std::cerr.flush();
   std::fflush(nullptr);

@@ -8,7 +8,7 @@ else()
   endif()
   add_subdirectory("${open62541_source}" "${CMAKE_CURRENT_BINARY_DIR}/open62541" EXCLUDE_FROM_ALL)
 endif()
-add_library(ecmc-native-opcua STATIC opcUaScalar.cpp)
+add_library(ecmc-native-opcua STATIC opcUaScalar.cpp opcUaServer.cpp)
 target_include_directories(ecmc-native-opcua PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(ecmc-native-opcua PUBLIC ecmc-native-core open62541::open62541)
 
