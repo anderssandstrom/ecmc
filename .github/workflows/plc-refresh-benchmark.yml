@@ -22,7 +22,7 @@ jobs:
           lscpu
           c++ --version
           set -o pipefail
-          python3 tests/benchmark_plc_refresh.py | tee plc-refresh.json
+          python3 tests/benchmark_plc_refresh.py --baseline origin/v11.2.5_RC2 | tee plc-refresh.json
       - uses: actions/upload-artifact@v4
         with:
           name: plc-refresh-benchmark
