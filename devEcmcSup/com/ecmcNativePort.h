@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Configuration-time registry. No lookup or allocation is required for
 // cyclic publication through the returned stable item pointer.
@@ -91,6 +92,13 @@ public:
     return alias == aliases_.end() ? nullptr : alias->second;
   }
   ecmcDataItem *findAvailDataItem(const char *name) const { return find(name); }
+  // Configuration-time snapshot of canonical names; caller holds port exclusion.
+  std::vector<std::string> parameterNames() const {
+    std::vector<std::string> names;
+    names.reserve(items_.size());
+    for (const auto &entry : items_) names.push_back(entry.first);
+    return names;
+  }
   bool checkParamExist(const char *name) const { return find(name) != nullptr; }
 private:
   ecmcPlatformMutex mutex_;

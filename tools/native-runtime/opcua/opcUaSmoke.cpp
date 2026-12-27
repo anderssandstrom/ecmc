@@ -8,13 +8,33 @@ int main() {
   int32_t storage = -42;
   if (!port.add("test.scalar", reinterpret_cast<uint8_t *>(&storage),
                 sizeof(storage), ECMC_EC_S32)) return 1;
+  double position = 1.25;
+  float velocity = -0.5f;
+  uint32_t array[2]{};
+  if (!port.add("ax1.actpos", reinterpret_cast<uint8_t *>(&position), sizeof(position), ECMC_EC_F64) ||
+      !port.add("ax1.actvel", reinterpret_cast<uint8_t *>(&velocity), sizeof(velocity), ECMC_EC_F32) ||
+      !port.add("test.array", reinterpret_cast<uint8_t *>(array), sizeof(array), ECMC_EC_U32) ||
+      port.addParamAlias("test.scalar", "test.alias")) return 1;
   UA_Server *server = UA_Server_new();
   if (!server) return 2;
   const auto ns = UA_Server_addNamespace(server, "urn:ecmc:test");
   char name[] = "test.scalar";
   const auto id = UA_NODEID_STRING(ns, name);
   int result = 0;
-  if (ecmcOpcUaAddScalar(server, ns, port, name) != UA_STATUSCODE_GOOD) result = 3;
+  size_t added = 0;
+  if (ecmcOpcUaDiscoverScalars(server, ns, port, added) != UA_STATUSCODE_GOOD || added != 3) result = 3;
+  char posName[] = "ax1.actpos";
+  char velName[] = "ax1.actvel";
+  UA_Variant floating;
+  UA_Variant_init(&floating);
+  if (UA_Server_readValue(server, UA_NODEID_STRING(ns, posName), &floating) != UA_STATUSCODE_GOOD ||
+      !UA_Variant_hasScalarType(&floating, &UA_TYPES[UA_TYPES_DOUBLE]) ||
+      *static_cast<UA_Double *>(floating.data) != position) result = 5;
+  UA_Variant_clear(&floating);
+  if (UA_Server_readValue(server, UA_NODEID_STRING(ns, velName), &floating) != UA_STATUSCODE_GOOD ||
+      !UA_Variant_hasScalarType(&floating, &UA_TYPES[UA_TYPES_FLOAT]) ||
+      *static_cast<UA_Float *>(floating.data) != velocity) result = 6;
+  UA_Variant_clear(&floating);
   for (int32_t expected : {-42, 123}) {
     storage = expected;
     UA_Variant value;
