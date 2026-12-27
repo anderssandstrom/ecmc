@@ -60,10 +60,7 @@ target_link_libraries(ecmc-native-runner PRIVATE ecmc-native-core)
 
 option(ECMC_ENABLE_OPCUA "Build optional OPC UA scalar adapter" OFF)
 if(ECMC_ENABLE_OPCUA)
-  find_package(open62541 1.4 CONFIG REQUIRED)
-  add_library(ecmc-native-opcua STATIC opcUaScalar.cpp)
-  target_include_directories(ecmc-native-opcua PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-  target_link_libraries(ecmc-native-opcua PUBLIC ecmc-native-core open62541::open62541)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../opcua" "${CMAKE_CURRENT_BINARY_DIR}/opcua")
 endif()
 
 include(CTest)
