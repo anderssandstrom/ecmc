@@ -1,5 +1,6 @@
 #include "opcUaServer.h"
 #include "opcUaScalar.h"
+#include "opcUaLimits.h"
 #include <open62541/server_config_default.h>
 #include <cstdio>
 
@@ -7,6 +8,7 @@ int ecmcOpcUaServe(ecmcNativePort &port, const volatile std::sig_atomic_t &stop)
   UA_Server *server = UA_Server_new();
   if (!server) return 1;
   auto *config = UA_Server_getConfig(server);
+  ecmcOpcUaApplyLimits(*config);
   // Replace the default wildcard listener before startup.
   UA_Array_delete(config->serverUrls, config->serverUrlsSize, &UA_TYPES[UA_TYPES_STRING]);
   config->serverUrls = static_cast<UA_String *>(UA_Array_new(1, &UA_TYPES[UA_TYPES_STRING]));

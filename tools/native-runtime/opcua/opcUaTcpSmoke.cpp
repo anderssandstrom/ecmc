@@ -1,4 +1,6 @@
 #include "opcUaScalar.h"
+#include "opcUaLimits.h"
+#include <open62541/client_subscriptions.h>
 #include "ecmcNativePort.h"
 #include "ecmcCom.h"
 #include "ecmcCmdParser.h"
@@ -28,6 +30,7 @@ static int run() {
   UA_Server *server = UA_Server_new();
   if (!server) return 4;
   auto *cfg = UA_Server_getConfig(server);
+  ecmcOpcUaApplyLimits(*cfg);
   UA_Array_delete(cfg->serverUrls, cfg->serverUrlsSize, &UA_TYPES[UA_TYPES_STRING]);
   cfg->serverUrls = static_cast<UA_String *>(UA_Array_new(1, &UA_TYPES[UA_TYPES_STRING]));
   cfg->serverUrlsSize = cfg->serverUrls ? 1 : 0;
@@ -101,6 +104,26 @@ static int run() {
       UA_Variant_setScalar(&v, &requested, &UA_TYPES[UA_TYPES_DOUBLE]);
       if (!result && UA_Client_writeValueAttribute(client, id, &v) == UA_STATUSCODE_GOOD) result = 14;
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
+#ifdef UA_ENABLE_SUBSCRIPTIONS
+      auto subReq = UA_CreateSubscriptionRequest_default();
+      subReq.requestedPublishingInterval = 1;
+      auto sub = UA_Client_Subscriptions_create(client, subReq, nullptr, nullptr, nullptr);
+      if (!result && (sub.responseHeader.serviceResult != UA_STATUSCODE_GOOD ||
+                      sub.revisedPublishingInterval < 100.0)) result = 18;
+      if (sub.responseHeader.serviceResult == UA_STATUSCODE_GOOD) {
+        auto monReq = UA_MonitoredItemCreateRequest_default(id);
+        monReq.requestedParameters.samplingInterval = 1;
+        monReq.requestedParameters.queueSize = 100;
+        auto mon = UA_Client_MonitoredItems_createDataChange(client, sub.subscriptionId,
+            UA_TIMESTAMPSTORETURN_NEITHER, monReq, nullptr,
+            [](UA_Client *, UA_UInt32, void *, UA_UInt32, void *, UA_DataValue *) {}, nullptr);
+        if (!result && (mon.statusCode != UA_STATUSCODE_GOOD ||
+                        mon.revisedSamplingInterval < 100.0 || mon.revisedQueueSize > 4)) result = 19;
+        UA_MonitoredItemCreateResult_clear(&mon);
+        UA_Client_Subscriptions_deleteSingle(client, sub.subscriptionId);
+      }
+      UA_CreateSubscriptionResponse_clear(&sub);
+#endif
       UA_Client_disconnect(client);
     }
     UA_Client_delete(client);
