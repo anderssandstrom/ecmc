@@ -17,28 +17,28 @@ record(ai,"$(P)PLCVectorTest:SharedEcho") {
 }
 record(waveform,"$(P)PLCVectorTest:Static") {
   field(DTYP,"asynFloat64ArrayIn")
-  field(INP,"@asyn($(PORT),0,1)T_SMP_MS=20/TYPE=asynFloat64Array/plcs.plc$(WRITER).static.testVec?")
+  field(INP,"@asyn($(PORT),0,1)T_SMP_MS=20/TYPE=asynFloat64ArrayIn/plcs.plc$(WRITER).static.testVec?")
   field(FTVL,"DOUBLE")
   field(NELM,"3")
   field(SCAN,"I/O Intr")
 }
 record(waveform,"$(P)PLCVectorTest:Global") {
   field(DTYP,"asynFloat64ArrayIn")
-  field(INP,"@asyn($(PORT),0,1)T_SMP_MS=20/TYPE=asynFloat64Array/plcs.global.testVec?")
+  field(INP,"@asyn($(PORT),0,1)T_SMP_MS=20/TYPE=asynFloat64ArrayIn/plcs.global.testVec?")
   field(FTVL,"DOUBLE")
   field(NELM,"3")
   field(SCAN,"I/O Intr")
 }
 record(aao,"$(P)PLCVectorTest:StaticWrite") {
   field(DTYP,"asynFloat64ArrayOut")
-  field(OUT,"@asyn($(PORT),0,1)TYPE=asynFloat64Array/plcs.plc$(WRITER).static.testVec?")
+  field(OUT,"@asyn($(PORT),0,1)TYPE=asynFloat64ArrayOut/plcs.plc$(WRITER).static.testVec?")
   field(FTVL,"DOUBLE")
   field(NELM,"3")
 }
 
 record(aao,"$(P)PLCVectorTest:GlobalWrite") {
   field(DTYP,"asynFloat64ArrayOut")
-  field(OUT,"@asyn($(PORT),0,1)TYPE=asynFloat64Array/plcs.global.testVec?")
+  field(OUT,"@asyn($(PORT),0,1)TYPE=asynFloat64ArrayOut/plcs.global.testVec?")
   field(FTVL,"DOUBLE")
   field(NELM,"3")
 }
