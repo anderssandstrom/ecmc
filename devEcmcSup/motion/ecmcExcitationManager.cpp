@@ -56,22 +56,14 @@ bool ecmcExcitationManager::settingsLocked() const {
       (axis_->getBusy() || axis_->getTrajBusy() || axis_->getBlocked()));
 }
 asynStatus ecmcExcitationManager::select(void *data, size_t bytes, asynParamType type) {
-  const auto reject = [this]() {
-    // Publish the accepted selection, not the rejected output request.
-    if (axisParam_) {
-      if (appModeStat == ECMC_MODE_RUNTIME) axisParam_->refreshParamRT(1);
-      else axisParam_->refreshParam(1);
-    }
-    return asynError;
-  };
   if (!excEnabled_ || !data || bytes != sizeof(int32_t) || type != asynParamInt32 ||
-      settingsLocked()) return reject();
+      settingsLocked()) return asynError;
   int32_t id;
   memcpy(&id, data, sizeof(id));
   if (id <= 0 || id >= ECMC_MAX_AXES || !axes[id] || !axes[id]->excEligible_ ||
       !axes[id]->traj_ || !axes[id]->getDrv() || !axes[id]->getCntrl() ||
       axes[id]->getBusy() || axes[id]->getTrajBusy() || axes[id]->getBlocked() ||
-      !ownership_.select(id)) return reject();
+      !ownership_.select(id)) return asynError;
   if (axis_) {
     axis_->traj_->excitation_ = nullptr;
     axis_->excManager_ = nullptr;
