@@ -242,36 +242,12 @@ static int run(const char *path) {
       };
       if (!result && !relative(0.5, 3.0)) result = 42;
       if (!result && !relative(-0.75, 2.25)) result = 43;
-      // Wait for the simulated encoder to settle after absolute motion.
-      auto settled = [&](double expected) {
-        return waitAxis([&] {
-          return !(statusWord & 8u) && std::abs(pos - expected) < 1e-6 &&
-                 axisRead("ax1.actpos", f64, &actual) &&
-                 std::abs(actual - expected) < 1e-3;
-        }, 5000);
-      };
-      if (!result && !settled(target)) result = 41;
-      // Relative moves require a fresh execute edge for each command.
-      for (double delta : {0.5, -0.75}) {
-        if (result) break;
-        const double expected = target + delta;
-        control &= ~2;
-        command = 2;
-        if (axisWrite("ax1.control", i32, &control) ||
-            axisWrite("ax1.command", i32, &command) ||
-            axisWrite("ax1.targpos", f64, &delta)) { result = 42; break; }
-        control |= 2;
-        if (axisWrite("ax1.control", i32, &control) ||
-            !waitAxis([&] { return (statusWord & 8u) != 0; }, 1000) ||
-            !settled(expected)) { result = 43; break; }
-        target = expected;
-      }
       // Exercise continuous velocity motion and a controlled stop.
       if (!result) {
         control &= ~2;
         command = 1;
         velocity = 0.5;
-        const double startPos = target;
+        const double startPos = pos;
         if (axisWrite("ax1.control", i32, &control) ||
             axisWrite("ax1.command", i32, &command) ||
             axisWrite("ax1.targvelo", f64, &velocity)) result = 44;
@@ -292,7 +268,7 @@ static int run(const char *path) {
           const double stoppedPos = pos;
           // Allow communication and PLC feedback latency in the stopping bound.
           if (stoppedPos < stopRequestPos || stoppedPos - stopRequestPos > 0.25 ||
-              !(statusWord & 2u) || !settled(stoppedPos)) result = 47;
+              !(statusWord & 2u) || !waitAxis([&] { return settled(stoppedPos); }, 2000)) result = 47;
           std::this_thread::sleep_for(std::chrono::milliseconds(100));
           if (!result && (!axisRead("ax1.setpos", f64, &pos) ||
                           std::abs(pos - stoppedPos) > 1e-6)) result = 48;
