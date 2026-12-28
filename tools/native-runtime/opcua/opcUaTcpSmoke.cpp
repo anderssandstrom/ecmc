@@ -222,10 +222,30 @@ static int run(const char *path) {
       if (!result && (axisWrite("ax1.control", i32, &control) ||
                       !waitAxis([&] { return (statusWord & 8u) != 0; }, 1000) ||
                       !waitAxis([&] { return !(statusWord & 8u) && std::abs(pos-target)<1e-6; }, 5000))) result = 39;
+      // Check the simulated encoder independently of the trajectory.
+      auto settled = [&](double expected) {
+        return !(statusWord & 8u) && std::abs(pos - expected) < 1e-6 &&
+               axisRead("ax1.actpos", f64, &actual) &&
+               std::abs(actual - expected) < 0.002;
+      };
+      if (!result && !waitAxis([&] { return settled(2.5); }, 2000)) result = 41;
+      // Relative moves require a fresh execute edge for each command.
+      auto relative = [&](double distance, double expected) {
+        control &= ~2;
+        command = 2;
+        return !axisWrite("ax1.control", i32, &control) &&
+               !axisWrite("ax1.command", i32, &command) &&
+               !axisWrite("ax1.targpos", f64, &distance) &&
+               ((control |= 2), !axisWrite("ax1.control", i32, &control)) &&
+               waitAxis([&] { return (statusWord & 8u) != 0; }, 1000) &&
+               waitAxis([&] { return settled(expected); }, 4000);
+      };
+      if (!result && !relative(0.5, 3.0)) result = 42;
+      if (!result && !relative(-0.75, 2.25)) result = 43;
       control &= ~15;
       if (!result && (axisWrite("ax1.control", i32, &control) ||
                       !waitAxis([&] { return !(statusWord & 2u); }, 2000))) result = 40;
-      if (result >= 37 && result <= 40)
+      if (result >= 37 && result <= 43)
         std::fprintf(stderr, "Axis motion failure: status=%u setpos=%g error=%d\n", statusWord, pos, error);
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
