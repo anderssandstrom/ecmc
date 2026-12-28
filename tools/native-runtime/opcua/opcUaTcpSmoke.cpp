@@ -242,11 +242,35 @@ static int run(const char *path) {
       };
       if (!result && !relative(0.5, 3.0)) result = 42;
       if (!result && !relative(-0.75, 2.25)) result = 43;
+      // Wait for the simulated encoder to settle after absolute motion.
+      auto settled = [&](double expected) {
+        return waitAxis([&] {
+          return !(statusWord & 8u) && std::abs(pos - expected) < 1e-6 &&
+                 axisRead("ax1.actpos", f64, &actual) &&
+                 std::abs(actual - expected) < 1e-3;
+        }, 5000);
+      };
+      if (!result && !settled(target)) result = 41;
+      // Relative moves require a fresh execute edge for each command.
+      for (double delta : {0.5, -0.75}) {
+        if (result) break;
+        const double expected = target + delta;
+        control &= ~2;
+        command = 2;
+        if (axisWrite("ax1.control", i32, &control) ||
+            axisWrite("ax1.command", i32, &command) ||
+            axisWrite("ax1.targpos", f64, &delta)) { result = 42; break; }
+        control |= 2;
+        if (axisWrite("ax1.control", i32, &control) ||
+            !waitAxis([&] { return (statusWord & 8u) != 0; }, 1000) ||
+            !settled(expected)) { result = 43; break; }
+        target = expected;
+      }
       control &= ~15;
       if (!result && (axisWrite("ax1.control", i32, &control) ||
                       !waitAxis([&] { return !(statusWord & 2u); }, 2000))) result = 40;
       if (result >= 37 && result <= 43)
-        std::fprintf(stderr, "Axis motion failure: status=%u setpos=%g error=%d\n", statusWord, pos, error);
+        std::fprintf(stderr, "Axis motion failure: status=%u setpos=%g actpos=%g error=%d\n", statusWord, pos, actual, error);
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
       auto subReq = UA_CreateSubscriptionRequest_default();
