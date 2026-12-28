@@ -277,7 +277,33 @@ static int run(const char *path) {
       control &= ~15;
       if (!result && (axisWrite("ax1.control", i32, &control) ||
                       !waitAxis([&] { return !(statusWord & 2u); }, 2000))) result = 40;
-      if (result >= 37 && result <= 48)
+      // Disabled motion requests are intentionally ignored by the core,
+      // not necessarily rejected at the transport layer.
+      if (!result) {
+        const double disabledPos = pos;
+        command = 3;
+        target = disabledPos + 1.0;
+        control |= 2;
+        if (axisWrite("ax1.command", i32, &command) ||
+            axisWrite("ax1.targpos", f64, &target)) result = 49;
+        if (!result) {
+          axisWrite("ax1.control", i32, &control);
+          for (int i = 0; i < 10 && !result; ++i) {
+            if (!axisRead("ax1.status", &UA_TYPES[UA_TYPES_UINT32], &statusWord) ||
+                !axisRead("ax1.setpos", f64, &pos) ||
+                (statusWord & (2u | 8u)) || std::abs(pos - disabledPos) > 1e-6)
+              result = 50;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+          }
+        }
+        // Reset must be accepted while disabled, without enabling motion.
+        control = (control & ~15) | 8;
+        if (!result && (axisWrite("ax1.control", i32, &control) ||
+            !waitAxis([&] { return !(statusWord & (2u | 8u)); }, 2000))) result = 51;
+        control &= ~15;
+        if (!result && axisWrite("ax1.control", i32, &control)) result = 52;
+      }
+      if (result >= 37 && result <= 52)
         std::fprintf(stderr, "Axis motion failure: status=%u setpos=%g actpos=%g error=%d\n", statusWord, pos, actual, error);
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
