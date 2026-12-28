@@ -11,10 +11,15 @@
 \*************************************************************************/
 
 #include "ecmcPLCMain.h"
+#ifdef ECMC_NATIVE_RUNTIME
+namespace { constexpr auto asynParamFloat64Array = ecmcBackendFloat64Array; }
+#endif
 #include "ecmcRtLogger.h"
 #include "ecmcRtLoggerPortDriver.h"
 #include <algorithm>
-#include <cassert>
+#include <regex>
+#include <cmath>
+#include <cstdlib>
 
 extern app_mode_type appModeCmd, appModeStat;
 
@@ -34,6 +39,13 @@ ecmcPLCMain::~ecmcPLCMain() {
   // Invalidate before producer storage is destroyed. Consumers retain the
   // status token, so an old binding cannot dereference a freed PLC variable.
   for (const auto &link : dataInputs_) *link.health = 0;
+  for (auto* item : globalVectorAsynItems_) {
+#ifdef ECMC_NATIVE_RUNTIME
+    asynPortDriver_->removeItem(item);
+#else
+    item->invalidateDataBindings();
+#endif
+  }
   for (int i = 0; i < ECMC_MAX_PLCS + ECMC_MAX_AXES; i++) {
     delete plcs_[i];
     plcs_[i] = NULL;
@@ -255,6 +267,10 @@ int ecmcPLCMain::execute(bool ecOK) {
       globalData->updateAsyn(0);
     }
   }
+  for (auto* item : globalVectorAsynItems_) {
+    if (item->linkedToAsynClient() || item->hasDataUpdatedCallbacks())
+      item->refreshParamRT(0);
+  }
 
   return 0;
 }
@@ -376,6 +392,7 @@ int ecmcPLCMain::appendExprLine(int plcIndex, const char *expr) {
 int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   CHECK_PLC_RETURN_IF_ERROR(plcIndex)
   if (plcs_[plcIndex]->hasDataBindings()) return ERROR_PLC_DATA_SOURCE_BOUND;
+  try {
   std::ifstream plcFile;
   plcFile.open(fileName);
 
@@ -402,7 +419,238 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   ssCode << fsCode.rdbuf();
   auto alias = parseVarBlock(ssCode.str(),codeNoVar);
 
-  std::string codeSubst = substituteWithSuffix(codeNoVar, alias);
+  std::unordered_map<std::string, Alias> vectorDeclarations;
+  std::vector<std::pair<std::string, double>> pendingScalars;
+  struct PendingVector {
+    std::string name;
+    std::vector<double> values;
+    bool initialized;
+    PendingVector(const std::string& n, std::vector<double>&& v, bool i)
+        : name(n), values(std::move(v)), initialized(i) {}
+  };
+  std::vector<PendingVector> pendingVectors;
+  const std::regex initializedAlias(
+      R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\])?\s*(?::=\s*(.+))?\s*$)");
+  for (auto& item : alias) {
+    auto& rhs = item.second.base;
+    std::smatch m;
+    if (!std::regex_match(rhs, m, initializedAlias)) {
+      if ((rhs.compare(0, 7, "static.") == 0 ||
+           rhs.compare(0, 7, "global.") == 0) &&
+          rhs.find(":=") != std::string::npos)
+        return ERROR_PLC_ADD_VARIABLE_FAIL;
+      continue;
+    }
+    if (!m[2].matched && !m[3].matched) continue;
+    const std::string name = m[1].str();
+    if (!m[2].matched && m[3].str().find('{') == std::string::npos) {
+      std::string init = m[3].str();
+      trimInplace(init);
+      char* end = nullptr;
+      const double value = std::strtod(init.c_str(), &end);
+      if (end == init.c_str() || *end || !std::isfinite(value))
+        return ERROR_PLC_ADD_VARIABLE_FAIL;
+      pendingScalars.emplace_back(name, value);
+    } else {
+      vectorDeclarations.emplace(item.first, item.second);
+    }
+    rhs = name;
+    item.second.allow_suffix = false;
+  }
+  codeNoVar = substituteWithSuffix(codeNoVar, alias);
+
+  // Direct declarations are accepted in the leading declaration section.
+  // Indexed scalar assignments are deliberately not inferred as declarations:
+  // they are indistinguishable from ordinary element writes.
+  const std::regex directDecl(
+      R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\])?\s*(?::=\s*(\{[^{}]*\}))?\s*;\s*$)");
+  std::istringstream directInput(codeNoVar);
+  std::string directLine, remainingCode;
+  bool declarationSection = true;
+  size_t directIndex = 0;
+  while (std::getline(directInput, directLine)) {
+    std::string candidate = directLine.substr(0, directLine.find(ECMC_PLC_FILE_COMMENT_CHAR));
+    trimInplace(candidate);
+    std::smatch direct;
+    if (declarationSection && std::regex_match(candidate, direct, directDecl) &&
+        (direct[2].matched || direct[3].matched)) {
+      std::string key;
+      do { key = "@direct_vector_" + std::to_string(directIndex++); }
+      while (vectorDeclarations.count(key));
+      Alias entry{};
+      entry.base = candidate.substr(0, candidate.size()-1);
+      entry.allow_suffix = false;
+      vectorDeclarations.emplace(key, entry);
+      remainingCode += "\n";
+    } else {
+      if (!candidate.empty() && candidate.compare(0, 2, "//") != 0)
+        declarationSection = false;
+      remainingCode += directLine + "\n";
+    }
+  }
+  codeNoVar = remainingCode;
+
+  // Resolve dimension constants against the original alias table, independent
+  // of unordered-map iteration and subsequent declaration normalization.
+  const auto declarationAliases = alias;
+
+  // Register only declarations found in the substituted executable source.
+  const std::regex vectorDecl(
+      R"(^\s*((?:static|global)\.[A-Za-z_][A-Za-z0-9_]*)(?:\s*\[\s*([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\s*\])?\s*(?::=\s*(.+))?\s*$)");
+  for (auto& item : vectorDeclarations) {
+    auto& rhs = item.second.base;
+    if ((rhs.compare(0, 7, "static.") != 0 && rhs.compare(0, 7, "global.") != 0) || (rhs.find('[') == std::string::npos && rhs.find('{') == std::string::npos)) continue;
+    std::smatch match;
+    if (!std::regex_match(rhs, match, vectorDecl))
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    const std::string name = match[1].str();
+    std::string dimension = match[2].str();
+    if (!match[2].matched) {
+      std::string init = match[3].str();
+      trimInplace(init);
+      if (init.size() < 3 || init.front() != '{' || init.back() != '}')
+        return ERROR_PLC_ADD_VARIABLE_FAIL;
+      dimension = std::to_string(1 + std::count(init.begin(), init.end(), ','));
+    }
+    auto constant = declarationAliases.find(dimension);
+    if (constant != declarationAliases.end()) dimension = constant->second.base;
+    char* end = nullptr;
+    const unsigned long count = std::strtoul(dimension.c_str(), &end, 10);
+    // Bound configuration memory and worst-case vector operation cost.
+    if (dimension.empty() || dimension.find_first_not_of("0123456789") != std::string::npos ||
+        *end || !count || count > 1000000)
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    std::vector<double> values(count, 0.0);
+    if (match[3].matched) {
+      std::string init = match[3].str();
+      trimInplace(init);
+      auto number = [](const std::string& token, double& value) {
+        char* tail = nullptr;
+        value = std::strtod(token.c_str(), &tail);
+        if (tail == token.c_str()) return false;
+        while (*tail && std::isspace(static_cast<unsigned char>(*tail))) ++tail;
+        return !*tail && std::isfinite(value);
+      };
+      if (!init.empty() && init.front() == '{' && init.back() == '}') {
+        std::istringstream list(init.substr(1, init.size()-2));
+        std::string token;
+        size_t index = 0;
+        while (std::getline(list, token, ',')) {
+          if (index >= values.size() || !number(token, values[index]))
+            return ERROR_PLC_ADD_VARIABLE_FAIL;
+          ++index;
+        }
+        if (index != values.size() || init[init.size()-2] == ',')
+          return ERROR_PLC_ADD_VARIABLE_FAIL;
+      } else {
+        double value;
+        if (!number(init, value)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+        std::fill(values.begin(), values.end(), value);
+      }
+    }
+    pendingVectors.emplace_back(name, std::move(values), match[3].matched);
+    rhs = name;
+    item.second.allow_suffix = false;
+  }
+
+  // Validate all declarations before registering any storage.
+  std::unordered_map<std::string, size_t> declared;
+  for (const auto& entry : pendingScalars) {
+    const auto& name = entry.first;
+    if (!declared.emplace(name, 0).second) return ERROR_PLC_ADD_VARIABLE_FAIL;
+    ecmcPLCDataIF* data = nullptr;
+    if (name.compare(0, 7, "global.") == 0) {
+      findGlobalDataIF(name.c_str(), &data);
+      if (data || globalVectors_.count(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+    } else if (plcs_[plcIndex]->findBindingVariable(name.c_str()) ||
+               plcs_[plcIndex]->hasLocalVector(name)) {
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+  }
+  for (const auto& entry : pendingVectors) {
+    const auto& name = entry.name;
+    auto inserted = declared.emplace(name, entry.values.size());
+    if (!inserted.second) {
+      // Repeated declarations without initializers are only allowed for
+      // matching global storage already declared elsewhere, not this file.
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+    if (name.compare(0, 7, "global.") == 0) {
+      ecmcPLCDataIF* scalar = nullptr;
+      findGlobalDataIF(name.c_str(), &scalar);
+      if (scalar) return ERROR_PLC_ADD_VARIABLE_FAIL;
+      auto existing = globalVectors_.find(name);
+      if (existing != globalVectors_.end() &&
+          (existing->second.size() != entry.values.size() || entry.initialized))
+        return ERROR_PLC_ADD_VARIABLE_FAIL;
+    } else if (plcs_[plcIndex]->findBindingVariable(name.c_str()) ||
+               plcs_[plcIndex]->hasLocalVector(name)) {
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+  }
+  for (const auto& entry : pendingScalars) {
+    const auto& name = entry.first;
+    const double value = entry.second;
+      ecmcPLCDataIF* data = nullptr;
+      int error = 0;
+      if (name.compare(0, 7, "global.") == 0) {
+        findGlobalDataIF(name.c_str(), &data);
+        if (data || globalVectors_.count(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+        error = parseGlobal(plcIndex, name.c_str());
+        if (!error) findGlobalDataIF(name.c_str(), &data);
+      } else {
+        if (plcs_[plcIndex]->findBindingVariable(name.c_str()) ||
+            plcs_[plcIndex]->hasLocalVector(name)) return ERROR_PLC_ADD_VARIABLE_FAIL;
+        error = parseStatic(plcIndex, name.c_str());
+        if (!error) data = plcs_[plcIndex]->findBindingVariable(name.c_str());
+      }
+      if (error) return error;
+      if (!data) return ERROR_PLC_ADD_VARIABLE_FAIL;
+      data->setData(value);
+  }
+  for (auto& entry : pendingVectors) {
+    const auto& name = entry.name;
+    auto& values = entry.values;
+    if (name.compare(0, 7, "global.") == 0) {
+      ecmcPLCDataIF* scalar = nullptr;
+      findGlobalDataIF(name.c_str(), &scalar);
+      if (scalar) return ERROR_PLC_ADD_VARIABLE_FAIL;
+      auto existing = globalVectors_.find(name);
+      if (existing != globalVectors_.end()) {
+        if (existing->second.size() != values.size() || entry.initialized)
+          return ERROR_PLC_ADD_VARIABLE_FAIL;
+      } else {
+        globalVectorAsynItems_.reserve(globalVectors_.size() + 1);
+        // Construct the parameter name before publishing backing storage.
+        const std::string paramName = asynPortDriver_
+            ? std::string(ECMC_PLCS_DATA_STR) + "." + name : std::string();
+        auto inserted = globalVectors_.emplace(name, std::move(values));
+        auto& storage = inserted.first->second;
+        if (asynPortDriver_) {
+          auto* param = asynPortDriver_->addNewAvailParam(
+              paramName.c_str(), asynParamFloat64Array,
+              reinterpret_cast<uint8_t*>(storage.data()),
+              storage.size() * sizeof(double), ECMC_EC_F64,
+              1000.0 / mcuFreq_, 0);
+          if (!param) {
+            globalVectors_.erase(inserted.first);
+            return ERROR_ASYN_CREATE_PARAM_FAIL;
+          }
+          param->setAllowWriteToEcmc(true);
+#ifdef ECMC_NATIVE_RUNTIME
+          param->markNativeArray();
+#endif
+          globalVectorAsynItems_.push_back(param);
+        }
+      }
+    } else {
+      const int vectorError = plcs_[plcIndex]->addAndRegisterVector(name, values);
+      if (vectorError) return vectorError;
+    }
+
+  }
+
+  std::string codeSubst = codeNoVar;
   std::cout << "Code (with variables substituted):" << "\n";
   std::cout << codeSubst;
 
@@ -450,6 +698,12 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
   }
 
   return 0;
+  } catch (const std::bad_alloc&) {
+    // Configuration only. Preserve any storage already published to
+    // ExprTk/asyn and prevent the partially loaded PLC from running.
+    setEnable(plcIndex, 0);
+    return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_MAIN_EXCEPTION);
+  }
 }
 
 int ecmcPLCMain::clearExpr(int plcIndex) {
@@ -935,7 +1189,7 @@ int ecmcPLCMain::parseStatic(int plcIndex, const char *exprStr) {
     // Sanity check
     int nvals = sscanf(strStatic, ECMC_PLC_VAR_FORMAT, varName);
 
-    if (nvals == 1) {
+    if (nvals == 1 && !plcs_[plcIndex]->hasLocalVector(varName)) {
       int errorCode = plcs_[plcIndex]->addAndRegisterLocalVar(varName);
       if (errorCode) {
         free(strLocal);
@@ -966,9 +1220,11 @@ int ecmcPLCMain::parseGlobal(int plcIndex, const char *exprStr) {
     int nvals = sscanf(strGlobal, ECMC_PLC_VAR_FORMAT, varName);
 
     if (nvals == 1) {
-      int errorCode = createAndRegisterNewDataIF(plcIndex,
-                                                 varName,
-                                                 ECMC_RECORDER_SOURCE_GLOBAL_VAR);
+      auto vector = globalVectors_.find(varName);
+      int errorCode = vector != globalVectors_.end()
+          ? plcs_[plcIndex]->registerGlobalVector(vector->first, vector->second)
+          : createAndRegisterNewDataIF(plcIndex, varName,
+                                       ECMC_RECORDER_SOURCE_GLOBAL_VAR);
 
       if (errorCode) {
         free(strLocal);
@@ -1119,6 +1375,7 @@ int ecmcPLCMain::plcVarNameValid(const char *plcVar) {
 int ecmcPLCMain::createAndRegisterNewDataIF(int                plcIndex,
                                             char              *varName,
                                             ecmcDataSourceType dataSource) {
+  if (globalVectors_.count(varName)) return ERROR_PLC_ADD_VARIABLE_FAIL;
   ecmcPLCDataIF *dataIF = NULL;
   int errorCode         = findGlobalDataIF(varName, &dataIF);
 

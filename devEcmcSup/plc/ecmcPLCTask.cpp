@@ -12,7 +12,7 @@
 
 #include "ecmcPLCTask.h"
 #ifdef ECMC_NATIVE_RUNTIME
-namespace { constexpr auto asynParamInt8Array = ecmcBackendInt8Array; }
+namespace { constexpr auto asynParamInt8Array = ecmcBackendInt8Array; constexpr auto asynParamFloat64Array = ecmcBackendFloat64Array; }
 #endif
 #include "ecmcPlcDiagnostic.h"
 #include "ecmcPlcProfile.h"
@@ -64,10 +64,17 @@ ecmcPLCTask::ecmcPLCTask(int                 plcIndex,
 ecmcPLCTask::~ecmcPLCTask() {
 #ifdef ECMC_NATIVE_RUNTIME
   if (asynPortDriver_) asynPortDriver_->removeItem(asynParamExpr_);
-  delete exprtk_;
-  exprtk_ = nullptr;
 #endif
   ecmcPlcDiagnostic::invalidate(plcIndex_);
+  for (auto* item : vectorAsynItems_) {
+#ifdef ECMC_NATIVE_RUNTIME
+    asynPortDriver_->removeItem(item);
+#else
+    item->invalidateDataBindings();
+#endif
+  }
+  delete exprtk_;
+  exprtk_ = NULL;
   for (int i = 0; i < ECMC_MAX_PLC_VARIABLES; i++) {
     delete localArray_[i];
     localArray_[i] = NULL;
@@ -76,6 +83,7 @@ ecmcPLCTask::~ecmcPLCTask() {
 
 void ecmcPLCTask::initVars() {
   errorReset();
+  exprtk_ = NULL;
   plcIndex_            = 0;
   exprStr_             = "";
   exprStrRaw_          = "";
@@ -111,6 +119,7 @@ void ecmcPLCTask::initVars() {
 }
 
 int ecmcPLCTask::addAndRegisterLocalVar(char *localVarStr) {
+  if (hasLocalVector(localVarStr)) return ERROR_PLC_ADD_VARIABLE_FAIL;
   // Already added?
   if (localVarExist(localVarStr)) {
     return 0;
@@ -169,6 +178,76 @@ int ecmcPLCTask::addAndRegisterLocalVar(char *localVarStr) {
 
   localVariableCount_++;
   rebuildVariableAccessLists();
+  return 0;
+}
+
+int ecmcPLCTask::registerGlobalVector(
+    const std::string& name, std::vector<double>& storage) {
+  if (!exprtk_ || storage.empty() || name.compare(0, 7, "global.") != 0)
+    return ERROR_PLC_ADD_VARIABLE_FAIL;
+  auto bound = globalVectorBindings_.find(name);
+  if (bound != globalVectorBindings_.end())
+    return bound->second == storage.data() ? 0 : ERROR_PLC_ADD_VARIABLE_FAIL;
+  try {
+    // Allocate bookkeeping before exposing the storage to ExprTk.
+    auto entry = globalVectorBindings_.emplace(name, storage.data());
+    if (exprtk_->addVector(name, storage.data(), storage.size())) {
+      globalVectorBindings_.erase(entry.first);
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+  } catch (const std::bad_alloc&) {
+    // The expression engine may already reference the shared storage.
+    // Keep that storage alive and prevent execution after a failed bind.
+    compiled_ = false;
+    return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_MAIN_EXCEPTION);
+  }
+  return 0;
+}
+
+int ecmcPLCTask::addAndRegisterVector(
+    const std::string& name, const std::vector<double>& initialValues) {
+  if (!exprtk_ || initialValues.empty() || name.compare(0, 7, "static.") != 0 ||
+      vectors_.count(name) || vectors_.size() >= ECMC_MAX_PLC_VARIABLES) {
+    return ERROR_PLC_ADD_VARIABLE_FAIL;
+  }
+  ecmcPLCDataIF* scalar = nullptr;
+  findLocalVar(name.c_str(), &scalar);
+  if (scalar) return ERROR_PLC_ADD_VARIABLE_FAIL;
+  try {
+    vectorAsynItems_.reserve(vectors_.size() + 1);
+    auto entry = vectors_.emplace(name, initialValues);
+    auto& storage = entry.first->second;
+    if (exprtk_->addVector(name, storage.data(), storage.size())) {
+      vectors_.erase(entry.first);
+      return ERROR_PLC_ADD_VARIABLE_FAIL;
+    }
+    if (asynPortDriver_) {
+      const std::string prefix = std::string(ECMC_PLCS_DATA_STR) + "." +
+          (plcIndex_ < ECMC_MAX_PLCS
+            ? std::string(ECMC_PLC_DATA_STR) + std::to_string(plcIndex_)
+            : std::string(ECMC_AX_STR) + std::to_string(plcIndex_ - ECMC_MAX_PLCS));
+      const std::string paramName = prefix + "." + name;
+      auto* item = asynPortDriver_->addNewAvailParam(
+          paramName.c_str(), asynParamFloat64Array,
+          reinterpret_cast<uint8_t*>(storage.data()),
+          storage.size() * sizeof(double), ECMC_EC_F64,
+          plcScanTimeInSecs_ * 1000.0, false);
+      if (!item) {
+        // ExprTk already references storage. Keep it alive until task destruction
+        // and latch the configuration error rather than leave a runnable PLC.
+        compiled_ = false;
+        return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_ASYN_CREATE_PARAM_FAIL);
+      }
+      item->setAllowWriteToEcmc(true);
+#ifdef ECMC_NATIVE_RUNTIME
+      item->markNativeArray();
+#endif
+      vectorAsynItems_.push_back(item);
+    }
+  } catch (const std::bad_alloc&) {
+    compiled_ = false;
+    return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_MAIN_EXCEPTION);
+  }
   return 0;
 }
 
@@ -303,6 +382,12 @@ int ecmcPLCTask::execute(bool ecOK) {
       // Update globals "centrally2 in ecmcPLCMain
       // to get asyn sample rate correct.
     }
+  }
+
+  // No array refresh or data copy for vectors without subscribers.
+  for (auto* item : vectorAsynItems_) {
+    if (item->linkedToAsynClient() || item->hasDataUpdatedCallbacks())
+      item->refreshParamRT(0);
   }
 
   if (profileActive) profileTimes[3] = ecmcPlcProfile::Clock::now();
@@ -1243,8 +1328,6 @@ int ecmcPLCTask::initAsyn(int plcIndex) {
 
 void ecmcPLCTask::updateAsyn() {
 #ifdef ECMC_NATIVE_RUNTIME
-  // Expression editing is configuration-time, under existing exclusion.
-  // Rebind explicitly and invalidate retained views before publication.
   if (!asynParamExpr_) return;
   asynParamExpr_->setEcmcDataPointer((uint8_t *)exprStr_.c_str(), exprStr_.size());
 #endif

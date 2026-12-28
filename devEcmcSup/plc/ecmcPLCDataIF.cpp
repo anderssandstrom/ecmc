@@ -14,9 +14,9 @@
 #ifdef ECMC_NATIVE_RUNTIME
 namespace { constexpr auto asynParamFloat64 = ecmcBackendFloat64; }
 #endif
+#include "ecmcParamErrors.h"
 #include "ecmcIoConfig.h"
 #include "ecmcErrorsList.h"
-#include "ecmcParamErrors.h"
 #include "ecmcEc.h"
 #include "ecmcEcSlave.h"
 #include "ecmcRtLogger.h"
@@ -1112,8 +1112,10 @@ int ecmcPLCDataIF::initAsyn() {
 
 int ecmcPLCDataIF::updateAsyn(int force) {
   if (asynDataItem_) {
-    if (!force && readOnly_ == configurationDiagnostic &&
-        !asynDataItem_->linkedToAsynClient() && !asynDataItem_->hasDataUpdatedCallbacks()) return 0;
+    // Fixed-address PLC data needs no publication without a consumer.
+    // Preserve forced refresh and synchronous internal plugin callbacks.
+    if (!force && !asynDataItem_->linkedToAsynClient() &&
+        !asynDataItem_->hasDataUpdatedCallbacks()) return 0;
     asynDataItem_->refreshParamRT(force);
   }
   return 0;

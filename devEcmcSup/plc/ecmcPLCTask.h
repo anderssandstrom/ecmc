@@ -14,8 +14,8 @@
 #define ECMC_PLC_TASK_H_
 
 #include <string>
-#include "ecmcBackend.h"
 #include <vector>
+#include "ecmcBackend.h"
 #ifdef ECMC_NATIVE_RUNTIME
 #include "ecmcNativePort.h"
 #else
@@ -31,6 +31,7 @@
 #include "ecmcPLCLib.h"
 #include "ecmcPLCDataIF.h"
 #include "ecmcLookupTable.h"
+#include <map>
 
 #define ECMC_MAX_PLC_VARIABLES 1024
 #define ECMC_MAX_PLC_VARIABLES_NAME_LENGTH 1024
@@ -61,6 +62,11 @@ public:
   int          compile();
   int          addAndReisterGlobalVar(ecmcPLCDataIF *dataIF);
   int          addAndRegisterLocalVar(char *localVarStr);
+  std::map<std::string, double*> globalVectorBindings_;
+  int registerGlobalVector(const std::string& name, std::vector<double>& storage);
+  bool hasLocalVector(const std::string& name) const { return vectors_.count(name) != 0; }
+  int          addAndRegisterVector(const std::string& name,
+                                    const std::vector<double>& initialValues);
   int          setPluginPointer(ecmcPluginLib *plugin,
                                 int            index);
   int          parseFunctions(const char *exprStr);
@@ -102,6 +108,9 @@ private:
   int  loadPluginLib(ecmcPluginLib *plugin);
   int  loadMiscLib();
 
+  // Configuration-owned storage; never resize a registered vector.
+  std::map<std::string, std::vector<double>> vectors_;
+  std::vector<ecmcBackendDataItem*> vectorAsynItems_;
   std::string exprStr_;
   std::string exprStrRaw_; // Before compile and preprocess
   bool compiled_;

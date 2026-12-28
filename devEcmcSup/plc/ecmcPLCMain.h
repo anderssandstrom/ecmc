@@ -14,12 +14,12 @@
 #define ECMC_PLC_MAIN_H_
 
 #include "exprtkWrap.h"
-#include "ecmcBackend.h"
 #include <iostream>
 #include <fstream>
 #include <string>
 #include <regex>
 #include <unordered_map>
+#include "ecmcBackend.h"
 #ifdef ECMC_NATIVE_RUNTIME
 #include "ecmcNativePort.h"
 #else
@@ -220,6 +220,9 @@ private:
   };
   std::vector<DataInputLink> dataInputs_;
   std::vector<size_t> dataInputIndices_[ECMC_MAX_AXES];
+  // Global vector storage is owned by the PLC manager, never resized after binding.
+  std::map<std::string, std::vector<double>> globalVectors_;
+  std::vector<ecmcBackendDataItem*> globalVectorAsynItems_;
   int          globalVariableCount_;
 
   void rebuildStandalonePlcList();
