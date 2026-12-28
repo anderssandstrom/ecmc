@@ -25,6 +25,10 @@ static int run(const char *path) {
   output.bufferSize = sizeof(output.buffer);
   const char *cmd = "Cfg.CreatePLC(0)";
   if (ecmcCmdParser(cmd, std::strlen(cmd), &output) || std::strncmp(output.buffer, "OK", 2)) return 2;
+  output = {};
+  output.bufferSize = sizeof(output.buffer);
+  cmd = "Cfg.CreateAxis(1,2)";
+  if (ecmcCmdParser(cmd, std::strlen(cmd), &output) || std::strncmp(output.buffer, "OK", 2)) return 31;
   std::string fixturePath(path);
   if (loadPLCFile(0, fixturePath.data()) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
@@ -147,6 +151,41 @@ static int run(const char *path) {
       UA_Variant_setArray(&v, weights, 2, &UA_TYPES[UA_TYPES_DOUBLE]);
       if (!result && !UA_Client_writeValueAttribute(client, weightsId, &v)) result = 28;
       if (!result && !arrayEquals(weightsId, 4, 5, 6)) result = 29;
+      // Exercise the real axis registry and command callbacks over TCP.
+      auto axisRead = [&](const char *name, const UA_DataType *type, void *out) {
+        UA_Variant value;
+        UA_Variant_init(&value);
+        auto node = UA_NODEID_STRING(clientNs, const_cast<char *>(name));
+        const auto status = UA_Client_readValueAttribute(client, node, &value);
+        const bool ok = !status && UA_Variant_hasScalarType(&value, type);
+        if (ok) std::memcpy(out, value.data, type->memSize);
+        UA_Variant_clear(&value);
+        return ok;
+      };
+      auto axisWrite = [&](const char *name, const UA_DataType *type, void *data) {
+        UA_Variant value;
+        UA_Variant_init(&value);
+        UA_Variant_setScalar(&value, data, type);
+        return UA_Client_writeValueAttribute(client,
+            UA_NODEID_STRING(clientNs, const_cast<char *>(name)), &value);
+      };
+      UA_Double pos = 0, target = 2.5, velocity = 1.0, ramp = 10.0, actual = 0;
+      UA_UInt32 statusWord = 0;
+      UA_Int32 error = 0, command = 3, readCommand = 0;
+      const auto *f64 = &UA_TYPES[UA_TYPES_DOUBLE];
+      const auto *i32 = &UA_TYPES[UA_TYPES_INT32];
+      if (!result && (!axisRead("ax1.actpos", f64, &pos) ||
+                      !axisRead("ax1.status", &UA_TYPES[UA_TYPES_UINT32], &statusWord) ||
+                      !axisRead("ax1.errorid", i32, &error))) result = 32;
+      if (!result && (axisWrite("ax1.actpos", f64, &target) == UA_STATUSCODE_GOOD ||
+                      axisWrite("ax1.errorid", i32, &command) == UA_STATUSCODE_GOOD)) result = 33;
+      if (!result && (axisWrite("ax1.acc", f64, &ramp) ||
+                      axisWrite("ax1.dec", f64, &ramp) ||
+                      axisWrite("ax1.targvelo", f64, &velocity) ||
+                      axisWrite("ax1.targpos", f64, &target) ||
+                      axisWrite("ax1.command", i32, &command))) result = 34;
+      if (!result && (!axisRead("ax1.targpos", f64, &actual) || actual != target ||
+                      !axisRead("ax1.command", i32, &readCommand) || readCommand != command)) result = 35;
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
       auto subReq = UA_CreateSubscriptionRequest_default();
