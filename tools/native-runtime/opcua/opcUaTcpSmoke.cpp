@@ -16,16 +16,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
-static int run() {
+static int run(const char *path) {
   auto *port = new ecmcNativePort;
   if (ecmcInit(port)) return 1;
   ecmcOutputBufferType output{};
   output.bufferSize = sizeof(output.buffer);
   const char *cmd = "Cfg.CreatePLC(0)";
   if (ecmcCmdParser(cmd, std::strlen(cmd), &output) || std::strncmp(output.buffer, "OK", 2)) return 2;
-  char expr[] = "static.counter:=static.counter+1;";
-  if (appendPLCExpr(0, expr) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
+  std::string fixturePath(path);
+  if (loadPLCFile(0, fixturePath.data()) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
   // Explicit read-only fixture; PLC counter itself is writable by design.
   double readOnlyFixture = 42;
@@ -112,6 +113,40 @@ static int run() {
       char roName[] = "test.readonly";
       auto roId = UA_NODEID_STRING(clientNs, roName);
       if (!result && UA_Client_writeValueAttribute(client, roId, &v) == UA_STATUSCODE_GOOD) result = 21;
+      char weightsName[] = "plcs.plc0.static.weights";
+      char bufferName[] = "plcs.global.buffer";
+      auto weightsId = UA_NODEID_STRING(clientNs, weightsName);
+      auto bufferId = UA_NODEID_STRING(clientNs, bufferName);
+      auto arrayEquals = [&](UA_NodeId node, double a, double b, double c) {
+        UA_Variant value;
+        UA_Variant_init(&value);
+        auto status = UA_Client_readValueAttribute(client, node, &value);
+        bool ok = !status && UA_Variant_hasArrayType(&value, &UA_TYPES[UA_TYPES_DOUBLE]) &&
+                  value.arrayLength == 3;
+        if (ok) {
+          auto *d = static_cast<UA_Double *>(value.data);
+          ok = d[0] == a && d[1] == b && d[2] == c;
+        }
+        UA_Variant_clear(&value);
+        return ok;
+      };
+      if (!result && !arrayEquals(weightsId, 1, 2, 3)) result = 22;
+      if (!result && !arrayEquals(bufferId, 5, 22, 5)) result = 23;
+      UA_Double weights[] = {4, 5, 6};
+      UA_Variant_setArray(&v, weights, 3, &UA_TYPES[UA_TYPES_DOUBLE]);
+      if (!result && UA_Client_writeValueAttribute(client, weightsId, &v)) result = 24;
+      const auto vectorDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+      while (!result && !arrayEquals(bufferId, 5, 40, 5)) {
+        if (std::chrono::steady_clock::now() >= vectorDeadline) { result = 25; break; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      }
+      UA_Double buffer[] = {7, 40, 9};
+      UA_Variant_setArray(&v, buffer, 3, &UA_TYPES[UA_TYPES_DOUBLE]);
+      if (!result && UA_Client_writeValueAttribute(client, bufferId, &v)) result = 26;
+      if (!result && !arrayEquals(bufferId, 7, 40, 9)) result = 27;
+      UA_Variant_setArray(&v, weights, 2, &UA_TYPES[UA_TYPES_DOUBLE]);
+      if (!result && !UA_Client_writeValueAttribute(client, weightsId, &v)) result = 28;
+      if (!result && !arrayEquals(weightsId, 4, 5, 6)) result = 29;
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
       auto subReq = UA_CreateSubscriptionRequest_default();
@@ -144,8 +179,9 @@ static int run() {
   if (setAppMode(0) && !result) result = 16;
   return result;
 }
-int main() {
-  const int result = run();
+int main(int argc, char **argv) {
+  if (argc != 2) return 30;
+  const int result = run(argv[1]);
   if (result) std::fprintf(stderr, "OPC UA TCP smoke failed: %d\n", result);
   std::fflush(nullptr);
   std::_Exit(result);
