@@ -266,10 +266,42 @@ static int run(const char *path) {
             !settled(expected)) { result = 43; break; }
         target = expected;
       }
+      // Exercise continuous velocity motion and a controlled stop.
+      if (!result) {
+        control &= ~2;
+        command = 1;
+        velocity = 0.5;
+        const double startPos = target;
+        if (axisWrite("ax1.control", i32, &control) ||
+            axisWrite("ax1.command", i32, &command) ||
+            axisWrite("ax1.targvelo", f64, &velocity)) result = 44;
+        control |= 2;
+        if (!result && (axisWrite("ax1.control", i32, &control) ||
+            !waitAxis([&] { return (statusWord & 8u) && pos > startPos + 0.1; }, 3000)))
+          result = 45;
+        const double stopRequestPos = pos;
+        control = (control & ~2) | 4;
+        if (!result && (axisWrite("ax1.control", i32, &control) ||
+            !waitAxis([&] {
+              double actualVelocity = 0;
+              return !(statusWord & 8u) &&
+                     axisRead("ax1.actvel", f64, &actualVelocity) &&
+                     std::abs(actualVelocity) < 1e-3;
+            }, 3000))) result = 46;
+        if (!result) {
+          const double stoppedPos = pos;
+          // Allow communication and PLC feedback latency in the stopping bound.
+          if (stoppedPos < stopRequestPos || stoppedPos - stopRequestPos > 0.25 ||
+              !(statusWord & 2u) || !settled(stoppedPos)) result = 47;
+          std::this_thread::sleep_for(std::chrono::milliseconds(100));
+          if (!result && (!axisRead("ax1.setpos", f64, &pos) ||
+                          std::abs(pos - stoppedPos) > 1e-6)) result = 48;
+        }
+      }
       control &= ~15;
       if (!result && (axisWrite("ax1.control", i32, &control) ||
                       !waitAxis([&] { return !(statusWord & 2u); }, 2000))) result = 40;
-      if (result >= 37 && result <= 43)
+      if (result >= 37 && result <= 48)
         std::fprintf(stderr, "Axis motion failure: status=%u setpos=%g actpos=%g error=%d\n", statusWord, pos, actual, error);
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
