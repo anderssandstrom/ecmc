@@ -43,8 +43,14 @@ static int run(const char *path) {
     if (ecmcCmdParser(cfg, std::strlen(cfg), &output) ||
         std::strncmp(output.buffer, "OK", 2)) return 36;
   }
+  for (const char *cfg : {"Cfg.CreateStorage(1,4,0)", "Cfg.ClearStorage(1)"}) {
+    output = {};
+    output.bufferSize = sizeof(output.buffer);
+    if (ecmcCmdParser(cfg, std::strlen(cfg), &output) ||
+        std::strncmp(output.buffer, "OK", 2)) return 58;
+  }
   std::string fixturePath(path);
-  char limits[] = "ax1.mon.lowlim:=global.buffer[0]>=0; ax1.mon.highlim:=global.buffer[0]>=0; ax1.enc.actpos:=ax1.traj.setpos;";
+  char limits[] = "ax1.mon.lowlim:=global.buffer[0]>=0; ax1.mon.highlim:=global.buffer[0]>=0; ax1.enc.actpos:=ax1.traj.setpos; ds1.append:=123;";
   if (loadPLCFile(0, fixturePath.data()) || appendPLCExpr(0, limits) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
   // Explicit read-only fixture; PLC counter itself is writable by design.
@@ -346,6 +352,39 @@ static int run(const char *path) {
       }
       if (result >= 37 && result <= 57)
         std::fprintf(stderr, "Axis motion failure: status=%u setpos=%g actpos=%g error=%d\n", statusWord, pos, actual, error);
+      // Production data storage is filled by the cyclic PLC.
+      if (!result) {
+        UA_Int32 size = 0, index = 0;
+        UA_UInt32 storageStatus = 0;
+        if (!axisRead("ds1.size", i32, &size) || size != 4 ||
+            !axisRead("ds1.index", i32, &index) || index != 4 ||
+            !axisRead("ds1.status", &UA_TYPES[UA_TYPES_UINT32], &storageStatus) ||
+            !(storageStatus & 1u)) result = 59;
+        auto dsId = UA_NODEID_STRING(clientNs, const_cast<char *>("ds1.data"));
+        auto checkStorage = [&](const double *expected) {
+          UA_Variant value;
+          UA_Variant_init(&value);
+          const bool ok = !UA_Client_readValueAttribute(client, dsId, &value) &&
+              UA_Variant_hasArrayType(&value, f64) && value.arrayLength == 4 &&
+              std::memcmp(value.data, expected, 4 * sizeof(double)) == 0;
+          UA_Variant_clear(&value);
+          return ok;
+        };
+        const double initial[] = {123,123,123,123};
+        if (!result && !checkStorage(initial)) result = 60;
+        double replacement[] = {1,2,3,4};
+        UA_Variant value;
+        UA_Variant_init(&value);
+        UA_Variant_setArray(&value, replacement, 4, f64);
+        if (!result && (UA_Client_writeValueAttribute(client, dsId, &value) ||
+                        !checkStorage(replacement))) result = 61;
+        UA_Variant_setArray(&value, replacement, 3, f64);
+        if (!result && (UA_Client_writeValueAttribute(client, dsId, &value) == UA_STATUSCODE_GOOD ||
+                        !checkStorage(replacement))) result = 62;
+        if (!result && (axisWrite("ds1.size", i32, &size) == UA_STATUSCODE_GOOD ||
+                        axisWrite("ds1.status", &UA_TYPES[UA_TYPES_UINT32], &storageStatus) == UA_STATUSCODE_GOOD))
+          result = 63;
+      }
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
       auto subReq = UA_CreateSubscriptionRequest_default();
