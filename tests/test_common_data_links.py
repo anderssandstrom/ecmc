@@ -425,7 +425,15 @@ int main() {
   reload.pinDataBindings();
   assert(reload.clearExpr() == ERROR_PLC_DATA_SOURCE_BOUND && beforeReload->data);
   reload.unpinDataBindings();
-  assert(reload.clearExpr() == 0 && !beforeReload->data && reload.localVariableCount_ == 0);
+  auto *originalStatic = reload.localArray_[0];
+  originalStatic->value = 17;
+  assert(reload.clearExpr() == 0 && beforeReload->data && reload.localVariableCount_ == 1);
+  assert(reload.localArray_[0] == originalStatic && originalStatic->value == 17);
+  // Destruction, not expression recompilation, invalidates the borrowed storage.
+  delete originalStatic;
+  reload.localArray_[0] = nullptr;
+  reload.localVariableCount_ = 0;
+  assert(!beforeReload->data);
   // Exercise the real configuration resolver and bounded command parser.
   plcs = &manager; axes[2] = &axis;
   global.value = 8;
