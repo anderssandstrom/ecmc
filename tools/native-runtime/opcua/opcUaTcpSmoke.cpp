@@ -29,6 +29,15 @@ static int run(const char *path) {
   output.bufferSize = sizeof(output.buffer);
   cmd = "Cfg.CreateAxis(1,2)";
   if (ecmcCmdParser(cmd, std::strlen(cmd), &output) || std::strncmp(output.buffer, "OK", 2)) return 31;
+  // Hardware-free virtual axis: explicitly configure simulated limit sources.
+  for (const char *cfg : {"Cfg.SetAxisLimitSwitchBwdPLCOverride(1,1)",
+                          "Cfg.SetAxisLimitSwitchFwdPLCOverride(1,1)",
+                          "Cfg.SetAxisHomeSwitchPLCOverride(1,1)"}) {
+    output = {};
+    output.bufferSize = sizeof(output.buffer);
+    if (ecmcCmdParser(cfg, std::strlen(cfg), &output) ||
+        std::strncmp(output.buffer, "OK", 2)) return 36;
+  }
   std::string fixturePath(path);
   if (loadPLCFile(0, fixturePath.data()) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
