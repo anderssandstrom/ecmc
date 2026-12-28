@@ -466,13 +466,9 @@ int ecmcPLCTask::clearExpr() {
   updateAsyn();
   compiled_ = false;
 
-  for (int i = 0; i < localVariableCount_; i++) {
-    if (localArray_[i]) {
-      delete localArray_[i];
-      localArray_[i] = NULL;
-    }
-  }
-  localVariableCount_ = 0;
+  // ExprTk retains references to static scalar and vector storage across
+  // expression compilation. Keep the bindings and initialized values alive
+  // until task destruction, just as for global variables.
   rebuildVariableAccessLists();
   return 0;
 }
