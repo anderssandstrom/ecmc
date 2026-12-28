@@ -61,7 +61,7 @@ std::vector<int> scanTrace;
 #include <cmath>
 #include <cstdlib>
 #define ERROR_PLC_ADD_VARIABLE_FAIL 0x20512
-#define ERROR_ASYN_CREATE_PARAM_FAIL 0x20513
+#define ERROR_MAIN_ASYN_CREATE_PARAM_FAIL 0x20513
 #define ECMC_PLCS_DATA_STR "plcs"
 #define ECMC_EC_F64 0
 #define asynParamFloat64Array 0
@@ -263,8 +263,8 @@ int main(int argc, char **argv) {
     failedPort.fail = true;
     StaticTask task;
     task.asynPortDriver_ = &failedPort;
-    assert(task.addAndRegisterVector("static.failed", {1,2}) == ERROR_ASYN_CREATE_PARAM_FAIL);
-    assert(!task.compiled_ && task.error == ERROR_ASYN_CREATE_PARAM_FAIL);
+    assert(task.addAndRegisterVector("static.failed", {1,2}) == ERROR_MAIN_ASYN_CREATE_PARAM_FAIL);
+    assert(!task.compiled_ && task.error == ERROR_MAIN_ASYN_CREATE_PARAM_FAIL);
     assert(task.vectorAsynItems_.empty());
     assert(task.vectors_.at("static.failed").size() == 2);
     scanTrace.clear();
@@ -449,7 +449,7 @@ int main(int argc, char **argv) {
   failingPort.fail = true;
   ecmcPLCMain registrationFailure;
   registrationFailure.asynPortDriver_ = &failingPort;
-  assert(load(registrationFailure) == ERROR_ASYN_CREATE_PARAM_FAIL);
+  assert(load(registrationFailure) == ERROR_MAIN_ASYN_CREATE_PARAM_FAIL);
   assert(registrationFailure.globalVectors_.empty());
   assert(registrationFailure.globalVectorAsynItems_.empty());
   assert(registrationFailure.enable.updates == 0);
