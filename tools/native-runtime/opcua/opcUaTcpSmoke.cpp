@@ -34,14 +34,17 @@ static int run(const char *path) {
   for (const char *cfg : {"Cfg.SetAxisLimitSwitchBwdPLCOverride(1,1)",
                           "Cfg.SetAxisLimitSwitchFwdPLCOverride(1,1)",
                           "Cfg.SetAxisHomeSwitchPLCOverride(1,1)",
-                          "Cfg.SetAxisEncSourceType(1,1)"}) {
+                          "Cfg.SetAxisEncSourceType(1,1)",
+                          "Cfg.SetAxisAllowCommandsFromPLC(1,1)",
+                          "Cfg.SetAxisMonPosLagTol(1,0.02)",
+                          "Cfg.SetAxisMonPosLagTime(1,100)"}) {
     output = {};
     output.bufferSize = sizeof(output.buffer);
     if (ecmcCmdParser(cfg, std::strlen(cfg), &output) ||
         std::strncmp(output.buffer, "OK", 2)) return 36;
   }
   std::string fixturePath(path);
-  char limits[] = "ax1.mon.lowlim:=1; ax1.mon.highlim:=1; ax1.enc.extactpos:=ax1.traj.setpos;";
+  char limits[] = "ax1.mon.lowlim:=1; ax1.mon.highlim:=1; ax1.enc.actpos:=ax1.traj.setpos;";
   if (loadPLCFile(0, fixturePath.data()) || appendPLCExpr(0, limits) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
   // Explicit read-only fixture; PLC counter itself is writable by design.
