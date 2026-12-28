@@ -44,7 +44,7 @@ static int run(const char *path) {
         std::strncmp(output.buffer, "OK", 2)) return 36;
   }
   std::string fixturePath(path);
-  char limits[] = "ax1.mon.lowlim:=1; ax1.mon.highlim:=1; ax1.enc.actpos:=ax1.traj.setpos;";
+  char limits[] = "ax1.mon.lowlim:=global.buffer[0]>=0; ax1.mon.highlim:=global.buffer[0]>=0; ax1.enc.actpos:=ax1.traj.setpos;";
   if (loadPLCFile(0, fixturePath.data()) || appendPLCExpr(0, limits) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
   // Explicit read-only fixture; PLC counter itself is writable by design.
@@ -303,7 +303,48 @@ static int run(const char *path) {
         control &= ~15;
         if (!result && axisWrite("ax1.control", i32, &control)) result = 52;
       }
-      if (result >= 37 && result <= 52)
+      // Inject a real monitor fault through the existing PLC vector.
+      if (!result) {
+        auto setLimitsHealthy = [&](bool healthy) {
+          UA_Double values[] = {healthy ? 7.0 : -1.0, 40.0, 9.0};
+          UA_Variant value;
+          UA_Variant_init(&value);
+          UA_Variant_setArray(&value, values, 3, f64);
+          return UA_Client_writeValueAttribute(client, bufferId, &value) == UA_STATUSCODE_GOOD;
+        };
+        auto waitFault = [&](bool fault) {
+          const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+          do {
+            if (!axisRead("ax1.errorid", i32, &error)) return false;
+            if (fault ? error == 0x14c10 : error == 0) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+          } while (std::chrono::steady_clock::now() < deadline);
+          return false;
+        };
+        if (!setLimitsHealthy(false) || !waitFault(true)) result = 53;
+        if (!setLimitsHealthy(true) && !result) result = 54;
+        // Wait for both simulated limit inputs to recover before reset.
+        if (!result) {
+          const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+          do {
+            if (!axisRead("ax1.status", &UA_TYPES[UA_TYPES_UINT32], &statusWord)) {
+              result = 54; break;
+            }
+            if ((statusWord & 0xc0u) == 0xc0u) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+          } while (std::chrono::steady_clock::now() < deadline);
+          if ((statusWord & 0xc0u) != 0xc0u) result = 54;
+        }
+        control = (control & ~15) | 8;
+        if (!result && (axisWrite("ax1.control", i32, &control) || !waitFault(false))) result = 55;
+        control = (control & ~15) | 1;
+        if (!result && (axisWrite("ax1.control", i32, &control) ||
+            !waitAxis([&] { return (statusWord & 2u) != 0; }, 2000))) result = 56;
+        control &= ~15;
+        if (!result && (axisWrite("ax1.control", i32, &control) ||
+            !waitAxis([&] { return !(statusWord & 2u); }, 2000))) result = 57;
+      }
+      if (result >= 37 && result <= 57)
         std::fprintf(stderr, "Axis motion failure: status=%u setpos=%g actpos=%g error=%d\n", statusWord, pos, actual, error);
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
