@@ -24,6 +24,14 @@ static int run(const char *path) {
   if (ecmcInit(port)) return 1;
   ecmcOutputBufferType output{};
   output.bufferSize = sizeof(output.buffer);
+  for (const char *cfg : {"Cfg.CreateStorage(1,4,0)", "Cfg.ClearStorage(1)"}) {
+    output = {};
+    output.bufferSize = sizeof(output.buffer);
+    if (ecmcCmdParser(cfg, std::strlen(cfg), &output) ||
+        std::strncmp(output.buffer, "OK", 2)) return 58;
+  }
+  output = {};
+  output.bufferSize = sizeof(output.buffer);
   const char *cmd = "Cfg.CreatePLC(0)";
   if (ecmcCmdParser(cmd, std::strlen(cmd), &output) || std::strncmp(output.buffer, "OK", 2)) return 2;
   output = {};
@@ -42,12 +50,6 @@ static int run(const char *path) {
     output.bufferSize = sizeof(output.buffer);
     if (ecmcCmdParser(cfg, std::strlen(cfg), &output) ||
         std::strncmp(output.buffer, "OK", 2)) return 36;
-  }
-  for (const char *cfg : {"Cfg.CreateStorage(1,4,0)", "Cfg.ClearStorage(1)"}) {
-    output = {};
-    output.bufferSize = sizeof(output.buffer);
-    if (ecmcCmdParser(cfg, std::strlen(cfg), &output) ||
-        std::strncmp(output.buffer, "OK", 2)) return 58;
   }
   std::string fixturePath(path);
   char limits[] = "ax1.mon.lowlim:=global.buffer[0]>=0; ax1.mon.highlim:=global.buffer[0]>=0; ax1.enc.actpos:=ax1.traj.setpos; ds1.append:=123;";
