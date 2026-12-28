@@ -236,7 +236,7 @@ int ecmcPLCTask::addAndRegisterVector(
         // ExprTk already references storage. Keep it alive until task destruction
         // and latch the configuration error rather than leave a runnable PLC.
         compiled_ = false;
-        return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_ASYN_CREATE_PARAM_FAIL);
+        return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_MAIN_ASYN_CREATE_PARAM_FAIL);
       }
       item->setAllowWriteToEcmc(true);
 #ifdef ECMC_NATIVE_RUNTIME

@@ -10,7 +10,10 @@
 #include <map>
 #include <string>
 #include "asynDriver.h"
-#include "asynPortDriver.h"
+enum asynParamType {
+  asynParamFloat64Array, asynParamInt32, asynParamUInt32Digital,
+  asynParamFloat64, asynParamInt64, asynParamInt8Array
+};
 struct ecmcDataAccess;
 class ecmcAsynDataItem {
  public:
@@ -27,8 +30,11 @@ class ecmcAsynDataItem {
   void setEcmcMinValueInt(int64_t) {}
   void setEcmcMaxValueInt(int64_t) {}
   void addSupportedAsynType(asynParamType) {}
-  bool linkedToAsynClient() { return true; } // recording offline sink represents a legacy client
-  bool hasDataUpdatedCallbacks() const { return false; }
+  bool linked = true; // preserve legacy offline recording behaviour
+  bool pluginSubscribed = false;
+  bool linkedToAsynClient() { return linked; }
+  bool hasDataUpdatedCallbacks() const { return pluginSubscribed; }
+  void invalidateDataBindings() { data = nullptr; bytes = 0; }
   std::atomic<uint64_t> published{0};
   void refreshParam(int) {
     uint64_t value = 0;
@@ -75,7 +81,7 @@ class ecmcAsynPortDriver {
     auto found = children_.find(name); return found == children_.end() ? nullptr : found->second.get();
   }
   ecmcAsynDataItem *addNewAvailParam(const char *name, asynParamType,
-                                    uint8_t *data, size_t bytes, int, int) {
+                                    uint8_t *data, size_t bytes, int, double, int = 0) {
     if (items_.size() >= static_cast<size_t>(capacity)) return nullptr;
     items_.emplace_back(new ecmcAsynDataItem);
     items_.back()->setEcmcDataPointer(data, bytes);

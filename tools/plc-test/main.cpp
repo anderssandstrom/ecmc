@@ -6,6 +6,10 @@
 #include "ecmcLookupTable.h"
 #include "ecmcEc.h"
 #include "ecmcAxisVirt.h"
+#include <chrono>
+#include <cstdlib>
+#include <new>
+#include <algorithm>
 #include <cmath>
 #include <csignal>
 #include <filesystem>
@@ -17,6 +21,22 @@
 #include <sstream>
 #include <stdexcept>
 #include <unistd.h>
+
+// Test executable only: count ordinary C++ heap allocations on this thread.
+static thread_local bool countAllocations = false;
+static thread_local size_t allocationCount = 0;
+void* operator new(size_t size) {
+  if (void* p = std::malloc(size ? size : 1)) {
+    if (countAllocations) ++allocationCount;
+    return p;
+  }
+  throw std::bad_alloc();
+}
+void* operator new[](size_t size) { return ::operator new(size); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
+void operator delete[](void* p, size_t) noexcept { std::free(p); }
 
 asynUser *pPrintOutAsynUser = nullptr;
 unsigned int debug_print_flags = 0;
@@ -143,6 +163,7 @@ class Context {
   std::map<int, bool> followSetpoint_;
   double period_ = 0.001;
   std::map<std::string, double> variables_;
+  std::map<std::string, std::vector<double>> vectors_;
   // Destroy expression before the variable references it holds.
   exprtkWrap expression_;
   bool compiled_ = false;
@@ -349,6 +370,14 @@ class Context {
           slave.timing.eventOffsetKnown = true;
           slave.timing.cycleOffset = integer(a[2], -1000000, 1000000);
           slave.timing.eventOffsetNs = integer(a[3], -1000000000, 1000000000);
+        } else if (command == "vector") {
+          count(a, 4);
+          if (compiled_) fail("vector must be registered before compile");
+          if (variables_.count(a[1]) || vectors_.count(a[1])) fail("duplicate variable");
+          auto& v = vectors_[a[1]];
+          v.assign(integer(a[2], 1, 1000000), number(a[3]));
+          if (expression_.addVector(a[1], v.data(), v.size()))
+            fail("cannot register vector " + a[1]);
         } else if (command == "plc") {
           count(a, 2);
           if (compiled_) fail("only one plc per case is supported");
@@ -359,6 +388,39 @@ class Context {
           count(a, 3);
           if (!variables_.count(a[1])) fail("unknown variable: " + a[1]);
           variables_.at(a[1]) = number(a[2]);
+        } else if (command == "qualify") {
+          count(a, 2);
+          if (!compiled_) fail("qualify requires a compiled plc");
+          const int cycles = integer(a[1], 1, 1000000);
+          allocationCount = 0;
+          countAllocations = true;
+          try {
+            for (int i = 0; i < cycles; ++i) expression_.refresh();
+          } catch (...) {
+            countAllocations = false;
+            throw;
+          }
+          countAllocations = false;
+          double maxNs = 0;
+          for (int i = 0; i < cycles; ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            expression_.refresh();
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            maxNs = std::max(maxNs, std::chrono::duration<double, std::nano>(elapsed).count());
+          }
+          std::cout << "QUALIFY allocations " << allocationCount
+                    << " max_ns " << maxNs << "\n";
+          runs += 2 * cycles;
+        } else if (command == "benchmark") {
+          count(a, 2);
+          if (!compiled_) fail("benchmark requires a compiled plc");
+          const int cycles = integer(a[1], 1, 1000000);
+          const auto start = std::chrono::steady_clock::now();
+          for (int i = 0; i < cycles; ++i) expression_.refresh();
+          const auto elapsed = std::chrono::steady_clock::now() - start;
+          const double ns = std::chrono::duration<double, std::nano>(elapsed).count();
+          std::cout << "BENCHMARK ns/scan " << ns / cycles << "\n";
+          runs += cycles;
         } else if (command == "run" || command == "step") {
           count(a, 2);
           if (!compiled_) fail("run requires a compiled plc");

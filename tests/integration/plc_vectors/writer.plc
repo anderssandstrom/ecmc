@@ -1,0 +1,9 @@
+VAR
+  localVec : static.testVec;
+  sharedVec : global.testVec;
+END_VAR
+localVec := {1,2,3};
+sharedVec := {4,5,6};
+static.echo := static.input;
+localVec[1] := static.input;
+sharedVec[1] := static.input + 1;

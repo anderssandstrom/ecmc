@@ -1,0 +1,6 @@
+VAR
+  offset : global.offset;
+  buffer : global.buffer;
+  result : static.result;
+END_VAR
+result := buffer[1] + offset;

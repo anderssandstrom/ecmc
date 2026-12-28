@@ -17,6 +17,7 @@ namespace { constexpr auto asynParamFloat64Array = ecmcBackendFloat64Array; }
 #include "ecmcRtLogger.h"
 #include "ecmcRtLoggerPortDriver.h"
 #include <algorithm>
+#include <cassert>
 #include <regex>
 #include <cmath>
 #include <cstdlib>
@@ -634,7 +635,7 @@ int ecmcPLCMain::loadPLCFile(int plcIndex, char *fileName) {
               1000.0 / mcuFreq_, 0);
           if (!param) {
             globalVectors_.erase(inserted.first);
-            return ERROR_ASYN_CREATE_PARAM_FAIL;
+            return ERROR_MAIN_ASYN_CREATE_PARAM_FAIL;
           }
           param->setAllowWriteToEcmc(true);
 #ifdef ECMC_NATIVE_RUNTIME
