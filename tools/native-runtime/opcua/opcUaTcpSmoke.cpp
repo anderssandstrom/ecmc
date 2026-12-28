@@ -27,6 +27,12 @@ static int run() {
   char expr[] = "static.counter:=static.counter+1;";
   if (appendPLCExpr(0, expr) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
+  // Explicit read-only fixture; PLC counter itself is writable by design.
+  double readOnlyFixture = 42;
+  auto *fixture = port->add("test.readonly", reinterpret_cast<uint8_t *>(&readOnlyFixture),
+                            sizeof(readOnlyFixture), ECMC_EC_F64);
+  if (!fixture) return 20;
+  fixture->setAllowWriteToEcmc(false);
   UA_Server *server = UA_Server_new();
   if (!server) return 4;
   auto *cfg = UA_Server_getConfig(server);
@@ -102,7 +108,10 @@ static int run() {
       UA_Variant_init(&v);
       UA_Double requested = -100;
       UA_Variant_setScalar(&v, &requested, &UA_TYPES[UA_TYPES_DOUBLE]);
-      if (!result && UA_Client_writeValueAttribute(client, id, &v) == UA_STATUSCODE_GOOD) result = 14;
+      if (!result && UA_Client_writeValueAttribute(client, id, &v) != UA_STATUSCODE_GOOD) result = 14;
+      char roName[] = "test.readonly";
+      auto roId = UA_NODEID_STRING(clientNs, roName);
+      if (!result && UA_Client_writeValueAttribute(client, roId, &v) == UA_STATUSCODE_GOOD) result = 21;
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
       auto subReq = UA_CreateSubscriptionRequest_default();
