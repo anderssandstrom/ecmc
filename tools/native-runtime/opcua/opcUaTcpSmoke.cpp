@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <cmath>
 
 static int run(const char *path) {
   auto *port = new ecmcNativePort;
@@ -39,7 +40,8 @@ static int run(const char *path) {
         std::strncmp(output.buffer, "OK", 2)) return 36;
   }
   std::string fixturePath(path);
-  if (loadPLCFile(0, fixturePath.data()) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
+  char limits[] = "ax1.mon.lowlim:=1; ax1.mon.highlim:=1;";
+  if (loadPLCFile(0, fixturePath.data()) || appendPLCExpr(0, limits) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
   // Explicit read-only fixture; PLC counter itself is writable by design.
   double readOnlyFixture = 42;
@@ -195,6 +197,32 @@ static int run(const char *path) {
                       axisWrite("ax1.command", i32, &command))) result = 34;
       if (!result && (!axisRead("ax1.targpos", f64, &actual) || actual != target ||
                       !axisRead("ax1.command", i32, &readCommand) || readCommand != command)) result = 35;
+      // Preserve the existing control word options when issuing commands.
+      UA_Int32 control = 0;
+      if (!result && !axisRead("ax1.control", i32, &control)) result = 37;
+      auto waitAxis = [&](auto predicate, int timeoutMs) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+        do {
+          if (!axisRead("ax1.status", &UA_TYPES[UA_TYPES_UINT32], &statusWord) ||
+              !axisRead("ax1.setpos", f64, &pos) ||
+              !axisRead("ax1.errorid", i32, &error) || error) return false;
+          if (predicate()) return true;
+          std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        } while (std::chrono::steady_clock::now() < until);
+        return false;
+      };
+      control = (control & ~15) | 1;
+      if (!result && (axisWrite("ax1.control", i32, &control) ||
+                      !waitAxis([&] { return (statusWord & 2u) != 0; }, 2000))) result = 38;
+      control |= 2;
+      if (!result && (axisWrite("ax1.control", i32, &control) ||
+                      !waitAxis([&] { return (statusWord & 8u) != 0; }, 1000) ||
+                      !waitAxis([&] { return !(statusWord & 8u) && std::abs(pos-target)<1e-6; }, 5000))) result = 39;
+      control &= ~15;
+      if (!result && (axisWrite("ax1.control", i32, &control) ||
+                      !waitAxis([&] { return !(statusWord & 2u); }, 2000))) result = 40;
+      if (result >= 37 && result <= 40)
+        std::fprintf(stderr, "Axis motion failure: status=%u setpos=%g error=%d\\n", statusWord, pos, error);
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
       auto subReq = UA_CreateSubscriptionRequest_default();
