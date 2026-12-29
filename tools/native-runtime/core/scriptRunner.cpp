@@ -1,5 +1,6 @@
 #include "ecmcNativePort.h"
 #include "nativePdoIndex.h"
+#include "nativeMotorProfile.h"
 #include "ecmcCom.h"
 #include "ecmcCmdParser.h"
 #include "ecmcConfigExecution.h"
@@ -137,6 +138,21 @@ static int run(const char *path, bool opcua, bool readOnly, bool check, const ch
   return result ? 1 : 0;
 }
 int main(int argc, char **argv) {
+  if (argc == 5 && std::string(argv[2]) == "--validate-motors" && isYaml(argv[1])) {
+    try {
+      const auto system = ecmcNativeConfig::loadYaml(argv[1]);
+      const auto hardware = ecmcNativeConfig::loadCatalog(argv[3]);
+      const auto motors = ecmcNativeConfig::loadMotorCatalog(argv[4]);
+      ecmcNativeConfig::validateProfiles(system.topology, hardware);
+      ecmcNativeConfig::resolveSignals(system, hardware);
+      ecmcNativeConfig::validateMotorBindings(system.topology, motors);
+      std::cout << "Motor bindings validated (offline)\n";
+      return 0;
+    } catch (const std::exception &error) {
+      std::cerr << "Motor validation failed: " << error.what() << '\n';
+      return 1;
+    }
+  }
   // Deliberately return before creating the runtime port or requesting a master.
   if (argc == 4 && std::string(argv[2]) == "--plan-bus" && isYaml(argv[1])) {
     try {
@@ -155,7 +171,7 @@ int main(int argc, char **argv) {
   const bool readOnly = argc == 3 && std::string(argv[2]) == "--opcua-read-only";
   const bool opcua = readOnly || (argc == 3 && std::string(argv[2]) == "--opcua");
   const bool check = argc == 3 && std::string(argv[2]) == "--check" && isYaml(argv[1]);
-  if (argc != 2 && !opcua && !check && !configureBus) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only|--check|--plan-bus catalog.yaml|--configure-bus catalog.yaml]\n"; return 2; }
+  if (argc != 2 && !opcua && !check && !configureBus) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only|--check|--plan-bus catalog.yaml|--configure-bus catalog.yaml|--validate-motors hardware motors]\n"; return 2; }
 #ifndef ECMC_ENABLE_OPCUA
   if (opcua) { std::cerr << "OPC UA not enabled at build time\n"; return 2; }
 #endif
