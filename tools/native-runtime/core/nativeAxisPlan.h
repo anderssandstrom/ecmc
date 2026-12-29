@@ -1,5 +1,6 @@
 #pragma once
 #include "nativeAxisProfile.h"
+#include "nativeMotorProfile.h"
 
 namespace ecmcNativeConfig {
 // Partial offline fragment only. Not executable as a complete physical axis:
