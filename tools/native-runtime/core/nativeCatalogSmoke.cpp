@@ -129,6 +129,16 @@ sdo: [{index: 0x8010, subindex: 1, type: U16, value: 2000}]
     "Cfg.EcAddSdo(0,0x8010,0x6,200,2)",
     "Cfg.EcSetSlaveSDOSettingsDone(0,1,1)", "Cfg.EcApplyConfig(1)"};
   CHECK(drivePlan == expectedDrive);
+  auto resetBus = driveBus;
+  resetBus.front().slaves.front().reset = true;
+  auto expectedReset = expectedDrive;
+  expectedReset.insert(expectedReset.begin() + 2, "Cfg.EcWriteSdo(0,0x1011,0x1,1684107116,4)");
+  CHECK(planBus(resetBus, driveCatalog, motors) == expectedReset);
+  resetBus.front().slaves.front().motorProfile.clear();
+  bool resetRejected = false;
+  try { planBus(resetBus, driveCatalog, motors); }
+  catch (const std::runtime_error &) { resetRejected = true; }
+  CHECK(resetRejected);
   bool incomplete = false;
   try { planBus(driveBus, driveCatalog, {{"motor", motor}}); }
   catch (const std::runtime_error &) { incomplete = true; }
