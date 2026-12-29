@@ -1,0 +1,8 @@
+version: 1
+axes:
+  - id: 1
+    type: virtual
+    trajectory:
+      velocity: 1.0
+      acceleration: 2.0
+      deceleration: 2.0
