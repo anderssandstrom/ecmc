@@ -1,3 +1,6 @@
+## Symbolic PDO resolution
+Added startup-only PDO index mapping device + canonical entry or alias to typed address and ECMC path, with direction/type checks. Tests cover alias, canonical name, relocation, unknown entry and mismatches (8a656e3, 51e4728). Not yet wired to axis/PLC YAML or actual link creation; CI not checked this increment. Next check full CI and integrate typed links into native axis configuration.
+
 ## Explicit physical bus configuration prototype
 Verified ecmcCmdParser.c requires literal 0x fields for vendor/product/PDO/index/subindex. Fixed planner and expected command strings (12fb951, 3ee5c79). Added explicit --configure-bus catalog.yaml mode (05ef04d), validates YAML/catalog/plan before runtime initialization, executes commands fail-fast and configures virtual axes without starting RT. Normal YAML with physical topology still rejected; --plan-bus remains hardware-free. Hardware-free CI 52585644250 passed before these changes, full 52585644235 in progress. New CI and actual hardware unverified; next verify core startup and hardware on isolated test bench, add failure-path tests and symbolic PDO links. No EPICS changes.
 
