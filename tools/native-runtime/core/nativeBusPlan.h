@@ -3,6 +3,12 @@
 #include <cctype>
 
 namespace ecmcNativeConfig {
+inline std::string hexField(uint32_t value) {
+  std::ostringstream stream;
+  stream.imbue(std::locale::classic());
+  stream << "0x" << std::hex << value;
+  return stream.str();
+}
 inline bool validEntryName(const std::string &name) {
   if (name.empty()) return false;
   for (unsigned char c : name)
@@ -23,7 +29,7 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
   for (const auto &slave : topology.front().slaves) {
     const auto &profile = catalog.at(slave.profile);
     const auto pos = std::to_string(position++);
-    const auto identity = pos + "," + std::to_string(profile.vendor) + "," + std::to_string(profile.product);
+    const auto identity = pos + "," + hexField(profile.vendor) + "," + hexField(profile.product);
     plan.push_back("Cfg.EcSlaveVerify(0," + identity + ")");
     if (profile.entries.empty()) plan.push_back("Cfg.EcAddSlave(0," + identity + ")");
     if (profile.portWiringCheck)
@@ -34,8 +40,8 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
         throw std::runtime_error("Unsupported or invalid PDO mapping");
       plan.push_back("Cfg.EcAddEntryDT(" + identity + "," +
         (profile.direction == "output" ? "1" : "2") + "," +
-        std::to_string(profile.syncManager) + "," + std::to_string(entry.pdo) + "," +
-        std::to_string(entry.index) + "," + std::to_string(entry.subindex) + "," +
+        std::to_string(profile.syncManager) + "," + hexField(entry.pdo) + "," +
+        hexField(entry.index) + "," + hexField(entry.subindex) + "," +
         entry.type + "," + entry.name + ")");
       plan.push_back("Cfg.EcAddEntryAlias(" + pos + "," + entry.name + "," + entry.alias + ")");
     }
