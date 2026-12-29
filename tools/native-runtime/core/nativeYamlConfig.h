@@ -61,9 +61,28 @@ inline System loadYaml(const std::string &path) {
     }
   }
   for (const auto &axis : list) {
+    const auto type = axis["type"].as<std::string>();
+    if (type == "physical") {
+      checkKeys(axis, {"id", "type", "name", "profile", "device", "trajectory", "drive", "encoder", "controller"});
+      const auto trajectory = axis["trajectory"], drive = axis["drive"],
+                 encoder = axis["encoder"], controller = axis["controller"];
+      checkKeys(trajectory, {"velocity", "acceleration", "deceleration"});
+      checkKeys(drive, {"numerator", "denominator"});
+      checkKeys(encoder, {"numerator", "denominator"});
+      checkKeys(controller, {"Kp", "Ki", "Kd"});
+      system.physicalAxes.push_back({
+        axis["id"].as<int>(), axis["name"].as<std::string>(),
+        axis["profile"].as<std::string>(), axis["device"].as<std::string>(),
+        trajectory["velocity"].as<double>(), trajectory["acceleration"].as<double>(),
+        trajectory["deceleration"].as<double>(),
+        drive["numerator"].as<double>(), drive["denominator"].as<double>(),
+        encoder["numerator"].as<double>(), encoder["denominator"].as<double>(),
+        controller["Kp"].as<double>(), controller["Ki"].as<double>(), controller["Kd"].as<double>()});
+      continue;
+    }
     checkKeys(axis, {"id", "type", "trajectory"});
-    if (axis["type"].as<std::string>() != "virtual")
-      throw std::runtime_error("Only virtual axes supported");
+    if (type != "virtual")
+      throw std::runtime_error("Only virtual axes supported for unknown axis type");
     const auto trajectory = axis["trajectory"];
     checkKeys(trajectory, {"velocity", "acceleration", "deceleration"});
     system.axes.push_back({axis["id"].as<int>(), trajectory["velocity"].as<double>(),
