@@ -16,6 +16,13 @@ inline bool validEntryName(const std::string &name) {
           (c >= '0' && c <= '9') || c == '_')) return false;
   return true;
 }
+inline void requireExecutableBus(const Topology &topology, const HardwareCatalog &catalog) {
+  validateProfiles(topology, catalog);
+  for (const auto &master : topology)
+    for (const auto &slave : master.slaves)
+      if (catalog.at(slave.profile).requiresSdoSettings)
+        throw std::runtime_error("Mandatory SDO settings not implemented for " + slave.name);
+}
 // Initial execution target is master zero, matching the existing hardware scripts.
 // Planning is side-effect free; no command is executed here.
 inline std::vector<std::string> planBus(const Topology &topology, const HardwareCatalog &catalog) {
@@ -50,6 +57,8 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
         plan.push_back("Cfg.EcAddEntryAlias(" + pos + "," + entry.name + "," + alias + ")");
       }
     }
+    if (profile.requiresSdoSettings)
+      plan.push_back("Cfg.EcSetSlaveNeedSDOSettings(" + pos + ",1,1)");
   }
   plan.push_back("Cfg.EcApplyConfig(1)");
   return plan;
