@@ -30,6 +30,26 @@ profiles:
     "Cfg.EcApplyConfig(1)"
   };
   CHECK(plan == expected);
+  auto individual = parseIndividualHardware(YAML::Load(R"(
+version: 1
+type: EK1100
+vendor: 0x2
+product: 0x044c2c52
+portWiringCheck: true
+syncManagers: []
+)"));
+  const auto output = parseIndividualHardware(YAML::Load(R"(
+version: 1
+type: EL2008
+vendor: 0x2
+product: 0x07d83052
+syncManagers:
+  - id: 0
+    direction: output
+    entries: [{name: binaryOutput01, aliases: [BO01], pdo: 0x1600, index: 0x7000, subindex: 0x1, type: B1}]
+)"));
+  individual.insert(output.begin(), output.end());
+  CHECK(planBus({{0, {{"coupler", "EK1100"}, {"outputs", "EL2008"}}}}, individual) == expected);
   const auto index = indexPdos({{0, {{"coupler", "EK1100"}, {"outputs", "EL2008"}}}}, catalog);
   CHECK(resolvePdo(index, "outputs", "BO01", "output", "B1").path() == "ec0.s1.binaryOutput01");
   CHECK(resolvePdo(index, "outputs", "binaryOutput01", "output", "B1").path() == "ec0.s1.binaryOutput01");
