@@ -1,3 +1,11 @@
+## Latest native configuration increment (2026-12-29)
+
+- Terminal names optional; master-zero numeric slave references supported alongside symbolic names. YAML count expands unnamed identical terminals in physical order, bounded to 65536 slaves. Numeric names reserved.
+- Physical axes reference device directly; default stepper mapping selected by hardware type, not a user-selected axis profile.
+- Offline CLI: `ecmc-native system.yaml --plan-axis-parameters hardware/native/beckhoff hardware/native/axes`. Partial fragment only, not a complete startup script. Physical execution rejected before runtime initialization.
+- Tests added for named/numeric equivalence, count expansion and invalid references. Latest checked CI at c2c8d35: hardware-free run 52630879472 in progress, full builds 52630879466 pending; previous runs cancelled. No new pass claimed.
+- Next: verify CI, add CLI end-to-end fixture using real catalog, complete axis creation and explicit safety/monitoring/homing settings, validate whole configuration before hardware effects. Preserve legacy EPICS and Python/Jinja/ECB workflows; native startup C/C++ only. No RT changes.
+
 ## Native motor planning increment (2026-12-29)
 ECMC now has nativeMotorProfile.h strict U16 YAML parser and catalog loader, optional slave motorProfile binding, --validate-motors hardware motors and --plan-bus hardware [motors]. EL7041 offline plan checks 0x8010 subindices 1,2,3,4,6 and emits EcAddSdo before EcApplyConfig. No SDO done marker or physical execution enabled. Exact plan and rejection regression added in aec4743. ECMC CI at 26f9b34: full builds 52624587416 pending, hardware-free 52624587468 in progress; newer test commit not yet verified. ecmccfg CI at b2c768b all three passed (52613415991, 52613415950, 52613415947). Next verify latest CI and test discovery, CLI tests, motor electrical constraints and full device initialization including SDO completion semantics; then physical axis. No RT or EPICS changes; no Python startup.
 
