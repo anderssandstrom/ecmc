@@ -69,7 +69,7 @@ static int run(const char *path, bool opcua, bool readOnly) {
       }
     }
     if (result) {
-      std::cerr << path << ':' << number << ": command failed (" << result << ")\n";
+      std::cerr << path << ':' << number << ": command failed (" << result << "): " << line << '\n';
       break;
     }
   }

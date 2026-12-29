@@ -26,8 +26,8 @@ trajectory:
     deceleration: 0.5
 input:
   limit:
-    forward: ec0.s0.ONE.0
-    backward: ec0.s0.ONE.0
+    forward: ec0.s-1.ONE.0
+    backward: ec0.s-1.ONE.0
 EOF
 "$ecb" --yaml "$tmp/axis.yaml" --schemafile "$cfg/scripts/jinja2/ecbSchema.json" \
   --schema axis --template "$templates/axis_native.jinja2" \
