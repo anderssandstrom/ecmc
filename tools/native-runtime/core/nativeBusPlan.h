@@ -72,6 +72,14 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
       } else {
         throw std::runtime_error("Motor SDO planning not supported for " + slave.profile);
       }
+      const auto setting = [&motor](unsigned sub) {
+        return std::find_if(motor.sdo.begin(), motor.sdo.end(),
+          [sub](const MotorSdo &s) { return s.index == 0x8010 && s.subindex == sub; })->value;
+      };
+      const auto runCurrent = setting(1), reducedCurrent = setting(2);
+      if (!runCurrent || reducedCurrent > runCurrent || !setting(3) ||
+          !setting(4) || !setting(6))
+        throw std::runtime_error("Invalid EL7041 motor electrical parameters");
       for (const auto &sdo : motor.sdo)
         plan.push_back("Cfg.EcAddSdo(" + pos + "," + hexField(sdo.index) + "," +
           hexField(sdo.subindex) + "," + std::to_string(sdo.value) + ",2)");
