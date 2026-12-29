@@ -29,5 +29,15 @@ int main() {
   if (interpreter.statement("ecmcEpicsEnvSetCalc(K,\"15\",\"0x%04x\")").status ||
       interpreter.statement("ecmcConfigOrDie \"Cfg.Test(${K})\"").status ||
       calls.back() != "Cfg.Test(0x000f)") return 7;
+  for (const auto& line : {
+      "ecmcIf(\"2>1\",YES,NO)",
+      "${NO}ecmcConfigOrDie \"Cfg.Test(${UNDEFINED})\"",
+      "${YES}ecmcConfigOrDie \"Cfg.Test(yes)\"",
+      "ecmcEndIf(YES,NO)",
+      "ecmcEpicsEnvSetCalcTernary(K,\"-1\",\"true\",\"false\")",
+      "ecmcConfigOrDie \"Cfg.Test(${K})\""})
+    if (interpreter.statement(line).status) return 8;
+  if (calls.back() != "Cfg.Test(true)" ||
+      calls[calls.size()-2] != "Cfg.Test(yes)") return 9;
   return 0;
 }

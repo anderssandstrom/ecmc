@@ -19,6 +19,7 @@ class ecmcConfigMacros {
     return true;
   }
 public:
+  static bool validName(const std::string& key) { return name(key); }
   bool set(const std::string& key, const std::string& value) {
     if (!name(key) || value.size() > 65536 ||
         value.find_first_of("\r\n") != std::string::npos ||

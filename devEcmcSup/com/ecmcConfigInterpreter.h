@@ -5,9 +5,11 @@
 #include <functional>
 #include <limits>
 #include <utility>
+#include <vector>
 
 class ecmcConfigInterpreter {
   ecmcConfigMacros macros_;
+  std::string ifName_ = "IF_TRUE", elseName_ = "IF_FALSE";
   std::function<ecmcConfigResult(const std::string&)> execute_;
   static std::string trim(const std::string& s) {
     const auto first = s.find_first_not_of(" \t\r");
@@ -24,6 +26,31 @@ class ecmcConfigInterpreter {
     }
     return s.find_first_of(",()\"'") == std::string::npos;
   }
+  static bool arguments(const std::string& line, const std::string& prefix,
+                        std::vector<std::string>& args) {
+    if (line.back() != ')') return false;
+    const auto body = line.substr(prefix.size(), line.size() - prefix.size() - 1);
+    if (trim(body).empty()) return true;
+    char quote = 0;
+    size_t start = 0;
+    unsigned depth = 0;
+    for (size_t pos = 0; pos <= body.size(); ++pos) {
+      const char c = pos == body.size() ? ',' : body[pos];
+      if (quote) { if (c == quote) quote = 0; continue; }
+      if (c == '"' || c == '\'') { quote = c; continue; }
+      if (c == '(') ++depth;
+      if (c == ')') { if (!depth) return false; --depth; }
+      if (c == ',' && !depth) {
+        auto arg = trim(body.substr(start, pos - start));
+        if (!arg.empty() && (arg.front() == '"' || arg.front() == '\'')) {
+          if (!argument(arg)) return false;
+        }
+        args.push_back(arg);
+        start = pos + 1;
+      }
+    }
+    return !quote && !depth && start == body.size() + 1;
+  }
 public:
   explicit ecmcConfigInterpreter(
       std::function<ecmcConfigResult(const std::string&)> execute =
@@ -33,7 +60,51 @@ public:
   ecmcConfigResult statement(const std::string& source) {
     std::string line = trim(source), error;
     if (line.empty() || line.front() == '#') return {0, ""};
+    // Expand leading conditional flags before the rest of the statement.
+    // Inactive branches can contain macros which do not exist.
+    while (line.compare(0, 2, "${") == 0) {
+      const auto end = line.find('}');
+      if (end == std::string::npos) break;
+      const auto key = line.substr(2, end - 2);
+      if (key != ifName_ && key != elseName_) break;
+      std::string flag;
+      if (!macros_.expand(line.substr(0, end + 1), flag, error)) return {1, error};
+      if (flag == "#-") return {0, ""};
+      if (!flag.empty()) break;
+      line = trim(line.substr(end + 1));
+    }
     if (!macros_.expand(line, line, error)) return {1, error};
+    line = trim(line);
+    if (line.empty() || line.front() == '#') return {0, ""};
+    for (const std::string prefix : {"ecmcIf(", "ecmcEndIf(", "ecmcEpicsEnvSetCalcTernary("}) {
+      if (line.compare(0, prefix.size(), prefix) != 0) continue;
+      std::vector<std::string> args;
+      if (!arguments(line, prefix, args)) return {1, "invalid conditional arguments"};
+      if (prefix == "ecmcEndIf(") {
+        if (args.size() > 2) return {1, "invalid ecmcEndIf"};
+        macros_.unset(args.empty() ? ifName_ : args[0]);
+        macros_.unset(args.size() < 2 ? elseName_ : args[1]);
+        return {0, ""};
+      }
+      double value;
+      if (prefix == "ecmcIf(") {
+        if (args.empty() || args.size() > 3) return {1, "invalid ecmcIf"};
+        if (!ecmcEvaluateConfigExpression(args[0], value, error)) return {1, error};
+        const auto yes = args.size() > 1 ? args[1] : "IF_TRUE";
+        const auto no = args.size() > 2 ? args[2] : "IF_FALSE";
+        if (yes == no || !ecmcConfigMacros::validName(yes) || !ecmcConfigMacros::validName(no))
+          return {1, "invalid conditional macro names"};
+        macros_.set(yes, value ? "" : "#-");
+        macros_.set(no, value ? "#-" : "");
+        ifName_ = yes; elseName_ = no;
+      } else {
+        if (args.size() != 4) return {1, "invalid ternary calculation"};
+        if (!ecmcEvaluateConfigExpression(args[1], value, error)) return {1, error};
+        if (!macros_.set(args[0], value ? args[2] : args[3]))
+          return {1, "invalid ternary variable"};
+      }
+      return {0, ""};
+    }
     if (line.compare(0, 12, "epicsEnvSet(") == 0) {
       if (line.back() != ')') return {1, "invalid epicsEnvSet"};
       auto args = line.substr(12, line.size() - 13);
