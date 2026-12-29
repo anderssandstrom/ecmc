@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Integration test only: render with actual standalone ECB, execute unchanged.
+set -euo pipefail
+: "${1:?native runner path}"
+: "${2:?standalone ECB path}"
+: "${3:?ecmccfg checkout}"
+runner=$(realpath "$1")
+ecb=$(realpath "$2")
+cfg=$(realpath "$3")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+templates="$cfg/scripts/jinja2/templates"
+cat > "$tmp/axis.yaml" <<'EOF'
+axis:
+  id: 1
+  type: virtual
+encoder:
+  type: 1
+  source: 1
+  numerator: 1
+  bits: 32
+trajectory:
+  axis:
+    velocity: 0.1
+    acceleration: 0.5
+    deceleration: 0.5
+input:
+  limit:
+    forward: ec0.s0.ONE.0
+    backward: ec0.s0.ONE.0
+EOF
+"$ecb" --yaml "$tmp/axis.yaml" --schemafile "$cfg/scripts/jinja2/ecbSchema.json" \
+  --schema axis --template "$templates/axis_native.jinja2" \
+  --templatedir "$templates" --output "$tmp/axis.cmd"
+test -s "$tmp/axis.cmd"
+grep -F 'Cfg.CreateAxis(' "$tmp/axis.cmd"
+{
+  printf '%s\n' 'epicsEnvSet(ECMC_EC_SAMPLE_RATE,1000)'
+  cat "$tmp/axis.cmd"
+  printf '\n'
+} > "$tmp/startup.cmd"
+cat "$tmp/startup.cmd"
+"$runner" "$tmp/startup.cmd"

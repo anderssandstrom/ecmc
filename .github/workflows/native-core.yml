@@ -114,6 +114,26 @@ jobs:
         run: |
           # Same verification entry point used locally with Podman.
           tools/native-runtime/check-linux.sh 2>&1 | tee build-logs/ecmc-native.log
+      - name: Check out matching native configuration templates
+        if: matrix.backend == 'native'
+        uses: actions/checkout@v7
+        with:
+          repository: anderssandstrom/ecmccfg
+          ref: 9d8696974b58bc28fecf051bff400d625ede09f7
+          path: .ci-deps/ecmccfg
+          persist-credentials: false
+      - name: Build standalone ECB for native configuration integration
+        if: matrix.backend == 'native'
+        run: |
+          git clone https://github.com/paulscherrerinstitute/ecb.git .ci-deps/ecb
+          git -C .ci-deps/ecb checkout -B main 79a9ef6c2c292efeb52adf7c45dbb30b114456b0
+          make -C .ci-deps/ecb -f Makefile -j2
+      - name: Execute actual ECB-rendered virtual axis configuration
+        if: matrix.backend == 'native'
+        run: |
+          bash tools/native-runtime/check-ecb-axis.sh \
+            build/native-core/ecmc-native .ci-deps/ecb/bin/ecb .ci-deps/ecmccfg \
+            2>&1 | tee build-logs/ecb-native-axis.log
       - name: Upload full build diagnostics
         if: always()
         uses: actions/upload-artifact@v4

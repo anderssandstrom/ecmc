@@ -39,3 +39,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - Native interpreter supports original ecmcIf/EndIf flag semantics (empty or #-), custom names and ternary nonzero truth using shared ExprTk evaluator. Skips inactive current conditional flags before resolving undefined macros. Native runner dispatches prefixed statements. Existing EPICS conditional wrappers unchanged; nested custom flag handling and general comment-prefix expansion still need qualification. CI pending.
 
 - Added legacy $(VAR) substitutions (including mixed nested names and defaults) and epicsEnvShow(name) against local macro context, with regression cases. No process environment changes. Native virtual-axis execution still pending; CI pending.
+
+- Added real ECB-to-native configuration integration CI step, pinned ECB and ecmccfg revisions. Minimal virtual-axis YAML rendered without command filtering, passed to native runner with sample-rate macro. First stage config execution only (no @start); hardware links use existing simulated ONE path, may require additional setup. CI pending; do not claim runtime qualification.
