@@ -22,7 +22,7 @@ inline System loadYaml(const std::string &path) {
   const auto documents = YAML::LoadAllFromFile(path);
   if (documents.size() != 1) throw std::runtime_error("Expected one YAML document");
   const auto root = documents.front();
-  checkKeys(root, {"version", "axes", "ethercat"});
+  checkKeys(root, {"version", "axes", "ethercat", "signals"});
   if (root["version"].as<int>() != 1) throw std::runtime_error("Unsupported configuration version");
   const auto list = root["axes"];
   if (!list.IsSequence()) throw std::runtime_error("Expected axes sequence");
@@ -42,6 +42,16 @@ inline System loadYaml(const std::string &path) {
         model.slaves.push_back({slave["name"].as<std::string>(), slave["profile"].as<std::string>()});
       }
       system.topology.push_back(std::move(model));
+    }
+  }
+  if (root["signals"]) {
+    const auto signals = root["signals"];
+    if (!signals.IsSequence()) throw std::runtime_error("Expected signals sequence");
+    for (const auto &signal : signals) {
+      checkKeys(signal, {"name", "device", "entry", "direction", "type"});
+      system.signals.push_back({signal["name"].as<std::string>(),
+        signal["device"].as<std::string>(), signal["entry"].as<std::string>(),
+        signal["direction"].as<std::string>(), signal["type"].as<std::string>()});
     }
   }
   for (const auto &axis : list) {
