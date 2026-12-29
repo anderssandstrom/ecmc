@@ -1,3 +1,6 @@
+## Native symbolic signal declarations
+System YAML supports optional signals sequence (name/device/entry/direction/type), validates unique names and B1 direction/type, resolves complete table before bus planning or physical configuration. No runtime consumers yet; physical mode clears validated declarations before virtual-axis configure. Commits 25657f3, 22edfa6, c6f6905, bc182e7. Previous full CI 52587412505 pending, hardware-free 52587412580 in progress; new CI unverified. Next add end-to-end signal validation tests and actual axis/PLC binding consumers.
+
 ## Symbolic PDO resolution
 Added startup-only PDO index mapping device + canonical entry or alias to typed address and ECMC path, with direction/type checks. Tests cover alias, canonical name, relocation, unknown entry and mismatches (8a656e3, 51e4728). Not yet wired to axis/PLC YAML or actual link creation; CI not checked this increment. Next check full CI and integrate typed links into native axis configuration.
 
