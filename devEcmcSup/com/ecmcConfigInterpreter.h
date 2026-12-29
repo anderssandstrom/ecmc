@@ -122,6 +122,15 @@ public:
       macros_.unset(key);
       return {0, ""};
     }
+    const std::string showPrefix = "epicsEnvShow(";
+    if (line.compare(0, showPrefix.size(), showPrefix) == 0) {
+      std::vector<std::string> args;
+      if (!arguments(line, showPrefix, args) || args.size() != 1 ||
+          !ecmcConfigMacros::validName(args[0])) return {1, "invalid epicsEnvShow"};
+      std::string value;
+      if (!macros_.get(args[0], value)) return {0, args[0] + " is undefined"};
+      return {0, args[0] + "=" + value};
+    }
     const std::string calcPrefix = "ecmcEpicsEnvSetCalc(";
     if (line.compare(0, calcPrefix.size(), calcPrefix) == 0) {
       if (line.back() != ')') return {1, "invalid calculation statement"};

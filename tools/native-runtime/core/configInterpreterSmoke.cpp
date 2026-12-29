@@ -39,5 +39,9 @@ int main() {
     if (interpreter.statement(line).status) return 8;
   if (calls.back() != "Cfg.Test(true)" ||
       calls[calls.size()-2] != "Cfg.Test(yes)") return 9;
+  if (interpreter.statement("epicsEnvSet(SHOW,42)").status ||
+      interpreter.statement("epicsEnvShow(SHOW)").response != "SHOW=42" ||
+      interpreter.statement("ecmcConfigOrDie \"Cfg.Test($(SHOW))\"").status ||
+      calls.back() != "Cfg.Test(42)") return 10;
   return 0;
 }

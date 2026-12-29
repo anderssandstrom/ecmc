@@ -1,6 +1,7 @@
 #ifndef ECMC_CONFIG_MACROS_H
 #define ECMC_CONFIG_MACROS_H
 #include "ecmcConfigExpression.h"
+#include <algorithm>
 #include <iomanip>
 #include <locale>
 #include <map>
@@ -28,6 +29,12 @@ public:
     return true;
   }
   void unset(const std::string& key) { values_.erase(key); }
+  bool get(const std::string& key, std::string& value) const {
+    const auto it = values_.find(key);
+    if (it == values_.end()) return false;
+    value = it->second;
+    return true;
+  }
 
   bool expand(const std::string& input, std::string& output,
               std::string& error) const {
@@ -39,16 +46,15 @@ public:
         error = "invalid or oversized macro expansion";
         return false;
       }
-      const auto begin = result.rfind("${");
+      const auto brace = result.rfind("$"+"{");
+      const auto paren = result.rfind("$(");
+      const auto begin = brace == std::string::npos ? paren :
+          paren == std::string::npos ? brace : std::max(brace, paren);
       if (begin == std::string::npos) {
-        if (result.find("$(") != std::string::npos) {
-          error = "unsupported macro syntax";
-          return false;
-        }
         output = result;
         return true;
       }
-      const auto end = result.find('}', begin + 2);
+      const auto end = result.find(result[begin+1] == '{' ? '}' : ')', begin + 2);
       if (end == std::string::npos) {
         error = "unterminated macro";
         return false;
