@@ -51,6 +51,8 @@ static int run(const char *path, bool opcua, bool readOnly) {
           line.compare(0, 18, "ecmcEpicsEnvSetCalc") == 0 ||
           line.compare(0, 6, "ecmcIf") == 0 ||
           line.compare(0, 9, "ecmcEndIf") == 0 ||
+          line.compare(0, 18, "ecmcLogBufferWrite") == 0 ||
+          line.compare(0, 8, "ecmcExit") == 0 ||
           line.compare(0, 2, "${") == 0 ||
           line.compare(0, 2, "$(") == 0) {
         const auto execution = interpreter.statement(line);

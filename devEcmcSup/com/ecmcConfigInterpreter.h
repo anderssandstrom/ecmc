@@ -122,6 +122,17 @@ public:
       macros_.unset(key);
       return {0, ""};
     }
+    // Configuration diagnostics are emitted by the host, not the RT thread.
+    const std::string logPrefix = "ecmcLogBufferWrite(";
+    if (line.compare(0, logPrefix.size(), logPrefix) == 0) {
+      std::vector<std::string> args;
+      if (!arguments(line, logPrefix, args) || args.size() != 2 ||
+          args[0].empty()) return {1, "invalid configuration log statement"};
+      return {0, args[0] + ": " + args[1]};
+    }
+    if (line == "ecmcExit" || line.compare(0, 9, "ecmcExit ") == 0 ||
+        line == "ecmcExit()")
+      return {1, "configuration aborted: " + line};
     const std::string showPrefix = "epicsEnvShow(";
     if (line.compare(0, showPrefix.size(), showPrefix) == 0) {
       std::vector<std::string> args;

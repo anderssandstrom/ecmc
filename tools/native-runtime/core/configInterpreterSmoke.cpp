@@ -50,5 +50,13 @@ int main() {
       interpreter.statement("$(NO)ecmcConfigOrDie \"Cfg.Test(active)\"").status ||
       calls.back() != "Cfg.Test(active)" ||
       interpreter.statement("ecmcEndIf(YES,NO)").status) return 12;
+  const auto warning = interpreter.statement("ecmcLogBufferWrite(\"WARNING\",\"Axis, check configuration.\")");
+  if (warning.status || warning.response != "WARNING: Axis, check configuration.") return 13;
+  if (!interpreter.statement("ecmcExit").status ||
+      !interpreter.statement("ecmcExit : Error: Invalid axis group ID").status ||
+      !interpreter.statement("ecmcLogBufferWrite(\"ERROR\")").status) return 14;
+  if (interpreter.statement("ecmcIf(0)").status ||
+      interpreter.statement("${IF_TRUE}ecmcExit").status ||
+      interpreter.statement("ecmcEndIf()").status) return 15;
   return 0;
 }

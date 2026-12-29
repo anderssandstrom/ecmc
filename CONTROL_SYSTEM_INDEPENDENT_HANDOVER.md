@@ -47,3 +47,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - ecmccfg 6bc088a passed hardware-free/ECB parity (52506611932) and legacy Jinja comparison (52506611939). Pin updated to this qualified revision. ECB unchanged. Native end-to-end execution still pending.
 
 - Native interpreter accepts unquoted calculation expressions using existing argument splitter, and $(FLAG) conditional prefixes in interpreter and runner. Regression cases added; CI pending. No changes to ECB or RT.
+
+- Native configuration logging emits severity/message to host output, and active ecmcExit aborts startup with nonzero status (deliberate native difference from legacy IOC exit success). Tests cover warning with comma, malformed log, exit and skipped exit. No RT logging changes. CI pending.
