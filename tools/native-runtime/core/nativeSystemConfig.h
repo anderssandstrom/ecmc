@@ -11,13 +11,21 @@
 #include <iomanip>
 
 // Startup-only model, independent of serialization and communication backend.
-// First increment deliberately supports virtual axes only.
+// Physical axes are modeled separately; execution remains guarded.
 namespace ecmcNativeConfig {
 struct VirtualAxis {
   int id;
   double velocity;
   double acceleration;
   double deceleration;
+};
+struct PhysicalAxis {
+  int id;
+  std::string name, profile, device;
+  double velocity, acceleration, deceleration;
+  double driveNumerator, driveDenominator;
+  double encoderNumerator, encoderDenominator;
+  double kp, ki, kd;
 };
 struct Signal {
   std::string name, device, entry, direction, type;
@@ -26,6 +34,7 @@ struct System {
   std::vector<VirtualAxis> axes;
   Topology topology;
   std::vector<Signal> signals;
+  std::vector<PhysicalAxis> physicalAxes;
 };
 inline std::string validate(const System &system) {
   try { indexDevices(system.topology); }
@@ -46,6 +55,23 @@ inline std::string validate(const System &system) {
       if (!std::isfinite(value) || value <= 0)
         return "Trajectory parameters must be finite and positive";
   }
+  std::set<std::string> names;
+  for (const auto &axis : system.physicalAxes) {
+    if (axis.id < 1 || axis.id >= ECMC_MAX_AXES || !ids.insert(axis.id).second)
+      return "Invalid or duplicate axis ID";
+    if (axis.name.empty() || axis.profile.empty() || axis.device.empty() ||
+        !names.insert(axis.name).second)
+      return "Invalid or duplicate physical axis identity";
+    for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
+      if (!std::isfinite(value) || value <= 0)
+        return "Trajectory parameters must be finite and positive";
+    for (double value : {axis.driveNumerator, axis.driveDenominator,
+                         axis.encoderNumerator, axis.encoderDenominator})
+      if (!std::isfinite(value) || value == 0)
+        return "Axis scaling must be finite and nonzero";
+    for (double value : {axis.kp, axis.ki, axis.kd})
+      if (!std::isfinite(value)) return "Controller gains must be finite";
+  }
   return {};
 }
 inline std::string number(double value) {
@@ -57,6 +83,7 @@ inline std::string number(double value) {
 inline std::string configure(const System &system) {
   auto error = validate(system);
   if (!error.empty()) return error;
+  if (!system.physicalAxes.empty()) return "Physical axis execution not implemented";
   if (!system.signals.empty()) return "Signal bindings require catalog resolution";
   if (!system.topology.empty()) return "Physical EtherCAT configuration not implemented";
   for (const auto &axis : system.axes)
