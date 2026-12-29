@@ -34,9 +34,13 @@ inline DeviceIndex indexDevices(const Topology &topology) {
       throw std::runtime_error("Too many slaves");
     for (size_t position = 0; position < master.slaves.size(); ++position) {
       const auto &slave = master.slaves[position];
-      if (slave.name.empty() || slave.profile.empty())
-        throw std::runtime_error("Device name and profile are required");
-      if (!index.emplace(slave.name, SlaveAddress{master.id, static_cast<int>(position)}).second)
+      if (slave.profile.empty())
+        throw std::runtime_error("Device hardware type is required");
+      const SlaveAddress address{master.id, static_cast<int>(position)};
+      if (master.id == 0) index.emplace(std::to_string(position), address);
+      if (!slave.name.empty() && slave.name.find_first_not_of("0123456789") == std::string::npos)
+        throw std::runtime_error("Numeric device names are reserved");
+      if (!slave.name.empty() && !index.emplace(slave.name, address).second)
         throw std::runtime_error("Duplicate device name: " + slave.name);
     }
   }
