@@ -204,6 +204,24 @@ syncManagers:
         planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles));
   CHECK(planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles).front() ==
         "Cfg.LinkEcEntryToObject(ec0.s0.dc.0,ax1.drv.control)");
+  auto inherited = physical;
+  inherited.driveDenominator.reset();
+  inherited.encoderDenominator.reset();
+  auto defaults = profiles;
+  defaults.at("EL7041").driveDenominator = 32768;
+  defaults.at("EL7041").encoderDenominator = 12800;
+  CHECK(planPhysicalAxisParameters(inherited, driveBus, axisHardware, defaults) ==
+        planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles));
+  auto motorDefaults = motors;
+  motorDefaults.at("motor").encoderDenominator = 6400;
+  auto overridden = planPhysicalAxisParameters(inherited, driveBus, axisHardware, defaults, motorDefaults);
+  CHECK(std::find(overridden.begin(), overridden.end(), "Cfg.SetAxisEncScaleDenom(1,6400)") != overridden.end());
+  CHECK(planPhysicalAxisParameters(physical, driveBus, axisHardware, defaults, motorDefaults) ==
+        planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles));
+  bool missingScale = false;
+  try { planPhysicalAxisParameters(inherited, driveBus, axisHardware, profiles); }
+  catch (const std::runtime_error &) { missingScale = true; }
+  CHECK(missingScale);
   bool missingProfile = false;
   try { resolvePhysicalAxis(physical, driveBus, axisHardware, {}); }
   catch (const std::runtime_error &) { missingProfile = true; }
