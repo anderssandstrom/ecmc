@@ -1,3 +1,6 @@
+## Standalone lifecycle qualification increment
+Added CTest process integration for YAML startup, SIGTERM and SIGINT, bounded shutdown and exit status; documented local yaml-cpp dependency and CLI. Commits f64e715, 277f6a9, 1a95cb8. Previous full CI 52576027674 pending and hardware-free 52576027729 in progress when checked. New tests not yet executed. Next verify native builds, qualify YAML OPC UA motion and design named EtherCAT device model. No RT or EPICS changes.
+
 ## Native lifecycle and validation increment
 YAML runner now stays alive until SIGINT/SIGTERM, supports .yaml/.yml and --check (configures core without starting RT). Legacy script lifecycle unchanged. CTest positive check and negative schema/version/duplicate/trajectory tests added. Commits afdbdef, 01959ab, 83c6f2f. Previous full CI 52575375057 pending and hardware-free 52575375200 in progress when checked; new CI unverified. Next qualify actual YAML runtime lifecycle and OPC UA motion, document yaml-cpp dependency for local builds. No RT changes.
 
