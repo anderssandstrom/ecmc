@@ -1,3 +1,6 @@
+## C++ individual hardware reader increment (2026-12-29)
+ecmccfg CI all passed at a6c31d7: offline 52609028173, Jinja 52609028098, regression 52609028114. ecmc 5c40639 adds transitional parseIndividualHardware and loadCatalog single-file dispatch; strict adapter supports zero/one SM and exactly one alias per entry, existing B1 model; rejects unsupported grouped features. 54f2e71 tests equivalent bus plan for two individual fixture descriptions merged in memory. CI pending. CLI still accepts one catalog path, not directory or multiple individual files; next add directory loading and duplicate detection, then per-entry SM/direction/types and SDO safety. No RT or EPICS changes; no Python startup.
+
 ## Individual hardware YAML increment (2026-12-29)
 ecmccfg c5c705e adds generator hexadecimal roundtrip and grouped schema parity test; 4077fac and 9b4347f add individual EK1100/EL2008 YAML under hardware/native/beckhoff from canonical mappings; a7dd4d1 compares checked-in files with actual generator output in CI. Files assembled from verified mappings, not locally executed generator. CI pending. Existing flat catalog retained and native C++ reader not yet migrated. Next verify CI, adapt C++ reader to grouped individual files, then extend motion terminal conversion and SDO safety. Python offline only; native startup C/C++.
 
