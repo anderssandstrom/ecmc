@@ -126,7 +126,8 @@ sdo: [{index: 0x8010, subindex: 1, type: U16, value: 2000}]
     "Cfg.EcAddSlave(0,0,0x2,0x3)", "Cfg.EcSetSlaveNeedSDOSettings(0,1,1)",
     "Cfg.EcAddSdo(0,0x8010,0x1,2000,2)", "Cfg.EcAddSdo(0,0x8010,0x2,500,2)",
     "Cfg.EcAddSdo(0,0x8010,0x3,48000,2)", "Cfg.EcAddSdo(0,0x8010,0x4,160,2)",
-    "Cfg.EcAddSdo(0,0x8010,0x6,200,2)", "Cfg.EcApplyConfig(1)"};
+    "Cfg.EcAddSdo(0,0x8010,0x6,200,2)",
+    "Cfg.EcSetSlaveSDOSettingsDone(0,1,1)", "Cfg.EcApplyConfig(1)"};
   CHECK(drivePlan == expectedDrive);
   bool incomplete = false;
   try { planBus(driveBus, driveCatalog, {{"motor", motor}}); }
