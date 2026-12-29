@@ -1,3 +1,15 @@
+# Architecture decision — 2026-12-29 (supersedes earlier configuration roadmap)
+
+User approved moving from IOC shell emulation to ahead-of-startup configuration generation. Keep native core, OPC UA, shared functional tests and trusted C++ command execution. Stop extending IOC shell emulation (nested SCRIPTEXEC, IOC macro scope, etc.) as a production runtime requirement. Retain existing experimental interpreter for qualification until replacement is proven.
+
+Target: system YAML + existing axis YAML + shared hardware definitions + PLC files -> offline configuration generator -> validated, ordered, resolved ECMC commands and deployment assets -> native runtime. No unresolved macros, shell commands, EPICS records or Python dependency in native production runtime. Configuration generation may run on an engineering host. Preserve existing Python axis YAML/Jinja parser AND ECB renderer, shared compatible Jinja syntax, unchanged ECB, legacy EPICS startup and rendering parity CI. Do not duplicate hardware mappings or modify RC2/main.
+
+Next: inventory actual hardware snippets and shared dependencies (EK1100, EL2008/EX2008, EL7041 variants, slaveVerify, ecmccomp). Compare reusable offline extraction/normalization against canonical declarative hardware definitions with legacy adapters. Do not select a new schema or rewrite hardware definitions until this review. Prototype one master, EK1100, EL2008 and one axis, then SIMSLIT. Qualify existing native/OPC UA CI in parallel. No RT changes.
+
+Earlier entries below are historical; this decision takes precedence.
+
+---
+
 # Control-system-independent ECMC — handover
 
 Branch: control-system-independent. Base: v11.2.5_RC2. Do not merge into release branches without approval.
