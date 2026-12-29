@@ -1,3 +1,6 @@
+## Native lifecycle and validation increment
+YAML runner now stays alive until SIGINT/SIGTERM, supports .yaml/.yml and --check (configures core without starting RT). Legacy script lifecycle unchanged. CTest positive check and negative schema/version/duplicate/trajectory tests added. Commits afdbdef, 01959ab, 83c6f2f. Previous full CI 52575375057 pending and hardware-free 52575375200 in progress when checked; new CI unverified. Next qualify actual YAML runtime lifecycle and OPC UA motion, document yaml-cpp dependency for local builds. No RT changes.
+
 ## Native YAML loader increment
 Version 1 YAML schema for virtual axes with explicit trajectory parameters, strict unknown/duplicate key checks and typed validation. Native runner recognizes .yaml, configures before RT and starts runtime; without OPC UA it currently stops immediately (smoke behavior). yaml-cpp linked only to runner, installed in native/OPC UA CI. Example and CTest added. Commits 8b272a7, 0389b36, 5d274d1, 8ef9f9b, 084c3ae. CI pending, not locally built. Next: verify CI, add negative YAML tests and persistent standalone lifecycle, document local dependency, qualify OPC UA motion and extend model. Existing script mode and EPICS untouched.
 
