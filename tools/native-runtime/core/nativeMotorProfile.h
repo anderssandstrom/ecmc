@@ -42,6 +42,28 @@ inline void validateMotorCompatibility(const MotorProfile &profile, const Slave 
     throw std::runtime_error("Motor profile hardware mismatch: " + slave.name);
 }
 using MotorCatalog = std::map<std::string, MotorProfile>;
+inline MotorCatalog loadMotorCatalog(const std::string &path) {
+  namespace fs = std::filesystem;
+  std::vector<fs::path> files;
+  if (fs::is_directory(path)) {
+    for (const auto &entry : fs::directory_iterator(path))
+      if (entry.is_regular_file() &&
+          (entry.path().extension() == ".yaml" || entry.path().extension() == ".yml"))
+        files.push_back(entry.path());
+  } else {
+    files.emplace_back(path);
+  }
+  std::sort(files.begin(), files.end());
+  if (files.empty()) throw std::runtime_error("Empty motor catalog");
+  MotorCatalog result;
+  for (const auto &file : files) {
+    auto profile = loadMotorProfile(file.string());
+    const auto name = profile.name;
+    if (!result.emplace(name, std::move(profile)).second)
+      throw std::runtime_error("Duplicate motor profile: " + name);
+  }
+  return result;
+}
 inline void validateMotorBindings(const Topology &topology, const MotorCatalog &motors) {
   indexDevices(topology);
   for (const auto &master : topology)
