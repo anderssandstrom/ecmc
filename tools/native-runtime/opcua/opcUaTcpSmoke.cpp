@@ -3,6 +3,7 @@
 #include <open62541/client_subscriptions.h>
 #include "ecmcNativePort.h"
 #include "ecmcConfigInterpreter.h"
+#include "../core/nativeYamlConfig.h"
 #include <fstream>
 #include "ecmcCom.h"
 #include "ecmcCmdParser.h"
@@ -41,7 +42,15 @@ static int run(const char *path, const char *axisConfig) {
   output = {};
   output.bufferSize = sizeof(output.buffer);
   cmd = "Cfg.CreateAxis(1,2)";
-  if (axisConfig) {
+  const std::string configPath = axisConfig ? axisConfig : "";
+  if (configPath.size() >= 5 && configPath.substr(configPath.size()-5) == ".yaml") {
+    try {
+      const auto error = ecmcNativeConfig::configure(ecmcNativeConfig::loadYaml(configPath));
+      if (!error.empty()) { std::fprintf(stderr, "%s\n", error.c_str()); return 31; }
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "%s\n", error.what()); return 31;
+    }
+  } else if (axisConfig) {
     std::ifstream input(axisConfig);
     if (!input) return 31;
     ecmcConfigInterpreter interpreter;
