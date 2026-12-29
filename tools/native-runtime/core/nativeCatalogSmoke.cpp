@@ -1,5 +1,6 @@
 #include "nativePdoIndex.h"
 #include "nativeMotorProfile.h"
+#include "nativeAxisProfile.h"
 #include <cstdio>
 using namespace ecmcNativeConfig;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "Failed line %d\n", __LINE__); return 1; } } while (0)
@@ -158,5 +159,42 @@ sdo: [{index: 0x8010, subindex: 1, type: U16, value: 2000}]
   try { requireExecutableBus(driveBus, driveCatalog); }
   catch (const std::runtime_error &) { blocked = true; }
   CHECK(blocked);
+  const auto axisProfile = parseStepperAxisProfile(YAML::Load(R"(
+version: 1
+name: EL7041-stepper
+hardwareType: EL7041
+drive: {type: stepper, control: dc, status: ds, setpoint: vel, enableBit: 0, enabledBit: 1, reduceTorqueBit: 2}
+encoder: {position: pos, control: ec, status: es, bits: 16}
+limits: {forward: {entry: ds, bit: 12}, backward: {entry: ds, bit: 11}}
+)"));
+  const auto axisHardware = parseIndividualHardware(YAML::Load(R"(
+version: 1
+type: EL7041
+vendor: 2
+product: 3
+syncManagers:
+  - id: 2
+    direction: output
+    entries:
+      - {name: dc, pdo: 0x1600, index: 0x7000, subindex: 1, type: U16}
+      - {name: vel, pdo: 0x1601, index: 0x7000, subindex: 2, type: S16}
+      - {name: ec, pdo: 0x1602, index: 0x7000, subindex: 3, type: U16}
+  - id: 3
+    direction: input
+    entries:
+      - {name: ds, pdo: 0x1a00, index: 0x6000, subindex: 1, type: U16}
+      - {name: pos, pdo: 0x1a01, index: 0x6000, subindex: 2, type: U16}
+      - {name: es, pdo: 0x1a02, index: 0x6000, subindex: 3, type: U16}
+)"));
+  const auto resolved = resolveStepperAxis(axisProfile, driveBus, axisHardware, "drive");
+  CHECK(resolved.enable == "ec0.s0.dc.0");
+  CHECK(resolved.forward == "ec0.s0.ds.12");
+  CHECK(resolved.setpoint == "ec0.s0.vel");
+  auto invalidAxis = axisProfile;
+  invalidAxis.setpoint = "dc";
+  bool badAxis = false;
+  try { resolveStepperAxis(invalidAxis, driveBus, axisHardware, "drive"); }
+  catch (const std::runtime_error &) { badAxis = true; }
+  CHECK(badAxis);
   return 0;
 }
