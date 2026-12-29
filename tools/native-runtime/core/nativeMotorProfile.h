@@ -1,5 +1,7 @@
 #pragma once
 #include "nativeHardwareCatalog.h"
+#include <optional>
+#include <cmath>
 
 namespace ecmcNativeConfig {
 struct MotorSdo {
