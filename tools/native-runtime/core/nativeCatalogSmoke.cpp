@@ -21,11 +21,11 @@ profiles:
   const auto plan = planBus({{0, {{"coupler", "EK1100"}, {"outputs", "EL2008"}}}}, catalog);
   const std::vector<std::string> expected{
     "Cfg.EcSetMaster(0)",
-    "Cfg.EcSlaveVerify(0,0,2,72100946)",
-    "Cfg.EcAddSlave(0,0,2,72100946)",
+    "Cfg.EcSlaveVerify(0,0,0x2,0x44c2c52)",
+    "Cfg.EcAddSlave(0,0,0x2,0x44c2c52)",
     "Cfg.EcSetSlavePortWiringCheckEnable(0,1)",
-    "Cfg.EcSlaveVerify(0,1,2,131608658)",
-    "Cfg.EcAddEntryDT(1,2,131608658,1,0,5632,28672,1,B1,binaryOutput01)",
+    "Cfg.EcSlaveVerify(0,1,0x2,0x7d83052)",
+    "Cfg.EcAddEntryDT(1,0x2,0x7d83052,1,0,0x1600,0x7000,0x1,B1,binaryOutput01)",
     "Cfg.EcAddEntryAlias(1,binaryOutput01,BO01)",
     "Cfg.EcApplyConfig(1)"
   };
