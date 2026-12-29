@@ -108,10 +108,26 @@ public:
     }
     if (line.compare(0, 12, "epicsEnvSet(") == 0) {
       if (line.back() != ')') return {1, "invalid epicsEnvSet"};
-      auto args = line.substr(12, line.size() - 13);
-      const auto comma = args.find(',');
-      if (comma == std::string::npos) return {1, "missing variable value"};
-      auto key = args.substr(0, comma), value = args.substr(comma + 1);
+      auto args = trim(line.substr(12, line.size() - 13));
+      // Legacy hardware snippets also use whitespace between arguments.
+      // Find the end of the name before looking for a separator, so commas
+      // and spaces inside the value remain untouched.
+      size_t end = 0;
+      if (!args.empty() && (args.front() == '"' || args.front() == '\'')) {
+        end = args.find(args.front(), 1);
+        if (end == std::string::npos) return {1, "unterminated variable name"};
+        ++end;
+      } else {
+        end = args.find_first_of(", \t");
+      }
+      if (end == std::string::npos || end == args.size())
+        return {1, "missing variable value"};
+      if (args[end] != ',' && args[end] != ' ' && args[end] != '\t')
+        return {1, "missing argument separator"};
+      auto key = args.substr(0, end);
+      auto value = trim(args.substr(end));
+      if (!value.empty() && value.front() == ',') value = trim(value.substr(1));
+      else if (value.empty()) return {1, "missing variable value"};
       if (!argument(key) || !argument(value) || !macros_.set(key, value))
         return {1, "invalid variable assignment"};
       return {0, ""};

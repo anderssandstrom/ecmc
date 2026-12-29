@@ -61,5 +61,10 @@ int main() {
   if (interpreter.statement("ecmcConfigOrDie \"Cfg.LinkEcEntryToObject(ec0.s-1.ONE.0,\"ax1.mon.highlim\")\"").status ||
       calls.back() != "Cfg.LinkEcEntryToObject(ec0.s-1.ONE.0,ax1.mon.highlim)") return 16;
   if (!interpreter.statement("ecmcConfigOrDie \"Cfg.Test(\"x)\"").status) return 17;
+  if (interpreter.statement("epicsEnvSet(\"ECMC_EC_HWTYPE\" \"EL2008\")").status ||
+      interpreter.statement("epicsEnvShow(ECMC_EC_HWTYPE)").response != "ECMC_EC_HWTYPE=EL2008" ||
+      interpreter.statement("epicsEnvSet(OPTIONS \"A=1,B=2\")").status ||
+      interpreter.statement("epicsEnvShow(OPTIONS)").response != "OPTIONS=A=1,B=2") return 18;
+  if (!interpreter.statement("epicsEnvSet(\"KEY\"\"VALUE\")").status) return 19;
   return 0;
 }
