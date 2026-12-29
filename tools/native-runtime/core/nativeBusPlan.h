@@ -20,7 +20,7 @@ inline void requireExecutableBus(const Topology &topology, const HardwareCatalog
   validateProfiles(topology, catalog);
   for (const auto &master : topology)
     for (const auto &slave : master.slaves)
-      if (catalog.at(slave.profile).requiresSdoSettings)
+      if (!slave.motorProfile.empty() || catalog.at(slave.profile).requiresSdoSettings)
         throw std::runtime_error("Mandatory SDO settings not implemented for " + slave.name);
 }
 // Initial execution target is master zero, matching the existing hardware scripts.
@@ -34,6 +34,8 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
   std::vector<std::string> plan{"Cfg.EcSetMaster(0)"};
   unsigned position = 0;
   for (const auto &slave : topology.front().slaves) {
+    if (!slave.motorProfile.empty())
+      throw std::runtime_error("Motor profile planning not implemented for " + slave.name);
     const auto &profile = catalog.at(slave.profile);
     const auto pos = std::to_string(position++);
     const auto identity = pos + "," + hexField(profile.vendor) + "," + hexField(profile.product);
