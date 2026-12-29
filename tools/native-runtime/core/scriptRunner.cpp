@@ -1,5 +1,5 @@
 #include "ecmcNativePort.h"
-#include "nativeYamlConfig.h"
+#include "nativeBusPlan.h"
 #include "ecmcCom.h"
 #include "ecmcCmdParser.h"
 #include "ecmcConfigExecution.h"
@@ -116,10 +116,23 @@ static int run(const char *path, bool opcua, bool readOnly, bool check) {
   return result ? 1 : 0;
 }
 int main(int argc, char **argv) {
+  // Deliberately return before creating the runtime port or requesting a master.
+  if (argc == 4 && std::string(argv[2]) == "--plan-bus" && isYaml(argv[1])) {
+    try {
+      const auto system = ecmcNativeConfig::loadYaml(argv[1]);
+      const auto catalog = ecmcNativeConfig::loadCatalog(argv[3]);
+      const auto plan = ecmcNativeConfig::planBus(system.topology, catalog);
+      for (const auto &command : plan) std::cout << command << '\n';
+      return 0;
+    } catch (const std::exception &error) {
+      std::cerr << "Bus planning failed: " << error.what() << '\n';
+      return 1;
+    }
+  }
   const bool readOnly = argc == 3 && std::string(argv[2]) == "--opcua-read-only";
   const bool opcua = readOnly || (argc == 3 && std::string(argv[2]) == "--opcua");
   const bool check = argc == 3 && std::string(argv[2]) == "--check" && isYaml(argv[1]);
-  if (argc != 2 && !opcua && !check) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only|--check]\n"; return 2; }
+  if (argc != 2 && !opcua && !check) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only|--check|--plan-bus catalog.yaml]\n"; return 2; }
 #ifndef ECMC_ENABLE_OPCUA
   if (opcua) { std::cerr << "OPC UA not enabled at build time\n"; return 2; }
 #endif
