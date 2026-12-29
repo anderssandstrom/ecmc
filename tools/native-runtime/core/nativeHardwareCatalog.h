@@ -13,6 +13,7 @@ struct PdoEntry {
   std::string direction;
   unsigned syncManager = 0;
   std::vector<std::string> extraAliases;
+  bool updateInRealtime = true;
 };
 struct HardwareProfile {
   uint32_t vendor, product;
@@ -21,6 +22,9 @@ struct HardwareProfile {
   unsigned syncManager = 0;
   std::vector<PdoEntry> entries;
 };
+inline bool supportedPdoType(const std::string &type) {
+  return type == "B1" || type == "U16" || type == "S16";
+}
 using HardwareCatalog = std::map<std::string, HardwareProfile>;
 inline unsigned bounded(const YAML::Node &node, unsigned max) {
   const auto value = node.as<unsigned>();
@@ -53,7 +57,7 @@ inline HardwareCatalog parseCatalog(const YAML::Node &root) {
         bounded(entry["subindex"], 255), entry["type"].as<std::string>()};
       if (p.name.empty() || p.alias.empty() || !names.insert(p.name).second || !names.insert(p.alias).second)
         throw std::runtime_error("Invalid or duplicate PDO name/alias");
-      if (p.type != "B1") throw std::runtime_error("Unsupported native PDO type");
+      if (!supportedPdoType(p.type)) throw std::runtime_error("Unsupported native PDO type");
       p.direction = profile.direction;
       p.syncManager = profile.syncManager;
       profile.entries.push_back(std::move(p));
@@ -82,13 +86,14 @@ inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
       throw std::runtime_error("Invalid or duplicate sync manager");
     if (!group["entries"].IsSequence()) throw std::runtime_error("Expected entries sequence");
     for (const auto &entry : group["entries"]) {
-      checkKeys(entry, {"name", "aliases", "pdo", "index", "subindex", "type"});
+      checkKeys(entry, {"name", "aliases", "pdo", "index", "subindex", "type", "updateInRealtime"});
       PdoEntry p{entry["name"].as<std::string>(), {}, bounded(entry["pdo"], 65535),
         bounded(entry["index"], 65535), bounded(entry["subindex"], 255),
         entry["type"].as<std::string>(), direction, sm};
       if (p.name.empty() || !names.insert(p.name).second)
         throw std::runtime_error("Invalid or duplicate PDO name");
-      if (p.type != "B1") throw std::runtime_error("Unsupported native PDO type");
+      if (!supportedPdoType(p.type)) throw std::runtime_error("Unsupported native PDO type");
+      if (entry["updateInRealtime"]) p.updateInRealtime = entry["updateInRealtime"].as<bool>();
       const auto aliases = entry["aliases"];
       if (aliases) {
         if (!aliases.IsSequence()) throw std::runtime_error("Expected aliases sequence");
