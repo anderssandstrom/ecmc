@@ -1,5 +1,5 @@
 #include "ecmcNativePort.h"
-#include "nativeBusPlan.h"
+#include "nativePdoIndex.h"
 #include "ecmcCom.h"
 #include "ecmcCmdParser.h"
 #include "ecmcConfigExecution.h"
@@ -33,7 +33,10 @@ static int run(const char *path, bool opcua, bool readOnly, bool check, const ch
       system = ecmcNativeConfig::loadYaml(path);
       if (catalogPath) {
         if (system.topology.empty()) throw std::runtime_error("No EtherCAT topology");
-        busPlan = ecmcNativeConfig::planBus(system.topology, ecmcNativeConfig::loadCatalog(catalogPath));
+        const auto catalog = ecmcNativeConfig::loadCatalog(catalogPath);
+        ecmcNativeConfig::resolveSignals(system, catalog);
+        busPlan = ecmcNativeConfig::planBus(system.topology, catalog);
+        system.signals.clear(); // Declarations validated; no runtime consumers yet.
         system.topology.clear(); // Bus handled by the separately validated plan.
       } else if (!system.topology.empty()) {
         throw std::runtime_error("Physical EtherCAT configuration not implemented without --configure-bus");
@@ -138,6 +141,7 @@ int main(int argc, char **argv) {
     try {
       const auto system = ecmcNativeConfig::loadYaml(argv[1]);
       const auto catalog = ecmcNativeConfig::loadCatalog(argv[3]);
+      ecmcNativeConfig::resolveSignals(system, catalog);
       const auto plan = ecmcNativeConfig::planBus(system.topology, catalog);
       for (const auto &command : plan) std::cout << command << '\n';
       return 0;
