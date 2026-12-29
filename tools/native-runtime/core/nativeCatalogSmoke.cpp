@@ -1,6 +1,6 @@
 #include "nativePdoIndex.h"
 #include "nativeMotorProfile.h"
-#include "nativeAxisProfile.h"
+#include "nativeAxisPlan.h"
 #include <cstdio>
 using namespace ecmcNativeConfig;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "Failed line %d\n", __LINE__); return 1; } } while (0)
@@ -195,6 +195,15 @@ syncManagers:
   const AxisProfileCatalog profiles{{"EL7041", axisProfile}};
   CHECK(resolvePhysicalAxis(physical, driveBus, axisHardware, profiles).forward ==
         resolved.forward);
+  auto numericAxis = physical;
+  numericAxis.device = "0";
+  const Topology unnamedBus{{0, {{"", "EL7041", "motor"}}}};
+  CHECK(resolvePhysicalAxis(numericAxis, unnamedBus, axisHardware, profiles).forward ==
+        resolved.forward);
+  CHECK(planPhysicalAxisParameters(numericAxis, unnamedBus, axisHardware, profiles) ==
+        planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles));
+  CHECK(planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles).front() ==
+        "Cfg.LinkEcEntryToObject(ec0.s0.dc.0,ax1.drv.control)");
   bool missingProfile = false;
   try { resolvePhysicalAxis(physical, driveBus, axisHardware, {}); }
   catch (const std::runtime_error &) { missingProfile = true; }
