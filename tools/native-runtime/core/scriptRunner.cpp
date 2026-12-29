@@ -23,12 +23,22 @@ static bool isYaml(const std::string &filename) {
   const auto dot = filename.rfind('.');
   return dot != std::string::npos && (filename.substr(dot) == ".yaml" || filename.substr(dot) == ".yml");
 }
-static int run(const char *path, bool opcua, bool readOnly, bool check) {
+static int run(const char *path, bool opcua, bool readOnly, bool check, const char *catalogPath = nullptr) {
   const std::string filename(path);
   const bool yaml = isYaml(filename);
   ecmcNativeConfig::System system;
+  std::vector<std::string> busPlan;
   if (yaml) {
-    try { system = ecmcNativeConfig::loadYaml(path); }
+    try {
+      system = ecmcNativeConfig::loadYaml(path);
+      if (catalogPath) {
+        if (system.topology.empty()) throw std::runtime_error("No EtherCAT topology");
+        busPlan = ecmcNativeConfig::planBus(system.topology, ecmcNativeConfig::loadCatalog(catalogPath));
+        system.topology.clear(); // Bus handled by the separately validated plan.
+      } else if (!system.topology.empty()) {
+        throw std::runtime_error("Physical EtherCAT configuration not implemented without --configure-bus");
+      }
+    }
     catch (const std::exception &error) { std::cerr << path << ": " << error.what() << '\n'; return 1; }
   }
   std::ifstream input(path);
@@ -42,6 +52,13 @@ static int run(const char *path, bool opcua, bool readOnly, bool check) {
   unsigned number = 0;
   int result = 0;
   if (yaml) {
+    for (const auto &command : busPlan) {
+      const auto execution = ecmcExecuteConfigCommand(command);
+      if (execution.status) {
+        std::cerr << command << ": " << execution.response << '\n';
+        return 1;
+      }
+    }
     const auto error = ecmcNativeConfig::configure(system);
     if (!error.empty()) { std::cerr << error << '\n'; return 1; }
     if (check) return 0;
@@ -129,10 +146,11 @@ int main(int argc, char **argv) {
       return 1;
     }
   }
+  const bool configureBus = argc == 4 && std::string(argv[2]) == "--configure-bus" && isYaml(argv[1]);
   const bool readOnly = argc == 3 && std::string(argv[2]) == "--opcua-read-only";
   const bool opcua = readOnly || (argc == 3 && std::string(argv[2]) == "--opcua");
   const bool check = argc == 3 && std::string(argv[2]) == "--check" && isYaml(argv[1]);
-  if (argc != 2 && !opcua && !check) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only|--check|--plan-bus catalog.yaml]\n"; return 2; }
+  if (argc != 2 && !opcua && !check && !configureBus) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only|--check|--plan-bus catalog.yaml|--configure-bus catalog.yaml]\n"; return 2; }
 #ifndef ECMC_ENABLE_OPCUA
   if (opcua) { std::cerr << "OPC UA not enabled at build time\n"; return 2; }
 #endif
@@ -140,7 +158,7 @@ int main(int argc, char **argv) {
     std::signal(SIGINT, stopHandler);
     std::signal(SIGTERM, stopHandler);
   }
-  const int result = run(argv[1], opcua, readOnly, check);
+  const int result = run(argv[1], opcua, readOnly, check || configureBus, configureBus ? argv[3] : nullptr);
   std::cout.flush();
   std::cerr.flush();
   std::fflush(nullptr);
