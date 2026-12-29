@@ -20,7 +20,7 @@ inline void requireExecutableBus(const Topology &topology, const HardwareCatalog
   validateProfiles(topology, catalog);
   for (const auto &master : topology)
     for (const auto &slave : master.slaves)
-      if (!slave.motorProfile.empty() || catalog.at(slave.profile).requiresSdoSettings)
+      if (slave.reset || !slave.motorProfile.empty() || catalog.at(slave.profile).requiresSdoSettings)
         throw std::runtime_error("Mandatory SDO settings not implemented for " + slave.name);
 }
 // Initial execution target is master zero, matching the existing hardware scripts.
@@ -39,6 +39,11 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
     const auto pos = std::to_string(position++);
     const auto identity = pos + "," + hexField(profile.vendor) + "," + hexField(profile.product);
     plan.push_back("Cfg.EcSlaveVerify(0," + identity + ")");
+    if (slave.reset) {
+      if (slave.profile != "EL7041" || slave.motorProfile.empty())
+        throw std::runtime_error("Reset requires a supported motor profile: " + slave.name);
+      plan.push_back("Cfg.EcWriteSdo(" + pos + ",0x1011,0x1,1684107116,4)");
+    }
     if (profile.entries.empty()) plan.push_back("Cfg.EcAddSlave(0," + identity + ")");
     if (profile.portWiringCheck)
       plan.push_back("Cfg.EcSetSlavePortWiringCheckEnable(" + pos + ",1)");
