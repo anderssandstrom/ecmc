@@ -10,6 +10,9 @@ struct PdoEntry {
   std::string name, alias;
   unsigned pdo, index, subindex;
   std::string type;
+  std::string direction;
+  unsigned syncManager = 0;
+  std::vector<std::string> extraAliases;
 };
 struct HardwareProfile {
   uint32_t vendor, product;
@@ -51,6 +54,8 @@ inline HardwareCatalog parseCatalog(const YAML::Node &root) {
       if (p.name.empty() || p.alias.empty() || !names.insert(p.name).second || !names.insert(p.alias).second)
         throw std::runtime_error("Invalid or duplicate PDO name/alias");
       if (p.type != "B1") throw std::runtime_error("Unsupported native PDO type");
+      p.direction = profile.direction;
+      p.syncManager = profile.syncManager;
       profile.entries.push_back(std::move(p));
     }
     if (name.empty() || !catalog.emplace(name, std::move(profile)).second)
@@ -58,38 +63,47 @@ inline HardwareCatalog parseCatalog(const YAML::Node &root) {
   }
   return catalog;
 }
-// Transitional adapter for individual descriptions. Reject features that the
-// existing flat planner cannot yet represent rather than silently dropping them.
 inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
   checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "syncManagers"});
   if (root["version"].as<int>() != 1) throw std::runtime_error("Unsupported catalog version");
+  const auto name = root["type"].as<std::string>();
+  if (name.empty()) throw std::runtime_error("Empty hardware type");
+  HardwareProfile profile{root["vendor"].as<uint32_t>(), root["product"].as<uint32_t>()};
+  if (root["portWiringCheck"]) profile.portWiringCheck = root["portWiringCheck"].as<bool>();
   const auto groups = root["syncManagers"];
-  if (!groups.IsSequence() || groups.size() > 1)
-    throw std::runtime_error("Expected at most one supported sync manager");
-  YAML::Node flat, profile, entries(YAML::NodeType::Sequence);
-  flat["version"] = 1;
-  profile["vendor"] = root["vendor"];
-  profile["product"] = root["product"];
-  if (root["portWiringCheck"]) profile["portWiringCheck"] = root["portWiringCheck"];
+  if (!groups.IsSequence()) throw std::runtime_error("Expected syncManagers sequence");
+  std::set<unsigned> managers;
+  std::set<std::string> names;
   for (const auto &group : groups) {
     checkKeys(group, {"id", "direction", "entries"});
-    profile["syncManager"] = group["id"];
-    profile["direction"] = group["direction"];
+    const auto sm = bounded(group["id"], 15);
+    const auto direction = group["direction"].as<std::string>();
+    if (!managers.insert(sm).second || (direction != "input" && direction != "output"))
+      throw std::runtime_error("Invalid or duplicate sync manager");
     if (!group["entries"].IsSequence()) throw std::runtime_error("Expected entries sequence");
     for (const auto &entry : group["entries"]) {
       checkKeys(entry, {"name", "aliases", "pdo", "index", "subindex", "type"});
+      PdoEntry p{entry["name"].as<std::string>(), {}, bounded(entry["pdo"], 65535),
+        bounded(entry["index"], 65535), bounded(entry["subindex"], 255),
+        entry["type"].as<std::string>(), direction, sm};
+      if (p.name.empty() || !names.insert(p.name).second)
+        throw std::runtime_error("Invalid or duplicate PDO name");
+      if (p.type != "B1") throw std::runtime_error("Unsupported native PDO type");
       const auto aliases = entry["aliases"];
-      if (!aliases.IsSequence() || aliases.size() != 1)
-        throw std::runtime_error("Expected exactly one supported PDO alias");
-      YAML::Node p;
-      for (const auto *key : {"name", "pdo", "index", "subindex", "type"}) p[key] = entry[key];
-      p["alias"] = aliases[0];
-      entries.push_back(p);
+      if (aliases) {
+        if (!aliases.IsSequence()) throw std::runtime_error("Expected aliases sequence");
+        for (const auto &alias : aliases) {
+          const auto value = alias.as<std::string>();
+          if (value.empty() || !names.insert(value).second)
+            throw std::runtime_error("Invalid or duplicate PDO alias");
+          if (p.alias.empty()) p.alias = value;
+          else p.extraAliases.push_back(value);
+        }
+      }
+      profile.entries.push_back(std::move(p));
     }
   }
-  profile["entries"] = entries;
-  flat["profiles"][root["type"].as<std::string>()] = profile;
-  return parseCatalog(flat);
+  return {{name, std::move(profile)}};
 }
 inline HardwareCatalog loadCatalogFile(const std::string &path) {
   const auto docs = YAML::LoadAllFromFile(path);
