@@ -3,6 +3,7 @@
 #include "ecmcConfigMacros.h"
 #include "ecmcConfigExecution.h"
 #include <functional>
+#include <limits>
 #include <utility>
 
 class ecmcConfigInterpreter {
@@ -48,6 +49,43 @@ public:
       auto key = line.substr(14, line.size() - 15);
       if (!argument(key) || key.empty()) return {1, "invalid variable name"};
       macros_.unset(key);
+      return {0, ""};
+    }
+    const std::string calcPrefix = "ecmcEpicsEnvSetCalc(";
+    if (line.compare(0, calcPrefix.size(), calcPrefix) == 0) {
+      if (line.back() != ')') return {1, "invalid calculation statement"};
+      auto args = line.substr(calcPrefix.size(), line.size() - calcPrefix.size() - 1);
+      const auto comma = args.find(',');
+      if (comma == std::string::npos) return {1, "missing calculation expression"};
+      auto key = args.substr(0, comma);
+      auto tail = trim(args.substr(comma + 1));
+      if (!argument(key) || tail.empty() || (tail.front() != '"' && tail.front() != '\''))
+        return {1, "expected quoted calculation expression"};
+      const auto end = tail.find(tail.front(), 1);
+      if (end == std::string::npos) return {1, "unterminated calculation"};
+      auto expression = tail.substr(1, end - 1);
+      auto format = trim(tail.substr(end + 1));
+      if (!format.empty()) {
+        if (format.front() != ',') return {1, "invalid calculation format"};
+        format = format.substr(1);
+        if (!argument(format)) return {1, "invalid calculation format"};
+      }
+      double value;
+      if (!ecmcEvaluateConfigExpression(expression, value, error)) return {1, error};
+      std::ostringstream stream;
+      stream.imbue(std::locale::classic());
+      if (format == "%d") {
+        if (value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max())
+          return {1, "integer calculation out of range"};
+        stream << static_cast<int>(value);
+      } else if (format.empty() || format == "%g") {
+        stream << std::setprecision(format.empty() ? 17 : 6) << value;
+      } else if (format == "%f") {
+        stream << std::fixed << std::setprecision(6) << value;
+      } else {
+        return {1, "unsupported calculation format: " + format};
+      }
+      if (!macros_.set(key, stream.str())) return {1, "invalid calculation variable"};
       return {0, ""};
     }
     for (const std::string prefix : {"ecmcConfigOrDie ", "ecmcConfig "}) {

@@ -47,7 +47,8 @@ static int run(const char *path, bool opcua, bool readOnly) {
       result = 1;
     } else {
       if (line.compare(0, 8, "epicsEnv") == 0 ||
-          line.compare(0, 10, "ecmcConfig") == 0) {
+          line.compare(0, 10, "ecmcConfig") == 0 ||
+          line.compare(0, 18, "ecmcEpicsEnvSetCalc") == 0) {
         const auto execution = interpreter.statement(line);
         result = execution.status;
         if (!execution.response.empty()) std::cout << execution.response << '\n';

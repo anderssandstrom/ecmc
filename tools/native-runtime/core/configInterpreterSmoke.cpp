@@ -18,5 +18,10 @@ int main() {
       "GetAxisGroupIndexByName(g)", "Cfg.Test(3)"}) return 2;
   if (!interpreter.statement("ecmcConfigOrDie \"Cfg.Test(${GRP})\"").status ||
       !interpreter.statement("dbLoadRecords(\"x\")").status) return 3;
+  if (interpreter.statement("ecmcEpicsEnvSetCalc(K,\"ceil(2.1)\",\"%d\")").status ||
+      interpreter.statement("ecmcConfigOrDie \"Cfg.Test(${K})\"").status ||
+      calls.back() != "Cfg.Test(3)") return 4;
+  if (!interpreter.statement("ecmcEpicsEnvSetCalc(K,\"1\",\"%n\")").status ||
+      !interpreter.statement("ecmcEpicsEnvSetCalc(K,\"1/0\")").status) return 5;
   return 0;
 }
