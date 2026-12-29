@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <stdexcept>
+#include <utility>
 
 namespace ecmcNativeConfig {
 inline void checkKeys(const YAML::Node &node,
@@ -21,11 +22,28 @@ inline System loadYaml(const std::string &path) {
   const auto documents = YAML::LoadAllFromFile(path);
   if (documents.size() != 1) throw std::runtime_error("Expected one YAML document");
   const auto root = documents.front();
-  checkKeys(root, {"version", "axes"});
+  checkKeys(root, {"version", "axes", "ethercat"});
   if (root["version"].as<int>() != 1) throw std::runtime_error("Unsupported configuration version");
   const auto list = root["axes"];
   if (!list.IsSequence()) throw std::runtime_error("Expected axes sequence");
   System system;
+  if (root["ethercat"]) {
+    const auto bus = root["ethercat"];
+    checkKeys(bus, {"masters"});
+    const auto masters = bus["masters"];
+    if (!masters.IsSequence()) throw std::runtime_error("Expected masters sequence");
+    for (const auto &master : masters) {
+      checkKeys(master, {"id", "slaves"});
+      Master model{master["id"].as<int>(), {}};
+      const auto slaves = master["slaves"];
+      if (!slaves.IsSequence()) throw std::runtime_error("Expected slaves sequence");
+      for (const auto &slave : slaves) {
+        checkKeys(slave, {"name", "profile"});
+        model.slaves.push_back({slave["name"].as<std::string>(), slave["profile"].as<std::string>()});
+      }
+      system.topology.push_back(std::move(model));
+    }
+  }
   for (const auto &axis : list) {
     checkKeys(axis, {"id", "type", "trajectory"});
     if (axis["type"].as<std::string>() != "virtual")
