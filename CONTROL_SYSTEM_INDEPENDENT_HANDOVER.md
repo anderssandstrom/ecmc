@@ -1,3 +1,6 @@
+## Native topology YAML and catalog increment
+ECMC parses optional ethercat.masters/slaves with named profiles, validates topology, rejects physical startup explicitly until execution exists (ca8ad98, d86bd4e, 9297a9a). ecmccfg adds experimental hardware/native/profiles.yaml with EK1100 and EL2008 declarative mappings copied from existing scripts (71f951e). No legacy changes. Catalog parity test and loader still needed; avoid maintaining duplicate mappings long-term. Next verify actual core APIs and master bounds, implement catalog validation and mapping parity, then bus execution with verification. CI not checked for these commits.
+
 ## Named EtherCAT topology prototype
 Pure C++ startup model Master/Slave, global unique device names, ordered positions, multi-master address index and missing reference rejection. Independent of YAML, EPICS, hardware and RT. CTest covers insertion shifting addresses, duplicate names/master IDs and missing references. Commits a327a22, d44d3b5, dd55413. Prior hardware-free CI 52576375137 passed; full build 52576375042 in progress. New CI pending. No physical bus execution or YAML integration yet; next connect schema and design reusable native hardware profile catalog with actual core master bounds and hardware verification before applying bus. No EPICS changes.
 
