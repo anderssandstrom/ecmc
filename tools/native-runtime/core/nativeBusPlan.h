@@ -1,5 +1,5 @@
 #pragma once
-#include "nativeHardwareCatalog.h"
+#include "nativeMotorProfile.h"
 #include <cctype>
 
 namespace ecmcNativeConfig {
@@ -25,8 +25,9 @@ inline void requireExecutableBus(const Topology &topology, const HardwareCatalog
 }
 // Initial execution target is master zero, matching the existing hardware scripts.
 // Planning is side-effect free; no command is executed here.
-inline std::vector<std::string> planBus(const Topology &topology, const HardwareCatalog &catalog) {
+inline std::vector<std::string> planBus(const Topology &topology, const HardwareCatalog &catalog, const MotorCatalog &motors = {}) {
   validateProfiles(topology, catalog);
+  validateMotorBindings(topology, motors);
   if (topology.empty()) return {};
   if (topology.size() != 1 || topology.front().id != 0)
     throw std::runtime_error("Native bus planning currently supports master zero only");
@@ -34,8 +35,6 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
   std::vector<std::string> plan{"Cfg.EcSetMaster(0)"};
   unsigned position = 0;
   for (const auto &slave : topology.front().slaves) {
-    if (!slave.motorProfile.empty())
-      throw std::runtime_error("Motor profile planning not implemented for " + slave.name);
     const auto &profile = catalog.at(slave.profile);
     const auto pos = std::to_string(position++);
     const auto identity = pos + "," + hexField(profile.vendor) + "," + hexField(profile.product);
@@ -61,6 +60,23 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
     }
     if (profile.requiresSdoSettings)
       plan.push_back("Cfg.EcSetSlaveNeedSDOSettings(" + pos + ",1,1)");
+    if (!slave.motorProfile.empty()) {
+      const auto &motor = motors.at(slave.motorProfile);
+      if (slave.profile == "EL7041") {
+        for (unsigned sub : {1u, 2u, 3u, 4u, 6u}) {
+          const auto found = std::find_if(motor.sdo.begin(), motor.sdo.end(),
+            [sub](const MotorSdo &s) { return s.index == 0x8010 && s.subindex == sub; });
+          if (found == motor.sdo.end())
+            throw std::runtime_error("Missing mandatory EL7041 motor SDO");
+        }
+      } else {
+        throw std::runtime_error("Motor SDO planning not supported for " + slave.profile);
+      }
+      for (const auto &sdo : motor.sdo)
+        plan.push_back("Cfg.EcAddSdo(" + pos + "," + hexField(sdo.index) + "," +
+          hexField(sdo.subindex) + "," + std::to_string(sdo.value) + ",2)");
+      // Do not mark SDO settings done until the complete device setup is supported.
+    }
   }
   plan.push_back("Cfg.EcApplyConfig(1)");
   return plan;
