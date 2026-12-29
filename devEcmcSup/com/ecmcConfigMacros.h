@@ -46,7 +46,7 @@ public:
         error = "invalid or oversized macro expansion";
         return false;
       }
-      const auto brace = result.rfind("$"+"{");
+      const auto brace = result.rfind("${");
       const auto paren = result.rfind("$(");
       const auto begin = brace == std::string::npos ? paren :
           paren == std::string::npos ? brace : std::max(brace, paren);
