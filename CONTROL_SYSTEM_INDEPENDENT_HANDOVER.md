@@ -49,3 +49,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - Native interpreter accepts unquoted calculation expressions using existing argument splitter, and $(FLAG) conditional prefixes in interpreter and runner. Regression cases added; CI pending. No changes to ECB or RT.
 
 - Native configuration logging emits severity/message to host output, and active ecmcExit aborts startup with nonzero status (deliberate native difference from legacy IOC exit success). Tests cover warning with comma, malformed log, exit and skipped exit. No RT logging changes. CI pending.
+
+- CI 52508626291 OPC UA passed, native CTest passed, actual ECB axis configuration advanced to line 55 then failed because runner compared 18 characters against 19-character ecmcEpicsEnvSetCalc prefix, routing calculation to raw parser (131131). Fixed using rfind prefix check; regression CI 52508626092 passed. EPICS still building. Re-run pending.
