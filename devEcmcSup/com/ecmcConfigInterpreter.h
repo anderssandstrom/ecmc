@@ -67,10 +67,11 @@ public:
       const auto end = line.find(line[1] == '{' ? '}' : ')');
       if (end == std::string::npos) break;
       const auto key = line.substr(2, end - 2);
-      if (key != ifName_ && key != elseName_) break;
       std::string flag;
-      if (!macros_.expand(line.substr(0, end + 1), flag, error)) return {1, error};
-      if (flag == "#-") return {0, ""};
+      // Ternary-generated flags are also used by addSlave.cmd, often
+      // chained before SCRIPTEXEC or record-loading commands.
+      if (!macros_.get(key, flag)) break;
+      if (trim(flag).rfind("#", 0) == 0) return {0, ""};
       if (!flag.empty()) break;
       line = trim(line.substr(end + 1));
     }

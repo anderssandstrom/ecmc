@@ -66,5 +66,11 @@ int main() {
       interpreter.statement("epicsEnvSet(OPTIONS \"A=1,B=2\")").status ||
       interpreter.statement("epicsEnvShow(OPTIONS)").response != "OPTIONS=A=1,B=2") return 18;
   if (!interpreter.statement("epicsEnvSet(\"KEY\"\"VALUE\")").status) return 19;
+  if (interpreter.statement("ecmcEpicsEnvSetCalcTernary(SKIP,0,\"\",\"#- \")").status ||
+      interpreter.statement("${SKIP}${UNDEFINED}ecmcConfigOrDie \"Cfg.Test(${MISSING})\"").status ||
+      interpreter.statement("ecmcEpicsEnvSetCalcTernary(GO,1,\"\",\"#-\")").status ||
+      interpreter.statement("${GO}${SKIP}ecmcExit ${MISSING}").status ||
+      interpreter.statement("${GO}ecmcConfigOrDie \"Cfg.Test(active)\"").status ||
+      calls.back() != "Cfg.Test(active)") return 20;
   return 0;
 }
