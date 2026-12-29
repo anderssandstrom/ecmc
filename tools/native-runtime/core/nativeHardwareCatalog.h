@@ -18,6 +18,7 @@ struct PdoEntry {
 struct HardwareProfile {
   uint32_t vendor, product;
   bool portWiringCheck = false;
+  bool requiresSdoSettings = false;
   std::string direction;
   unsigned syncManager = 0;
   std::vector<PdoEntry> entries;
@@ -68,12 +69,13 @@ inline HardwareCatalog parseCatalog(const YAML::Node &root) {
   return catalog;
 }
 inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
-  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "syncManagers"});
+  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "requiresSdoSettings", "syncManagers"});
   if (root["version"].as<int>() != 1) throw std::runtime_error("Unsupported catalog version");
   const auto name = root["type"].as<std::string>();
   if (name.empty()) throw std::runtime_error("Empty hardware type");
   HardwareProfile profile{root["vendor"].as<uint32_t>(), root["product"].as<uint32_t>()};
   if (root["portWiringCheck"]) profile.portWiringCheck = root["portWiringCheck"].as<bool>();
+  if (root["requiresSdoSettings"]) profile.requiresSdoSettings = root["requiresSdoSettings"].as<bool>();
   const auto groups = root["syncManagers"];
   if (!groups.IsSequence()) throw std::runtime_error("Expected syncManagers sequence");
   std::set<unsigned> managers;
