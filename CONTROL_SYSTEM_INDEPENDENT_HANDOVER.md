@@ -1,3 +1,6 @@
+## Native YAML loader increment
+Version 1 YAML schema for virtual axes with explicit trajectory parameters, strict unknown/duplicate key checks and typed validation. Native runner recognizes .yaml, configures before RT and starts runtime; without OPC UA it currently stops immediately (smoke behavior). yaml-cpp linked only to runner, installed in native/OPC UA CI. Example and CTest added. Commits 8b272a7, 0389b36, 5d274d1, 8ef9f9b, 084c3ae. CI pending, not locally built. Next: verify CI, add negative YAML tests and persistent standalone lifecycle, document local dependency, qualify OPC UA motion and extend model. Existing script mode and EPICS untouched.
+
 ## Native model validation increment
 Axis IDs now checked against ECMC_MAX_AXES and existing core axis objects before any mutation. Core smoke tests cover out-of-range and existing IDs without creating earlier axes in invalid batches. Commits 66fd432 and 4cf15a9. Previous hardware-free CI 52573865067 passed; full build 52573865104 was pending when checked. New CI not verified. Next: native YAML loader and runner integration; select dependency only for native executable, not shared core. No EPICS or RT changes.
 
