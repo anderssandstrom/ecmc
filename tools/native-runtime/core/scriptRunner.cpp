@@ -45,7 +45,11 @@ static int run(const char *path, bool opcua, bool readOnly) {
     } else {
       ecmcOutputBufferType output{};
       output.bufferSize = sizeof(output.buffer);
-      result = ecmcCmdParser(line.c_str(), line.size(), &output);
+      // Local startup files are trusted, unlike network/asyn requests.
+      // Keep legacy semicolon batches on the existing restricted path.
+      result = line.find(';') == std::string::npos
+          ? motorHandleOneArg(line.c_str(), &output)
+          : ecmcCmdParser(line.c_str(), line.size(), &output);
       std::cout << output.buffer << '\n';
       if (std::string(output.buffer).find("Error") == 0) result = 1;
     }
