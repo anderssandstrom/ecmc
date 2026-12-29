@@ -1,4 +1,5 @@
 #include "nativePdoIndex.h"
+#include "nativeMotorProfile.h"
 #include <cstdio>
 using namespace ecmcNativeConfig;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "Failed line %d\n", __LINE__); return 1; } } while (0)
@@ -90,5 +91,27 @@ syncManagers:
   try { validateProfiles({{0, {{"missing", "unknown"}}}}, catalog); }
   catch (const std::runtime_error &) { rejected = true; }
   CHECK(rejected);
+  const auto motor = parseMotorProfile(YAML::Load(R"(
+version: 1
+name: motor
+hardwareType: EL7041
+sdo: [{index: 0x8010, subindex: 1, type: U16, value: 2000}]
+)"));
+  CHECK(motor.sdo.at(0).value == 2000);
+  validateMotorCompatibility(motor, {"drive", "EL7041"});
+  bool mismatch = false;
+  try { validateMotorCompatibility(motor, {"drive", "EL2008"}); }
+  catch (const std::runtime_error &) { mismatch = true; }
+  CHECK(mismatch);
+  for (const auto *entries : {
+      "[{index: 0x8010, subindex: 1, type: U16, value: 65536}]",
+      "[{index: 0x8010, subindex: 1, type: U16, value: -1}]",
+      "[{index: 0x8010, subindex: 1, type: S16, value: 1}]",
+      "[{index: 0x8010, subindex: 1, type: U16, value: 1}, {index: 0x8010, subindex: 1, type: U16, value: 2}]"}) {
+    bool invalid = false;
+    try { parseMotorProfile(YAML::Load(std::string("version: 1\nname: motor\nhardwareType: EL7041\nsdo: ") + entries)); }
+    catch (const std::exception &) { invalid = true; }
+    CHECK(invalid);
+  }
   return 0;
 }
