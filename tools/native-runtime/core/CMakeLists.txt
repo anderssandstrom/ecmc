@@ -56,7 +56,8 @@ message(STATUS "Native core: ${count} existing production translation units")
 
 add_executable(ecmc-native-runner scriptRunner.cpp)
 set_target_properties(ecmc-native-runner PROPERTIES OUTPUT_NAME ecmc-native)
-target_link_libraries(ecmc-native-runner PRIVATE ecmc-native-core)
+find_package(yaml-cpp REQUIRED)
+target_link_libraries(ecmc-native-runner PRIVATE ecmc-native-core yaml-cpp)
 
 include(CTest)
 option(ECMC_ENABLE_OPCUA "Build optional OPC UA scalar adapter" OFF)
@@ -67,6 +68,8 @@ if(ECMC_ENABLE_OPCUA)
 endif()
 
 if(BUILD_TESTING)
+  add_test(NAME native_yaml_startup COMMAND ecmc-native-runner "${CMAKE_CURRENT_SOURCE_DIR}/examples/virtual.yaml")
+  set_tests_properties(native_yaml_startup PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE)
   add_executable(native-config-interpreter configInterpreterSmoke.cpp)
   target_link_libraries(native-config-interpreter PRIVATE ecmc-native-core)
   add_test(NAME native_config_interpreter COMMAND native-config-interpreter)
