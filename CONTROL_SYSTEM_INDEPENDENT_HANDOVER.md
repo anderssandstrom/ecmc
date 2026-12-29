@@ -1,3 +1,6 @@
+## Native bus dry-run CLI
+Runner accepts system.yaml --plan-bus catalog.yaml, loads and validates both documents, prints complete bus plan before initializing runtime or accessing hardware. CTest covers successful plan and unknown profile with no partial output. Commits 5856367, aa4bc90, ea61a65. Prior full CI 52584956705 pending and hardware-free 52584956725 in progress; new CI unverified. Physical execution remains disabled. Next confirm CI and verify actual parser numeric formats before adding explicit physical execution path.
+
 ## Native bus command planning
 Added side-effect-free planBus for master 0 with mandatory slave verification, coupler creation, PDO mapping/aliases, wiring checks and final apply. Strict entry identifiers prevent command injection. Exact command ordering test added to catalog smoke (b8d8a31, cc6c23e). ecmccfg offline parity CI 52584643367 passed. ECMC full 52584634084 pending, hardware-free 52584633957 in progress when checked. New tests unverified. Physical execution still disabled; next verify parser numeric format compatibility and virtual lifecycle CI, then connect catalog and plan to runner with explicit hardware opt-in.
 
