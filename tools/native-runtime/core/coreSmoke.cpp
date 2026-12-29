@@ -1,4 +1,5 @@
 #include "ecmcNativePort.h"
+#include "nativeSystemConfig.h"
 #include "ecmcSimulationDriver.h"
 #include "ecmcNativeDiagnostics.h"
 #include "ecmcNativePVTReadback.h"
@@ -77,7 +78,12 @@ int main() {
   }
   CHECK(!abandonedView->valid());
   CHECK(!port.find("abandoned.entry") && !port.find("abandoned.alias"));
-  CHECK(command("Cfg.CreateAxis(1,2)"));
+  // Validate the entire typed configuration before creating any axis.
+  CHECK(!ecmcNativeConfig::configure({{{1, 1, 2, 2}, {1, 1, 2, 2}}}).empty());
+  CHECK(!port.find("ax1.actpos"));
+  CHECK(!ecmcNativeConfig::configure({{{1, 1, 2, -2}}}).empty());
+  CHECK(!port.find("ax1.actpos"));
+  CHECK(ecmcNativeConfig::configure({{{1, 1, 2, 2}}}).empty());
   CHECK(command("Cfg.CreatePLC(0)"));
   char expression[] = "static.counter:=static.counter+1;";
   CHECK(appendPLCExpr(0, expression) == 0);
