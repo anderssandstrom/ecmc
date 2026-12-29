@@ -1,3 +1,6 @@
+## Motion PDO and SDO preflight increment (2026-12-29)
+ecmc 76f6e4b/f888d73 add B1/U16/S16 and updateInRealtime (default true; false emits trailing 0, verified parser semantics); 6d33aaf tests mixed typed PDOs. Signal declarations still B1 only. da6fdef/10b44ad/dd66532 add requiresSdoSettings metadata, offline plan emits existing NeedSDOSettings(pos,1,1), physical configure rejects before initialization until motor/SDO profiles implemented; 3e4e37d adds CLI regression. No SDO writes or reset implemented. CI pending, preceding runs 52611682905/52611682888 in progress/pending at check. Next verify CI, extend offline conversion for EcAddEntryComplete signed overload, explicit RT flag and reset/SDO metadata, then EL7041 YAML and parity. No RT loop or EPICS changes; no Python startup.
+
 ## Mixed PDO mapping increment (2026-12-29)
 ecmc d59cf52 models per-entry direction/SM and optional/multiple aliases, parses individual grouped YAML directly; legacy flat parser populates same per-entry fields. 784befb and 57287e4 update planner/index; 0ecaf1e adds mixed SM2 output/SM3 input and alias tests. B1 only remains intentionally; next verify CI, add signed/unsigned types and SDO safety before EL7041. No physical qualification. No Python startup, EPICS or RT changes. CI pending.
 
