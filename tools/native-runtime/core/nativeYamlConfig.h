@@ -63,7 +63,7 @@ inline System loadYaml(const std::string &path) {
   for (const auto &axis : list) {
     const auto type = axis["type"].as<std::string>();
     if (type == "physical") {
-      checkKeys(axis, {"id", "type", "name", "profile", "device", "trajectory", "drive", "encoder", "controller"});
+      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "drive", "encoder", "controller"});
       const auto trajectory = axis["trajectory"], drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(trajectory, {"velocity", "acceleration", "deceleration"});
@@ -72,7 +72,7 @@ inline System loadYaml(const std::string &path) {
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.physicalAxes.push_back({
         axis["id"].as<int>(), axis["name"].as<std::string>(),
-        axis["profile"].as<std::string>(), axis["device"].as<std::string>(),
+        axis["device"].as<std::string>(),
         trajectory["velocity"].as<double>(), trajectory["acceleration"].as<double>(),
         trajectory["deceleration"].as<double>(),
         drive["numerator"].as<double>(), drive["denominator"].as<double>(),
