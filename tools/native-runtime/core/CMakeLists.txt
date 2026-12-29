@@ -68,6 +68,7 @@ if(ECMC_ENABLE_OPCUA)
 endif()
 
 if(BUILD_TESTING)
+  add_test(NAME native_bus_plan_cli COMMAND ${CMAKE_COMMAND} -DRUNNER=$<TARGET_FILE:ecmc-native-runner> -P ${CMAKE_CURRENT_SOURCE_DIR}/testBusPlan.cmake)
   add_executable(native-catalog-smoke nativeCatalogSmoke.cpp)
   target_link_libraries(native-catalog-smoke PRIVATE ecmc-native-core yaml-cpp)
   add_test(NAME native_hardware_catalog COMMAND native-catalog-smoke)
