@@ -1,4 +1,5 @@
 #include "ecmcNativePort.h"
+#include "nativeYamlConfig.h"
 #include "ecmcCom.h"
 #include "ecmcCmdParser.h"
 #include "ecmcConfigExecution.h"
@@ -17,6 +18,13 @@ static void stopHandler(int) { stopRequested = 1; }
 #endif
 
 static int run(const char *path, bool opcua, bool readOnly) {
+  const std::string filename(path);
+  const bool yaml = filename.size() >= 5 && filename.substr(filename.size()-5) == ".yaml";
+  ecmcNativeConfig::System system;
+  if (yaml) {
+    try { system = ecmcNativeConfig::loadYaml(path); }
+    catch (const std::exception &error) { std::cerr << path << ": " << error.what() << '\n'; return 1; }
+  }
   std::ifstream input(path);
   if (!input) { std::cerr << "Cannot open " << path << '\n'; return 1; }
   // Existing runtime workers and their port have process lifetime.
@@ -27,7 +35,14 @@ static int run(const char *path, bool opcua, bool readOnly) {
   std::string line;
   unsigned number = 0;
   int result = 0;
-  while (std::getline(input, line)) {
+  if (yaml) {
+    const auto error = ecmcNativeConfig::configure(system);
+    if (!error.empty()) { std::cerr << error << '\n'; return 1; }
+    ecmcNotifyIocRunning();
+    result = setAppMode(1);
+    running = result == 0;
+  }
+  while (!yaml && std::getline(input, line)) {
     ++number;
     const auto first = line.find_first_not_of(" \t\r");
     if (first == std::string::npos || line[first] == '#') continue;
@@ -93,7 +108,7 @@ static int run(const char *path, bool opcua, bool readOnly) {
 int main(int argc, char **argv) {
   const bool readOnly = argc == 3 && std::string(argv[2]) == "--opcua-read-only";
   const bool opcua = readOnly || (argc == 3 && std::string(argv[2]) == "--opcua");
-  if (argc != 2 && !opcua) { std::cerr << "Usage: ecmc-native <script> [--opcua|--opcua-read-only]\n"; return 2; }
+  if (argc != 2 && !opcua) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only]\n"; return 2; }
 #ifdef ECMC_ENABLE_OPCUA
   if (opcua) {
     std::signal(SIGINT, stopHandler);
