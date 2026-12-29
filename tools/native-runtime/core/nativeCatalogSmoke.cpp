@@ -65,6 +65,27 @@ syncManagers:
   try { resolvePdo(index, "outputs", "BO01", "output", "U16"); }
   catch (const std::runtime_error &) { wrongType = true; }
   CHECK(wrongType);
+  const auto mixed = parseIndividualHardware(YAML::Load(R"(
+version: 1
+type: Mixed
+vendor: 2
+product: 3
+syncManagers:
+  - id: 2
+    direction: output
+    entries: [{name: out, aliases: [enable, enable2], pdo: 0x1600, index: 0x7000, subindex: 1, type: B1}]
+  - id: 3
+    direction: input
+    entries: [{name: in, pdo: 0x1a00, index: 0x6000, subindex: 1, type: B1}]
+)"));
+  const Topology mixedBus{{0, {{"device", "Mixed"}}}};
+  const auto mixedPlan = planBus(mixedBus, mixed);
+  CHECK(mixedPlan.size() == 7);
+  CHECK(mixedPlan.at(2) == "Cfg.EcAddEntryDT(0,0x2,0x3,1,2,0x1600,0x7000,0x1,B1,out)");
+  CHECK(mixedPlan.at(5) == "Cfg.EcAddEntryDT(0,0x2,0x3,2,3,0x1a00,0x6000,0x1,B1,in)");
+  const auto mixedIndex = indexPdos(mixedBus, mixed);
+  CHECK(resolvePdo(mixedIndex, "device", "enable2", "output", "B1").path() == "ec0.s0.out");
+  CHECK(resolvePdo(mixedIndex, "device", "in", "input", "B1").path() == "ec0.s0.in");
   bool rejected = false;
   try { validateProfiles({{0, {{"missing", "unknown"}}}}, catalog); }
   catch (const std::runtime_error &) { rejected = true; }
