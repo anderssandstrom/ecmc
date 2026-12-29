@@ -35,15 +35,20 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
     if (profile.portWiringCheck)
       plan.push_back("Cfg.EcSetSlavePortWiringCheckEnable(" + pos + ",1)");
     for (const auto &entry : profile.entries) {
-      if (!validEntryName(entry.name) || !validEntryName(entry.alias) || entry.type != "B1" ||
-          (profile.direction != "input" && profile.direction != "output"))
+      if (!validEntryName(entry.name) || (!entry.alias.empty() && !validEntryName(entry.alias)) || entry.type != "B1" ||
+          (entry.direction != "input" && entry.direction != "output"))
         throw std::runtime_error("Unsupported or invalid PDO mapping");
       plan.push_back("Cfg.EcAddEntryDT(" + identity + "," +
-        (profile.direction == "output" ? "1" : "2") + "," +
-        std::to_string(profile.syncManager) + "," + hexField(entry.pdo) + "," +
+        (entry.direction == "output" ? "1" : "2") + "," +
+        std::to_string(entry.syncManager) + "," + hexField(entry.pdo) + "," +
         hexField(entry.index) + "," + hexField(entry.subindex) + "," +
         entry.type + "," + entry.name + ")");
-      plan.push_back("Cfg.EcAddEntryAlias(" + pos + "," + entry.name + "," + entry.alias + ")");
+      if (!entry.alias.empty())
+        plan.push_back("Cfg.EcAddEntryAlias(" + pos + "," + entry.name + "," + entry.alias + ")");
+      for (const auto &alias : entry.extraAliases) {
+        if (!validEntryName(alias)) throw std::runtime_error("Invalid PDO alias");
+        plan.push_back("Cfg.EcAddEntryAlias(" + pos + "," + entry.name + "," + alias + ")");
+      }
     }
   }
   plan.push_back("Cfg.EcApplyConfig(1)");
