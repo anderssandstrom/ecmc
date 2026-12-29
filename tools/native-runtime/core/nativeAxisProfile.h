@@ -46,4 +46,36 @@ inline StepperAxisProfile parseStepperAxisProfile(const YAML::Node &root) {
     throw std::runtime_error("Invalid EL7041 axis profile");
   return profile;
 }
+struct ResolvedStepperAxis {
+  std::string control, status, setpoint, position, encoderControl, encoderStatus;
+  std::string enable, enabled, reduceTorque, forward, backward;
+};
+inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
+    const Topology &topology, const HardwareCatalog &catalog, const std::string &device) {
+  const auto devices = indexDevices(topology);
+  const auto address = resolveDevice(devices, device);
+  const auto master = std::find_if(topology.begin(), topology.end(),
+    [&address](const Master &m) { return m.id == address.master; });
+  if (master->slaves.at(address.position).profile != profile.hardwareType)
+    throw std::runtime_error("Axis profile hardware mismatch: " + device);
+  const auto index = indexPdos(topology, catalog);
+  const auto pdo = [&](const std::string &name, const std::string &direction,
+                       const std::string &type) {
+    return resolvePdo(index, device, name, direction, type).path();
+  };
+  const auto bit = [](const std::string &path, unsigned index) {
+    if (index >= 16) throw std::runtime_error("Axis bit outside PDO width");
+    return path + "." + std::to_string(index);
+  };
+  const auto control = pdo(profile.control, "output", "U16");
+  const auto status = pdo(profile.status, "input", "U16");
+  return {control, status, pdo(profile.setpoint, "output", "S16"),
+    pdo(profile.encoderPosition, "input", "U16"),
+    pdo(profile.encoderControl, "output", "U16"),
+    pdo(profile.encoderStatus, "input", "U16"),
+    bit(control, profile.enableBit), bit(status, profile.enabledBit),
+    bit(control, profile.reduceTorqueBit),
+    bit(pdo(profile.forward.entry, "input", "U16"), profile.forward.bit),
+    bit(pdo(profile.backward.entry, "input", "U16"), profile.backward.bit)};
+}
 }
