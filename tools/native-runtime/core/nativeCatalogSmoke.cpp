@@ -132,6 +132,17 @@ sdo: [{index: 0x8010, subindex: 1, type: U16, value: 2000}]
   try { planBus(driveBus, driveCatalog, {{"motor", motor}}); }
   catch (const std::runtime_error &) { incomplete = true; }
   CHECK(incomplete);
+  for (const auto invalid : {MotorSdo{0x8010,1,0}, MotorSdo{0x8010,2,2001},
+                              MotorSdo{0x8010,3,0}, MotorSdo{0x8010,4,0},
+                              MotorSdo{0x8010,6,0}}) {
+    auto badMotor = completeMotor;
+    for (auto &sdo : badMotor.sdo)
+      if (sdo.subindex == invalid.subindex) sdo = invalid;
+    bool electrical = false;
+    try { planBus(driveBus, driveCatalog, {{"motor", badMotor}}); }
+    catch (const std::runtime_error &) { electrical = true; }
+    CHECK(electrical);
+  }
   bool blocked = false;
   try { requireExecutableBus(driveBus, driveCatalog); }
   catch (const std::runtime_error &) { blocked = true; }
