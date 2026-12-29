@@ -38,14 +38,20 @@ inline System loadYaml(const std::string &path) {
       const auto slaves = master["slaves"];
       if (!slaves.IsSequence()) throw std::runtime_error("Expected slaves sequence");
       for (const auto &slave : slaves) {
-        checkKeys(slave, {"id", "name", "type", "motorProfile", "reset"});
+        checkKeys(slave, {"id", "name", "type", "motorProfile", "reset", "count"});
         if (slave["id"] && slave["id"].as<int>() != static_cast<int>(model.slaves.size()))
           throw std::runtime_error("Slave ID must match physical list position");
-        model.slaves.push_back({slave["name"].as<std::string>(), slave["type"].as<std::string>(),
+        const auto count = slave["count"] ? slave["count"].as<int>() : 1;
+        if (count < 1 || count > 65536 || model.slaves.size() + count > 65536 ||
+            (count > 1 && slave["name"]))
+          throw std::runtime_error("Invalid slave count or repeated named terminal");
+        for (int i = 0; i < count; ++i) {
+        model.slaves.push_back({slave["name"] ? slave["name"].as<std::string>() : std::string{}, slave["type"].as<std::string>(),
           slave["motorProfile"] ? slave["motorProfile"].as<std::string>() : std::string{},
           slave["reset"] ? slave["reset"].as<bool>() : false});
         if (slave["motorProfile"] && model.slaves.back().motorProfile.empty())
           throw std::runtime_error("Empty motor profile reference");
+        }
       }
       system.topology.push_back(std::move(model));
     }
