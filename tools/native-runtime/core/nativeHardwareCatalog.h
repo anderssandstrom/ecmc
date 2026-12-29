@@ -56,10 +56,43 @@ inline HardwareCatalog parseCatalog(const YAML::Node &root) {
   }
   return catalog;
 }
+// Transitional adapter for individual descriptions. Reject features that the
+// existing flat planner cannot yet represent rather than silently dropping them.
+inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
+  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "syncManagers"});
+  if (root["version"].as<int>() != 1) throw std::runtime_error("Unsupported catalog version");
+  const auto groups = root["syncManagers"];
+  if (!groups.IsSequence() || groups.size() > 1)
+    throw std::runtime_error("Expected at most one supported sync manager");
+  YAML::Node flat, profile, entries(YAML::NodeType::Sequence);
+  flat["version"] = 1;
+  profile["vendor"] = root["vendor"];
+  profile["product"] = root["product"];
+  if (root["portWiringCheck"]) profile["portWiringCheck"] = root["portWiringCheck"];
+  for (const auto &group : groups) {
+    checkKeys(group, {"id", "direction", "entries"});
+    profile["syncManager"] = group["id"];
+    profile["direction"] = group["direction"];
+    if (!group["entries"].IsSequence()) throw std::runtime_error("Expected entries sequence");
+    for (const auto &entry : group["entries"]) {
+      checkKeys(entry, {"name", "aliases", "pdo", "index", "subindex", "type"});
+      const auto aliases = entry["aliases"];
+      if (!aliases.IsSequence() || aliases.size() != 1)
+        throw std::runtime_error("Expected exactly one supported PDO alias");
+      YAML::Node p;
+      for (const auto *key : {"name", "pdo", "index", "subindex", "type"}) p[key] = entry[key];
+      p["alias"] = aliases[0];
+      entries.push_back(p);
+    }
+  }
+  profile["entries"] = entries;
+  flat["profiles"][root["type"].as<std::string>()] = profile;
+  return parseCatalog(flat);
+}
 inline HardwareCatalog loadCatalog(const std::string &path) {
   const auto docs = YAML::LoadAllFromFile(path);
   if (docs.size() != 1) throw std::runtime_error("Expected one catalog document");
-  return parseCatalog(docs.front());
+  return docs.front()["type"] ? parseIndividualHardware(docs.front()) : parseCatalog(docs.front());
 }
 inline void validateProfiles(const Topology &topology, const HardwareCatalog &catalog) {
   indexDevices(topology);
