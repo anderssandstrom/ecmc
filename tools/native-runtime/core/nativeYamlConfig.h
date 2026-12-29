@@ -81,8 +81,8 @@ inline System loadYaml(const std::string &path) {
         axis["device"].as<std::string>(),
         trajectory["velocity"].as<double>(), trajectory["acceleration"].as<double>(),
         trajectory["deceleration"].as<double>(),
-        drive["numerator"].as<double>(), drive["denominator"].as<double>(),
-        encoder["numerator"].as<double>(), encoder["denominator"].as<double>(),
+        drive["numerator"].as<double>(), drive["denominator"] ? std::optional<double>{drive["denominator"].as<double>()} : std::nullopt,
+        encoder["numerator"].as<double>(), encoder["denominator"] ? std::optional<double>{encoder["denominator"].as<double>()} : std::nullopt,
         controller["Kp"].as<double>(), controller["Ki"].as<double>(), controller["Kd"].as<double>()});
       continue;
     }
