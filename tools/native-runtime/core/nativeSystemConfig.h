@@ -21,7 +21,7 @@ struct VirtualAxis {
 };
 struct PhysicalAxis {
   int id;
-  std::string name, profile, device;
+  std::string name, device;
   double velocity, acceleration, deceleration;
   double driveNumerator, driveDenominator;
   double encoderNumerator, encoderDenominator;
@@ -59,7 +59,7 @@ inline std::string validate(const System &system) {
   for (const auto &axis : system.physicalAxes) {
     if (axis.id < 1 || axis.id >= ECMC_MAX_AXES || !ids.insert(axis.id).second)
       return "Invalid or duplicate axis ID";
-    if (axis.name.empty() || axis.profile.empty() || axis.device.empty() ||
+    if (axis.name.empty() || axis.device.empty() ||
         !names.insert(axis.name).second)
       return "Invalid or duplicate physical axis identity";
     for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
