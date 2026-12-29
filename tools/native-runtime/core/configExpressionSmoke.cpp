@@ -11,7 +11,8 @@ int main() {
   }
   if (!ecmcEvaluateConfigExpression("2<3", value, error) || value != 1)
     return 2;
-  for (const auto& expression : {"unknown_symbol+1", "1/0", "1;2", ""})
+  for (const auto& expression : {"unknown_symbol+1", "1/0", ""})
     if (ecmcEvaluateConfigExpression(expression, value, error)) return 3;
+  if (!ecmcEvaluateConfigExpression("if(2>1){RESULT:=7;}else{RESULT:=0;};", value, error) || value != 7) return 4;
   return 0;
 }

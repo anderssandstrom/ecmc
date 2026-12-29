@@ -1,3 +1,4 @@
+#include "ecmcConfigExpression.h"
 /*************************************************************************\
 * Copyright (c) 2019 European Spallation Source ERIC
 * ecmc is distributed subject to a Software License Agreement found
@@ -2839,112 +2840,13 @@ static void initCallFunc_17(const iocshArgBuf *args) {
   ecmcReadParam(args[0].sval);
 }
 
-static const char *allowedSpecInt[] = {
-  "d", "i", "o", "u", "x", "l", "\0"
-};
-
-static const char *allowedSpecFloat[] = {
-  "a", "A", "e", "E", "f", "F", "g", "G", "\0"
-};
-
-int formatIsDouble(const char *format) {
-  if (!format) {
-    printf("Invalid or empty format string.\n");
-    return -1;
-  }
-
-  if (strlen(format) >= (ECMC_CMD_MAX_SINGLE_CMD_LENGTH - 1)) {
-    printf("Format string too long (max length %d).\n",
-           ECMC_CMD_MAX_SINGLE_CMD_LENGTH);
-    return -1;
-  }
-
-  const char *firstProcent = strchr(format, '%');
-
-  if (!firstProcent) {
-    return -1;
-  }
-
-  char flags[ECMC_CMD_MAX_SINGLE_CMD_LENGTH];
-  memset(flags, 0, sizeof(flags));
-  int nvals = sscanf(firstProcent, "%%%[0-9 | +-.#hl]", flags);
-
-  char specifiers[ECMC_CMD_MAX_SINGLE_CMD_LENGTH];
-  memset(specifiers, 0, sizeof(specifiers));
-  char *formatStart = (char *)firstProcent + strlen(flags) + 1;
-  nvals = sscanf(formatStart, "%s", specifiers);
-
-  if (nvals != 1) {
-    printf(
-      "Format string error. Could not determine specifier in string %s.\n",
-      specifiers);
-    return -1;
-  }
-
-  // Check specifiers for int
-  size_t i            = 0;
-  const char *element = allowedSpecInt[i];
-
-  while (element[0] != 0) {
-    if (strstr(specifiers, element)) {
-      return 0;
-    }
-    i++;
-    element = allowedSpecInt[i];
-  }
-
-  // Check specifiers for double
-  i       = 0;
-  element = allowedSpecFloat[i];
-
-  while (element[0] != 0) {
-    if (strstr(specifiers, element)) {
-      return 1;
-    }
-    i++;
-    element = allowedSpecFloat[i];
-  }
-
-  return -1; // invalid
-}
-
 asynStatus evalExprTK(const char *expression, double *result) {
-  // Evaluate expression
-  exprtkWrap *exprtk = new exprtkWrap();
-
-  if (!exprtk) {
-    printf("Failed allocation of exprtk expression parser.\n");
+  std::string error;
+  if (!expression || !result ||
+      !ecmcEvaluateConfigExpression(expression, *result, error)) {
+    printf("Failed evaluation of expression: %s.\n", error.c_str());
     return asynError;
   }
-  double resultDouble = 0;
-
-  exprtk->addVariable(ECMC_ENVSETCALC_RESULT_VAR, resultDouble);
-
-  std::string exprStr = "";
-
-  // Check if "RESULT" variable in str. If not then simple expression.. Add in beginning
-  if (strstr(expression, ECMC_ENVSETCALC_RESULT_VAR)) {
-    exprStr = expression;
-  } else {
-    exprStr  = ECMC_ENVSETCALC_RESULT_VAR;
-    exprStr += ":=";
-    exprStr += expression;
-  }
-
-  // Check if need to add ";" last
-  if (exprStr.c_str()[strlen(exprStr.c_str()) - 1] != ';') {
-    exprStr += ";";
-  }
-
-  if (exprtk->compile(exprStr)) {
-    printf("Failed compile of expression with error message: %s.\n",
-           exprtk->getParserError().c_str());
-    return asynError;
-  }
-  exprtk->refresh();
-  delete exprtk;  // not needed anymore (result in "resultDouble")
-
-  *result = resultDouble;
   return asynSuccess;
 }
 
@@ -3011,39 +2913,12 @@ int ecmcEpicsEnvSetCalc(const char *envVarName,
     return asynError;
   }
 
-  // Convert if int in format string
-  int  resultInt = round(resultDouble);
-  char buffer[ECMC_CMD_MAX_SINGLE_CMD_LENGTH];
-  unsigned int charCount = 0;
-  memset(buffer, 0, sizeof(buffer));
-
-  int isDouble = formatIsDouble(localFormat);
-
-  if (isDouble < 0) {
-    printf(
-      "Error: Failed to determine datatype from format. Invalid format string \"%s\".\n",
-      localFormat);
+  std::string formatted, error;
+  if (!ecmcFormatConfigResult(resultDouble, localFormat, formatted, error)) {
+    printf("Error: %s: %s\n", error.c_str(), localFormat);
     return asynError;
   }
-
-  if (isDouble) {
-    charCount = snprintf(buffer,
-                         sizeof(buffer),
-                         localFormat,
-                         resultDouble);
-  } else {
-    charCount = snprintf(buffer,
-                         sizeof(buffer),
-                         localFormat,
-                         resultInt);
-  }
-
-  if (charCount >= sizeof(buffer) - 1) {
-    printf("Write buffer size exceeded, format results in a too long string.\n");
-    return asynError;
-  }
-
-  epicsEnvSet(envVarName, buffer);
+  epicsEnvSet(envVarName, formatted.c_str());
   return asynSuccess;
 }
 

@@ -23,5 +23,11 @@ int main() {
       calls.back() != "Cfg.Test(3)") return 4;
   if (!interpreter.statement("ecmcEpicsEnvSetCalc(K,\"1\",\"%n\")").status ||
       !interpreter.statement("ecmcEpicsEnvSetCalc(K,\"1/0\")").status) return 5;
+  if (interpreter.statement("ecmcEpicsEnvSetCalc(K,\"2.6\")").status ||
+      interpreter.statement("ecmcConfigOrDie \"Cfg.Test(${K})\"").status ||
+      calls.back() != "Cfg.Test(3)") return 6;
+  if (interpreter.statement("ecmcEpicsEnvSetCalc(K,\"15\",\"0x%04x\")").status ||
+      interpreter.statement("ecmcConfigOrDie \"Cfg.Test(${K})\"").status ||
+      calls.back() != "Cfg.Test(0x000f)") return 7;
   return 0;
 }

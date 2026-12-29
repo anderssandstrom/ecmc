@@ -72,20 +72,9 @@ public:
       }
       double value;
       if (!ecmcEvaluateConfigExpression(expression, value, error)) return {1, error};
-      std::ostringstream stream;
-      stream.imbue(std::locale::classic());
-      if (format == "%d") {
-        if (value < std::numeric_limits<int>::min() || value > std::numeric_limits<int>::max())
-          return {1, "integer calculation out of range"};
-        stream << static_cast<int>(value);
-      } else if (format.empty() || format == "%g") {
-        stream << std::setprecision(format.empty() ? 17 : 6) << value;
-      } else if (format == "%f") {
-        stream << std::fixed << std::setprecision(6) << value;
-      } else {
-        return {1, "unsupported calculation format: " + format};
-      }
-      if (!macros_.set(key, stream.str())) return {1, "invalid calculation variable"};
+      std::string formatted;
+      if (!ecmcFormatConfigResult(value, format, formatted, error)) return {1, error};
+      if (!macros_.set(key, formatted)) return {1, "invalid calculation variable"};
       return {0, ""};
     }
     for (const std::string prefix : {"ecmcConfigOrDie ", "ecmcConfig "}) {
