@@ -1,6 +1,8 @@
 #include "nativePdoIndex.h"
 #include "nativeMotorProfile.h"
 #include "nativeAxisPlan.h"
+#include <chrono>
+#include <fstream>
 #include <cstdio>
 using namespace ecmcNativeConfig;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "Failed line %d\n", __LINE__); return 1; } } while (0)
@@ -222,6 +224,44 @@ syncManagers:
   try { planPhysicalAxisParameters(inherited, driveBus, axisHardware, profiles); }
   catch (const std::runtime_error &) { missingScale = true; }
   CHECK(missingScale);
+  // Exercise the existing profile grammar through the native adapter.
+  const auto profileDir = std::filesystem::temp_directory_path() /
+    ("ecmc-native-profile-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+  std::filesystem::create_directory(profileDir);
+  {
+    std::ofstream indexFile(profileDir / "hwProfiles.index");
+    indexFile << "EL7041 EL70xx\n";
+    std::ofstream profileFile(profileDir / "hwProfileEL70xx.profile");
+    profileFile << R"(channels=1
+[part=drive mode=CSV]
+supported=1
+TYPE=0
+CONTROL=@p@dc
+STATUS=@p@ds
+SETPOINT=@p@vel
+DENOM=32768
+ENABLE=0
+ENABLED=1
+REDUCE_TORQUE=2
+[part=encoder]
+supported=1
+TYPE=0
+BITS=16
+DENOM=12800
+POSITION=@p@pos
+[part=input]
+supported=1
+FORWARD=@p@ds.12
+BACKWARD=@p@ds.11
+)";
+  }
+  auto shared = resolveLegacyStepperProfile(profileDir.string(), "EL7041");
+  std::filesystem::remove_all(profileDir);
+  // Synthetic catalog uses short names for these two unused PDO fields.
+  shared.encoderControl = "ec";
+  shared.encoderStatus = "es";
+  CHECK(planPhysicalAxisParameters(inherited, driveBus, axisHardware, {{"EL7041", shared}}) ==
+        planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles));
   bool missingProfile = false;
   try { resolvePhysicalAxis(physical, driveBus, axisHardware, {}); }
   catch (const std::runtime_error &) { missingProfile = true; }
