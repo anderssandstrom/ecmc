@@ -27,3 +27,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - Shared C++ startup execution adapter added in devEcmcSup/com/ecmcConfigExecution.h; returns status and response separately, rejects malformed single-command inputs and parser error responses. Native runner uses it. EPICS entry point not yet connected; CI pending. No new Python or RT changes.
 
 - Added C++ configuration expression helper using existing pinned exprtkWrap (no new expression engine, no file IO or PLC functions). Added native CTest arithmetic/comparison/error coverage. Not yet wired to macro interpreter; string pattern and IOC formatting parity pending. CI pending.
+
+- Added C++ local macro context, default/nested/calculated substitutions via existing ExprTk, bounded expansion and CTest coverage. Not yet connected to startup statements or script inclusion; process environment import/export policy pending. CI pending.
