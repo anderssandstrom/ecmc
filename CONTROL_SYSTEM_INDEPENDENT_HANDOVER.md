@@ -53,3 +53,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - CI 52508626291 OPC UA passed, native CTest passed, actual ECB axis configuration advanced to line 55 then failed because runner compared 18 characters against 19-character ecmcEpicsEnvSetCalc prefix, routing calculation to raw parser (131131). Fixed using rfind prefix check; regression CI 52508626092 passed. EPICS still building. Re-run pending.
 
 - CI 52510014996 native CTest and OPC UA passed, hardware-free 52510014997 passed. ECB axis execution advanced to line 58, failed 0x20033 on inner double-quote delimiters in generated LinkEcEntryToObject. Native interpreter now removes balanced double-quote delimiters like IOC shell concatenation; regression covers actual generated link and unbalanced quotes. General escaped literal quote semantics not yet qualified. CI pending.
+
+- Qualification of 6292b6a: all jobs passed (52511024281 EPICS/native/OPC UA, 52511024338 GCC). Actual unfiltered ECB virtual axis config executes successfully. Next increment appends @start/@stop to integration fixture, with 30-second timeout, to verify RT lifecycle. No motion assertions yet; CI pending.
