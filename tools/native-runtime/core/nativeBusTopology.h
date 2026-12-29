@@ -9,6 +9,7 @@ namespace ecmcNativeConfig {
 struct Slave {
   std::string name;
   std::string profile;
+  std::string motorProfile;
 };
 struct Master {
   int id;
