@@ -144,7 +144,20 @@ int main(int argc, char **argv) {
     try {
       const auto system = ecmcNativeConfig::loadYaml(argv[1]);
       const auto hardware = ecmcNativeConfig::loadCatalog(argv[3]);
-      const auto profiles = ecmcNativeConfig::loadAxisProfiles(argv[4]);
+      ecmcNativeConfig::AxisProfileCatalog profiles;
+      if (std::filesystem::exists(std::filesystem::path(argv[4]) / "hwProfiles.index")) {
+        const auto devices = ecmcNativeConfig::indexDevices(system.topology);
+        for (const auto &axis : system.physicalAxes) {
+          const auto address = ecmcNativeConfig::resolveDevice(devices, axis.device);
+          const auto master = std::find_if(system.topology.begin(), system.topology.end(),
+            [&address](const auto &m) { return m.id == address.master; });
+          const auto &type = master->slaves.at(address.position).profile;
+          if (!profiles.count(type))
+            profiles.emplace(type, ecmcNativeConfig::resolveLegacyStepperProfile(argv[4], type));
+        }
+      } else {
+        profiles = ecmcNativeConfig::loadAxisProfiles(argv[4]);
+      }
       const auto motors = argc == 6 ? ecmcNativeConfig::loadMotorCatalog(argv[5]) : ecmcNativeConfig::MotorCatalog{};
       if (argc == 6) ecmcNativeConfig::validateMotorBindings(system.topology, motors);
       ecmcNativeConfig::resolveSignals(system, hardware);
