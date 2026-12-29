@@ -52,6 +52,10 @@ inline std::string configure(const System &system) {
     const auto id = std::to_string(axis.id);
     const std::vector<std::string> commands{
       "Cfg.CreateAxis(" + id + ",2)",
+      "Cfg.SetAxisLimitSwitchBwdPLCOverride(" + id + ",1)",
+      "Cfg.SetAxisLimitSwitchFwdPLCOverride(" + id + ",1)",
+      "Cfg.SetAxisHomeSwitchPLCOverride(" + id + ",1)",
+      "Cfg.SetAxisEncSourceType(" + id + ",1)",
       "Cfg.SetAxisVel(" + id + "," + number(axis.velocity) + ")",
       "Cfg.SetAxisAcc(" + id + "," + number(axis.acceleration) + ")",
       "Cfg.SetAxisDec(" + id + "," + number(axis.deceleration) + ")"
