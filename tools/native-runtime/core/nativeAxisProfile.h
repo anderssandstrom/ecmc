@@ -1,5 +1,6 @@
 #pragma once
 #include "nativePdoIndex.h"
+#include "sharedHardwareProfile.h"
 
 namespace ecmcNativeConfig {
 struct AxisBitMapping {
@@ -87,6 +88,39 @@ inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
     bit(control, profile.reduceTorqueBit),
     bit(pdo(profile.forward.entry, "input", "U16"), profile.forward.bit),
     bit(pdo(profile.backward.entry, "input", "U16"), profile.backward.bit)};
+}
+// Adapt the existing ecmccfg profile fields to the currently supported EL7041
+// offline planner. PDO paths are validated again against the native catalog.
+inline StepperAxisProfile resolveLegacyStepperProfile(const std::string &directory,
+    const std::string &type) {
+  const hwProfile::Fields caps{};
+  const auto drive = hwProfile::resolve(directory,type,type,0,0,1,"drive","CSV","openloop",false,caps);
+  const auto encoder = hwProfile::resolve(directory,type,type,0,0,1,"encoder","CSV","openloop",false,caps);
+  const auto input = hwProfile::resolve(directory,type,type,0,0,1,"input","CSV","openloop",false,caps);
+  const auto entry = [](const std::string &path) {
+    const std::string prefix = "ec0.s0.";
+    if (path.compare(0,prefix.size(),prefix) != 0)
+      throw std::runtime_error("Unexpected shared profile PDO path");
+    return path.substr(prefix.size());
+  };
+  const auto limit = [&entry](const std::string &path) {
+    const auto value = entry(path);
+    const auto dot = value.rfind('.');
+    if (dot == std::string::npos) throw std::runtime_error("Missing limit bit");
+    return AxisBitMapping{value.substr(0,dot),static_cast<unsigned>(std::stoul(value.substr(dot+1)))};
+  };
+  if (type != "EL7041" || drive.at("TYPE") != "0" || encoder.at("TYPE") != "0")
+    throw std::runtime_error("Shared profile adapter currently supports EL7041 CSV only");
+  StepperAxisProfile result{type,type,entry(drive.at("CONTROL")),entry(drive.at("STATUS")),
+    entry(drive.at("SETPOINT")),static_cast<unsigned>(std::stoul(drive.at("ENABLE"))),
+    static_cast<unsigned>(std::stoul(drive.at("ENABLED"))),
+    static_cast<unsigned>(std::stoul(drive.at("REDUCE_TORQUE"))),
+    entry(encoder.at("POSITION")),"encoderControl01","encoderStatus01",
+    static_cast<unsigned>(std::stoul(encoder.at("BITS"))),
+    limit(input.at("FORWARD")),limit(input.at("BACKWARD"))};
+  result.driveDenominator = std::stod(drive.at("DENOM"));
+  result.encoderDenominator = std::stod(encoder.at("DENOM"));
+  return result;
 }
 using AxisProfileCatalog = std::map<std::string, StepperAxisProfile>;
 inline AxisProfileCatalog loadAxisProfiles(const std::string &path) {
