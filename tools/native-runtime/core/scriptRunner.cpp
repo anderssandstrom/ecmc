@@ -35,6 +35,7 @@ static int run(const char *path, bool opcua, bool readOnly, bool check, const ch
         if (system.topology.empty()) throw std::runtime_error("No EtherCAT topology");
         const auto catalog = ecmcNativeConfig::loadCatalog(catalogPath);
         ecmcNativeConfig::resolveSignals(system, catalog);
+        ecmcNativeConfig::requireExecutableBus(system.topology, catalog);
         busPlan = ecmcNativeConfig::planBus(system.topology, catalog);
         system.signals.clear(); // Declarations validated; no runtime consumers yet.
         system.topology.clear(); // Bus handled by the separately validated plan.
