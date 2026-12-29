@@ -54,7 +54,7 @@ static int run(const char *path) {
         std::strncmp(output.buffer, "OK", 2)) return 36;
   }
   std::string fixturePath(path);
-  char limits[] = "ax1.mon.lowlim:=global.buffer[0]>=0; ax1.mon.highlim:=global.buffer[0]>=0; ax1.enc.actpos:=ax1.traj.setpos; ds1.append:=123; ds2.append:=counter; ds3.append:=counter;";
+  char limits[] = "ax1.mon.lowlim:=global.buffer[0]>=0; ax1.mon.highlim:=global.buffer[0]>=0; ax1.enc.actpos:=ax1.traj.setpos; ds1.append:=123; ds2.append:=static.counter; ds3.append:=static.counter;";
   if (loadPLCFile(0, fixturePath.data()) || appendPLCExpr(0, limits) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
   // Explicit read-only fixture; PLC counter itself is writable by design.
