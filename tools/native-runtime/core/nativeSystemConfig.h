@@ -3,6 +3,7 @@
 #include "nativeBusTopology.h"
 #include "ecmcGlobalsExtern.h"
 #include <cmath>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -23,8 +24,10 @@ struct PhysicalAxis {
   int id;
   std::string name, device;
   double velocity, acceleration, deceleration;
-  double driveNumerator, driveDenominator;
-  double encoderNumerator, encoderDenominator;
+  double driveNumerator;
+  std::optional<double> driveDenominator;
+  double encoderNumerator;
+  std::optional<double> encoderDenominator;
   double kp, ki, kd;
 };
 struct Signal {
@@ -65,8 +68,10 @@ inline std::string validate(const System &system) {
     for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
       if (!std::isfinite(value) || value <= 0)
         return "Trajectory parameters must be finite and positive";
-    for (double value : {axis.driveNumerator, axis.driveDenominator,
-                         axis.encoderNumerator, axis.encoderDenominator})
+    for (const auto &denominator : {axis.driveDenominator, axis.encoderDenominator})
+      if (denominator && (!std::isfinite(*denominator) || *denominator == 0))
+        return "Axis denominator must be finite and nonzero";
+    for (double value : {axis.driveNumerator, axis.encoderNumerator})
       if (!std::isfinite(value) || value == 0)
         return "Axis scaling must be finite and nonzero";
     for (double value : {axis.kp, axis.ki, axis.kd})
