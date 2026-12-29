@@ -1,4 +1,4 @@
-#include "nativeBusPlan.h"
+#include "nativePdoIndex.h"
 #include <cstdio>
 using namespace ecmcNativeConfig;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "Failed line %d\n", __LINE__); return 1; } } while (0)
@@ -30,6 +30,21 @@ profiles:
     "Cfg.EcApplyConfig(1)"
   };
   CHECK(plan == expected);
+  const auto index = indexPdos({{0, {{"coupler", "EK1100"}, {"outputs", "EL2008"}}}}, catalog);
+  CHECK(resolvePdo(index, "outputs", "BO01", "output", "B1").path() == "ec0.s1.binaryOutput01");
+  CHECK(resolvePdo(index, "outputs", "binaryOutput01", "output", "B1").path() == "ec0.s1.binaryOutput01");
+  const auto moved = indexPdos({{0, {{"outputs", "EL2008"}}}}, catalog);
+  CHECK(resolvePdo(moved, "outputs", "BO01", "output", "B1").path() == "ec0.s0.binaryOutput01");
+  for (const auto &entry : {"missing", "BO01"}) {
+    bool failed = false;
+    try { resolvePdo(index, "outputs", entry, "input", "B1"); }
+    catch (const std::runtime_error &) { failed = true; }
+    CHECK(failed);
+  }
+  bool wrongType = false;
+  try { resolvePdo(index, "outputs", "BO01", "output", "U16"); }
+  catch (const std::runtime_error &) { wrongType = true; }
+  CHECK(wrongType);
   bool rejected = false;
   try { validateProfiles({{0, {{"missing", "unknown"}}}}, catalog); }
   catch (const std::runtime_error &) { rejected = true; }
