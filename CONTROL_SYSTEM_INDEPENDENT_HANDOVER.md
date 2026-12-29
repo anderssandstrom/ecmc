@@ -1,3 +1,6 @@
+## Native YAML OPC UA motion qualification
+Existing comprehensive TCP motion/PLC/storage test now accepts native YAML axis creation in addition to legacy ECB and direct commands. Added separate CTest native_opcua_yaml_motion, preserving previous tests. Test still injects simulated feedback/limits, PLC and storage fixtures and overrides motion command parameters; not yet full YAML-only system or runner process qualification. Commits 379d072, 299f92b. Prior CI 52576200769 pending, 52576200687 in progress; new CI unverified. Next named EtherCAT model and native hardware profiles, after full build verification. No RT changes.
+
 ## Standalone lifecycle qualification increment
 Added CTest process integration for YAML startup, SIGTERM and SIGINT, bounded shutdown and exit status; documented local yaml-cpp dependency and CLI. Commits f64e715, 277f6a9, 1a95cb8. Previous full CI 52576027674 pending and hardware-free 52576027729 in progress when checked. New tests not yet executed. Next verify native builds, qualify YAML OPC UA motion and design named EtherCAT device model. No RT or EPICS changes.
 
