@@ -2,6 +2,8 @@
 #include "nativeYamlConfig.h"
 #include <cstdint>
 #include <map>
+#include <filesystem>
+#include <algorithm>
 
 namespace ecmcNativeConfig {
 struct PdoEntry {
@@ -89,10 +91,30 @@ inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
   flat["profiles"][root["type"].as<std::string>()] = profile;
   return parseCatalog(flat);
 }
-inline HardwareCatalog loadCatalog(const std::string &path) {
+inline HardwareCatalog loadCatalogFile(const std::string &path) {
   const auto docs = YAML::LoadAllFromFile(path);
   if (docs.size() != 1) throw std::runtime_error("Expected one catalog document");
   return docs.front()["type"] ? parseIndividualHardware(docs.front()) : parseCatalog(docs.front());
+}
+inline HardwareCatalog loadCatalog(const std::string &path) {
+  namespace fs = std::filesystem;
+  if (!fs::is_directory(path)) return loadCatalogFile(path);
+  std::vector<fs::path> files;
+  for (const auto &entry : fs::directory_iterator(path)) {
+    if (entry.is_regular_file() &&
+        (entry.path().extension() == ".yaml" || entry.path().extension() == ".yml"))
+      files.push_back(entry.path());
+  }
+  std::sort(files.begin(), files.end());
+  if (files.empty()) throw std::runtime_error("Empty hardware catalog directory");
+  HardwareCatalog result;
+  for (const auto &file : files) {
+    for (const auto &item : loadCatalogFile(file.string())) {
+      if (!result.emplace(item.first, item.second).second)
+        throw std::runtime_error("Duplicate hardware profile: " + item.first);
+    }
+  }
+  return result;
 }
 inline void validateProfiles(const Topology &topology, const HardwareCatalog &catalog) {
   indexDevices(topology);
