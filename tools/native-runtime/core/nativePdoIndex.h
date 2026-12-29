@@ -40,4 +40,15 @@ inline ResolvedPdo resolvePdo(const PdoIndex &index, const std::string &device,
     throw std::runtime_error("PDO direction or type mismatch: " + device + "." + entry);
   return found->second;
 }
+inline std::map<std::string, ResolvedPdo> resolveSignals(const System &system,
+                                                        const HardwareCatalog &catalog) {
+  const auto error = validate(system);
+  if (!error.empty()) throw std::runtime_error(error);
+  const auto index = indexPdos(system.topology, catalog);
+  std::map<std::string, ResolvedPdo> result;
+  for (const auto &signal : system.signals)
+    result.emplace(signal.name, resolvePdo(index, signal.device, signal.entry,
+                                          signal.direction, signal.type));
+  return result;
+}
 }
