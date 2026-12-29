@@ -3,6 +3,7 @@
 #include "ecmcConfigMacros.h"
 #include "ecmcConfigExecution.h"
 #include <functional>
+#include <algorithm>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -163,7 +164,13 @@ public:
       auto cmd = trim(line.substr(prefix.size()));
       if (cmd.size() < 2 || cmd.front() != '"' || cmd.back() != '"')
         return {1, "expected quoted ECMC command"};
-      auto result = execute_(cmd.substr(1, cmd.size() - 2));
+      // IOC shell concatenates adjacent quoted/unquoted segments and
+      // removes their double-quote delimiters before calling ecmcConfig.
+      // Generated link commands rely on this legacy syntax.
+      if (std::count(cmd.begin(), cmd.end(), '"') % 2)
+        return {1, "unbalanced ECMC command quotes"};
+      cmd.erase(std::remove(cmd.begin(), cmd.end(), '"'), cmd.end());
+      auto result = execute_(cmd);
       macros_.unset("ECMC_CONFIG_RETURN_VAL");
       if (!result.status && result.response != "OK")
         if (!macros_.set("ECMC_CONFIG_RETURN_VAL", result.response))

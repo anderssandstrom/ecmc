@@ -51,3 +51,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - Native configuration logging emits severity/message to host output, and active ecmcExit aborts startup with nonzero status (deliberate native difference from legacy IOC exit success). Tests cover warning with comma, malformed log, exit and skipped exit. No RT logging changes. CI pending.
 
 - CI 52508626291 OPC UA passed, native CTest passed, actual ECB axis configuration advanced to line 55 then failed because runner compared 18 characters against 19-character ecmcEpicsEnvSetCalc prefix, routing calculation to raw parser (131131). Fixed using rfind prefix check; regression CI 52508626092 passed. EPICS still building. Re-run pending.
+
+- CI 52510014996 native CTest and OPC UA passed, hardware-free 52510014997 passed. ECB axis execution advanced to line 58, failed 0x20033 on inner double-quote delimiters in generated LinkEcEntryToObject. Native interpreter now removes balanced double-quote delimiters like IOC shell concatenation; regression covers actual generated link and unbalanced quotes. General escaped literal quote semantics not yet qualified. CI pending.

@@ -58,5 +58,8 @@ int main() {
   if (interpreter.statement("ecmcIf(0)").status ||
       interpreter.statement("${IF_TRUE}ecmcExit").status ||
       interpreter.statement("ecmcEndIf()").status) return 15;
+  if (interpreter.statement("ecmcConfigOrDie \"Cfg.LinkEcEntryToObject(ec0.s-1.ONE.0,\"ax1.mon.highlim\")\"").status ||
+      calls.back() != "Cfg.LinkEcEntryToObject(ec0.s-1.ONE.0,ax1.mon.highlim)") return 16;
+  if (!interpreter.statement("ecmcConfigOrDie \"Cfg.Test(\"x)\"").status) return 17;
   return 0;
 }
