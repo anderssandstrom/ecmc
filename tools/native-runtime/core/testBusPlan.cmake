@@ -1,6 +1,6 @@
 set(system "${CMAKE_CURRENT_BINARY_DIR}/bus-plan-system.yaml")
 set(catalog "${CMAKE_CURRENT_BINARY_DIR}/bus-plan-catalog.yaml")
-file(WRITE "${system}" "version: 1\naxes: []\nethercat: {masters: [{id: 0, slaves: [{name: coupler, profile: EK1100}]}]}\n")
+file(WRITE "${system}" "version: 1\naxes: []\nethercat: {masters: [{id: 0, slaves: [{id: 0, name: coupler, type: EK1100}]}]}\n")
 file(WRITE "${catalog}" "version: 1\nprofiles: {EK1100: {vendor: 2, product: 0x044c2c52, portWiringCheck: true, entries: []}}\n")
 execute_process(COMMAND "${RUNNER}" "${system}" --plan-bus "${catalog}" RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 5)
 if(NOT status STREQUAL "0" OR NOT output MATCHES "Cfg\\.EcApplyConfig\\(1\\)")
@@ -23,7 +23,7 @@ profiles:
     syncManager: 0
     entries: [{name: binaryOutput01, alias: BO01, pdo: 0x1600, index: 0x7000, subindex: 1, type: B1}]
 ]=])
-set(base "version: 1\naxes: []\nethercat: {masters: [{id: 0, slaves: [{name: outputs, profile: EL2008}]}]}\n")
+set(base "version: 1\naxes: []\nethercat: {masters: [{id: 0, slaves: [{name: outputs, type: EL2008}]}]}\n")
 file(WRITE "${system}" "${base}signals: [{name: enable, device: outputs, entry: BO01, direction: output, type: B1}]\n")
 execute_process(COMMAND "${RUNNER}" "${system}" --plan-bus "${catalog}" RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error TIMEOUT 5)
 if(NOT status STREQUAL "0" OR NOT output MATCHES "binaryOutput01")
