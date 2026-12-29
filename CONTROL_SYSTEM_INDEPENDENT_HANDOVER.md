@@ -1,3 +1,6 @@
+## Native hardware catalog loader
+Added typed YAML catalog parser with strict keys, numeric bounds, PDO name/alias uniqueness, B1-only initial support and topology profile lookup. Standalone CTest uses inline EK1100/EL2008 fixture. Commits 54103a5, da016ba, c98e3f3. Previous full CI 52578473289 pending, hardware-free 52578473477 in progress. New tests unverified. Catalog not yet wired into runner; physical execution remains rejected. Next parity against actual ecmccfg catalog and legacy commands, then execution.
+
 ## Native topology YAML and catalog increment
 ECMC parses optional ethercat.masters/slaves with named profiles, validates topology, rejects physical startup explicitly until execution exists (ca8ad98, d86bd4e, 9297a9a). ecmccfg adds experimental hardware/native/profiles.yaml with EK1100 and EL2008 declarative mappings copied from existing scripts (71f951e). No legacy changes. Catalog parity test and loader still needed; avoid maintaining duplicate mappings long-term. Next verify actual core APIs and master bounds, implement catalog validation and mapping parity, then bus execution with verification. CI not checked for these commits.
 
