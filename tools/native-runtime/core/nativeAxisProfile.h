@@ -78,4 +78,36 @@ inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
     bit(pdo(profile.forward.entry, "input", "U16"), profile.forward.bit),
     bit(pdo(profile.backward.entry, "input", "U16"), profile.backward.bit)};
 }
+using AxisProfileCatalog = std::map<std::string, StepperAxisProfile>;
+inline AxisProfileCatalog loadAxisProfiles(const std::string &path) {
+  AxisProfileCatalog result;
+  const auto add = [&result](const std::filesystem::path &file) {
+    const auto docs = YAML::LoadAllFromFile(file.string());
+    if (docs.size() != 1) throw std::runtime_error("Expected one axis profile document");
+    auto profile = parseStepperAxisProfile(docs.front());
+    const auto type = profile.hardwareType;
+    if (!result.emplace(type, std::move(profile)).second)
+      throw std::runtime_error("Duplicate default axis mapping for " + type);
+  };
+  if (std::filesystem::is_directory(path)) {
+    for (const auto &file : std::filesystem::directory_iterator(path))
+      if (file.is_regular_file() &&
+          (file.path().extension() == ".yaml" || file.path().extension() == ".yml"))
+        add(file.path());
+  } else add(path);
+  if (result.empty()) throw std::runtime_error("Empty axis profile catalog");
+  return result;
+}
+inline ResolvedStepperAxis resolvePhysicalAxis(const PhysicalAxis &axis,
+    const Topology &topology, const HardwareCatalog &hardware,
+    const AxisProfileCatalog &profiles) {
+  const auto address = resolveDevice(indexDevices(topology), axis.device);
+  const auto master = std::find_if(topology.begin(), topology.end(),
+    [&address](const Master &m) { return m.id == address.master; });
+  const auto &type = master->slaves.at(address.position).profile;
+  const auto profile = profiles.find(type);
+  if (profile == profiles.end())
+    throw std::runtime_error("No default axis mapping for " + type);
+  return resolveStepperAxis(profile->second, topology, hardware, axis.device);
+}
 }
