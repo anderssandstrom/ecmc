@@ -2,6 +2,8 @@
 #include "opcUaLimits.h"
 #include <open62541/client_subscriptions.h>
 #include "ecmcNativePort.h"
+#include "ecmcConfigInterpreter.h"
+#include <fstream>
 #include "ecmcCom.h"
 #include "ecmcCmdParser.h"
 #include "ecmcPLC.h"
@@ -19,7 +21,7 @@
 #include <string>
 #include <cmath>
 
-static int run(const char *path) {
+static int run(const char *path, const char *axisConfig) {
   auto *port = new ecmcNativePort;
   if (ecmcInit(port)) return 1;
   ecmcOutputBufferType output{};
@@ -39,7 +41,24 @@ static int run(const char *path) {
   output = {};
   output.bufferSize = sizeof(output.buffer);
   cmd = "Cfg.CreateAxis(1,2)";
-  if (ecmcCmdParser(cmd, std::strlen(cmd), &output) || std::strncmp(output.buffer, "OK", 2)) return 31;
+  if (axisConfig) {
+    std::ifstream input(axisConfig);
+    if (!input) return 31;
+    ecmcConfigInterpreter interpreter;
+    std::string line;
+    unsigned number = 0;
+    while (std::getline(input, line)) {
+      ++number;
+      const auto result = interpreter.statement(line);
+      if (result.status) {
+        std::fprintf(stderr, "ECB axis config line %u: %s: %s\n",
+                     number, line.c_str(), result.response.c_str());
+        return 31;
+      }
+    }
+    if (input.bad()) return 31;
+  } else if (ecmcCmdParser(cmd, std::strlen(cmd), &output) ||
+             std::strncmp(output.buffer, "OK", 2)) return 31;
   // Hardware-free virtual axis: explicitly configure simulated limit sources.
   for (const char *cfg : {"Cfg.SetAxisLimitSwitchBwdPLCOverride(1,1)",
                           "Cfg.SetAxisLimitSwitchFwdPLCOverride(1,1)",
@@ -449,8 +468,8 @@ static int run(const char *path) {
   return result;
 }
 int main(int argc, char **argv) {
-  if (argc != 2) return 30;
-  const int result = run(argv[1]);
+  if (argc != 2 && argc != 3) return 30;
+  const int result = run(argv[1], argc == 3 ? argv[2] : nullptr);
   if (result) std::fprintf(stderr, "OPC UA TCP smoke failed: %d\n", result);
   std::fflush(nullptr);
   std::_Exit(result);

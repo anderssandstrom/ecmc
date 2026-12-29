@@ -37,7 +37,11 @@ grep -F 'Cfg.CreateAxis(' "$tmp/axis.cmd"
 {
   printf '%s\n' 'epicsEnvSet(ECMC_EC_SAMPLE_RATE,1000)'
   cat "$tmp/axis.cmd"
-  printf '\n%s\n' '@start' '@stop'
 } > "$tmp/startup.cmd"
 cat "$tmp/startup.cmd"
-timeout 30s "$runner" "$tmp/startup.cmd"
+if [[ $# -ge 5 ]]; then
+  timeout 60s "$4" "$5" "$tmp/startup.cmd"
+else
+  printf '\n%s\n' '@start' '@stop' >> "$tmp/startup.cmd"
+  timeout 30s "$runner" "$tmp/startup.cmd"
+fi
