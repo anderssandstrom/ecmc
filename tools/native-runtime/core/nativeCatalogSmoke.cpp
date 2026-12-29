@@ -190,6 +190,21 @@ syncManagers:
   CHECK(resolved.enable == "ec0.s0.dc.0");
   CHECK(resolved.forward == "ec0.s0.ds.12");
   CHECK(resolved.setpoint == "ec0.s0.vel");
+  const PhysicalAxis physical{1, "rotation", "drive", 500, 2000, 2000,
+                              3600, 32768, 360, 12800, 10, 0.2, 0};
+  const AxisProfileCatalog profiles{{"EL7041", axisProfile}};
+  CHECK(resolvePhysicalAxis(physical, driveBus, axisHardware, profiles).forward ==
+        resolved.forward);
+  bool missingProfile = false;
+  try { resolvePhysicalAxis(physical, driveBus, axisHardware, {}); }
+  catch (const std::runtime_error &) { missingProfile = true; }
+  CHECK(missingProfile);
+  auto unknownDevice = physical;
+  unknownDevice.device = "missing";
+  bool missingDevice = false;
+  try { resolvePhysicalAxis(unknownDevice, driveBus, axisHardware, profiles); }
+  catch (const std::runtime_error &) { missingDevice = true; }
+  CHECK(missingDevice);
   auto invalidAxis = axisProfile;
   invalidAxis.setpoint = "dc";
   bool badAxis = false;
