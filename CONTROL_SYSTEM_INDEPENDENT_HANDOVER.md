@@ -25,3 +25,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - Native runner now uses existing trusted local motorHandleOneArg for single startup commands, retaining restricted parser for legacy semicolon batches. Network API unchanged; runtime commands still rejected. CI pending. Next extract a shared C++ execution adapter with explicit query results and locate existing expression/conditional helpers (not in inspected core parser).
 
 - Shared C++ startup execution adapter added in devEcmcSup/com/ecmcConfigExecution.h; returns status and response separately, rejects malformed single-command inputs and parser error responses. Native runner uses it. EPICS entry point not yet connected; CI pending. No new Python or RT changes.
+
+- Added C++ configuration expression helper using existing pinned exprtkWrap (no new expression engine, no file IO or PLC functions). Added native CTest arithmetic/comparison/error coverage. Not yet wired to macro interpreter; string pattern and IOC formatting parity pending. CI pending.
