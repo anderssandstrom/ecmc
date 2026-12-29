@@ -1,0 +1,22 @@
+#include "ecmcConfigInterpreter.h"
+#include <vector>
+int main() {
+  std::vector<std::string> calls;
+  ecmcConfigInterpreter interpreter([&](const std::string& cmd) {
+    calls.push_back(cmd);
+    return ecmcConfigResult{0, cmd == "GetAxisGroupIndexByName(g)" ? "3" : "OK"};
+  });
+  for (const auto& line : {
+      "epicsEnvSet(AX,${${AX=-1}+1})",
+      "ecmcConfigOrDie \"Cfg.CreateAxis(${AX},2)\"",
+      "ecmcConfig \"GetAxisGroupIndexByName(g)\"",
+      "epicsEnvSet(GRP,${ECMC_CONFIG_RETURN_VAL})",
+      "ecmcConfigOrDie \"Cfg.Test(${GRP})\"",
+      "epicsEnvUnset(GRP)"})
+    if (interpreter.statement(line).status) return 1;
+  if (calls != std::vector<std::string>{"Cfg.CreateAxis(0,2)",
+      "GetAxisGroupIndexByName(g)", "Cfg.Test(3)"}) return 2;
+  if (!interpreter.statement("ecmcConfigOrDie \"Cfg.Test(${GRP})\"").status ||
+      !interpreter.statement("dbLoadRecords(\"x\")").status) return 3;
+  return 0;
+}

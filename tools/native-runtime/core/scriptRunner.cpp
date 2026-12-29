@@ -2,6 +2,7 @@
 #include "ecmcCom.h"
 #include "ecmcCmdParser.h"
 #include "ecmcConfigExecution.h"
+#include "ecmcConfigInterpreter.h"
 #include "ecmcMainThread.h"
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +22,7 @@ static int run(const char *path, bool opcua, bool readOnly) {
   // Existing runtime workers and their port have process lifetime.
   auto *port = new ecmcNativePort;
   if (ecmcInit(port)) return 1;
+  ecmcConfigInterpreter interpreter;
   bool running = false;
   std::string line;
   unsigned number = 0;
@@ -44,7 +46,12 @@ static int run(const char *path, bool opcua, bool readOnly) {
       // First increment deliberately excludes live parser commands.
       result = 1;
     } else {
-      if (line.find(';') == std::string::npos) {
+      if (line.compare(0, 8, "epicsEnv") == 0 ||
+          line.compare(0, 10, "ecmcConfig") == 0) {
+        const auto execution = interpreter.statement(line);
+        result = execution.status;
+        if (!execution.response.empty()) std::cout << execution.response << '\n';
+      } else if (line.find(';') == std::string::npos) {
         const auto execution = ecmcExecuteConfigCommand(line);
         result = execution.status;
         std::cout << execution.response << '\n';

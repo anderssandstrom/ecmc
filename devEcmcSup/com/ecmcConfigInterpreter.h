@@ -1,0 +1,68 @@
+#ifndef ECMC_CONFIG_INTERPRETER_H
+#define ECMC_CONFIG_INTERPRETER_H
+#include "ecmcConfigMacros.h"
+#include "ecmcConfigExecution.h"
+#include <functional>
+#include <utility>
+
+class ecmcConfigInterpreter {
+  ecmcConfigMacros macros_;
+  std::function<ecmcConfigResult(const std::string&)> execute_;
+  static std::string trim(const std::string& s) {
+    const auto first = s.find_first_not_of(" \t\r");
+    return first == std::string::npos ? "" :
+        s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
+  }
+  static bool argument(std::string& s) {
+    s = trim(s);
+    if (!s.empty() && (s.front() == '"' || s.front() == '\'')) {
+      if (s.size() < 2 || s.back() != s.front()) return false;
+      const char quote = s.front();
+      s = s.substr(1, s.size() - 2);
+      return s.find(quote) == std::string::npos;
+    }
+    return s.find_first_of(",()\"'") == std::string::npos;
+  }
+public:
+  explicit ecmcConfigInterpreter(
+      std::function<ecmcConfigResult(const std::string&)> execute =
+          ecmcExecuteConfigCommand) : execute_(std::move(execute)) {}
+  ecmcConfigMacros& macros() { return macros_; }
+
+  ecmcConfigResult statement(const std::string& source) {
+    std::string line = trim(source), error;
+    if (line.empty() || line.front() == '#') return {0, ""};
+    if (!macros_.expand(line, line, error)) return {1, error};
+    if (line.compare(0, 12, "epicsEnvSet(") == 0) {
+      if (line.back() != ')') return {1, "invalid epicsEnvSet"};
+      auto args = line.substr(12, line.size() - 13);
+      const auto comma = args.find(',');
+      if (comma == std::string::npos) return {1, "missing variable value"};
+      auto key = args.substr(0, comma), value = args.substr(comma + 1);
+      if (!argument(key) || !argument(value) || !macros_.set(key, value))
+        return {1, "invalid variable assignment"};
+      return {0, ""};
+    }
+    if (line.compare(0, 14, "epicsEnvUnset(") == 0) {
+      if (line.back() != ')') return {1, "invalid epicsEnvUnset"};
+      auto key = line.substr(14, line.size() - 15);
+      if (!argument(key) || key.empty()) return {1, "invalid variable name"};
+      macros_.unset(key);
+      return {0, ""};
+    }
+    for (const std::string prefix : {"ecmcConfigOrDie ", "ecmcConfig "}) {
+      if (line.compare(0, prefix.size(), prefix) != 0) continue;
+      auto cmd = trim(line.substr(prefix.size()));
+      if (cmd.size() < 2 || cmd.front() != '"' || cmd.back() != '"')
+        return {1, "expected quoted ECMC command"};
+      auto result = execute_(cmd.substr(1, cmd.size() - 2));
+      macros_.unset("ECMC_CONFIG_RETURN_VAL");
+      if (!result.status && result.response != "OK")
+        if (!macros_.set("ECMC_CONFIG_RETURN_VAL", result.response))
+          return {1, "invalid command response"};
+      return result;
+    }
+    return {1, "unsupported configuration statement: " + line};
+  }
+};
+#endif

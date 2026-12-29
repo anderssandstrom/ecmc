@@ -29,3 +29,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - Added C++ configuration expression helper using existing pinned exprtkWrap (no new expression engine, no file IO or PLC functions). Added native CTest arithmetic/comparison/error coverage. Not yet wired to macro interpreter; string pattern and IOC formatting parity pending. CI pending.
 
 - Added C++ local macro context, default/nested/calculated substitutions via existing ExprTk, bounded expansion and CTest coverage. Not yet connected to startup statements or script inclusion; process environment import/export policy pending. CI pending.
+
+- Sequential C++ interpreter supports epicsEnvSet/Unset and quoted ecmcConfig/OrDie, stores successful query response for subsequent macro expansion, rejects unsupported statements. Native runner dispatches these statements while preserving raw commands. Mock executor CTest added. Both command wrappers currently fail fast; exact IOC error/return semantics and conditional/calculation statements pending. CI pending.
