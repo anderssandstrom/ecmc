@@ -1,3 +1,6 @@
+## Named EtherCAT topology prototype
+Pure C++ startup model Master/Slave, global unique device names, ordered positions, multi-master address index and missing reference rejection. Independent of YAML, EPICS, hardware and RT. CTest covers insertion shifting addresses, duplicate names/master IDs and missing references. Commits a327a22, d44d3b5, dd55413. Prior hardware-free CI 52576375137 passed; full build 52576375042 in progress. New CI pending. No physical bus execution or YAML integration yet; next connect schema and design reusable native hardware profile catalog with actual core master bounds and hardware verification before applying bus. No EPICS changes.
+
 ## Native YAML OPC UA motion qualification
 Existing comprehensive TCP motion/PLC/storage test now accepts native YAML axis creation in addition to legacy ECB and direct commands. Added separate CTest native_opcua_yaml_motion, preserving previous tests. Test still injects simulated feedback/limits, PLC and storage fixtures and overrides motion command parameters; not yet full YAML-only system or runner process qualification. Commits 379d072, 299f92b. Prior CI 52576200769 pending, 52576200687 in progress; new CI unverified. Next named EtherCAT model and native hardware profiles, after full build verification. No RT changes.
 
