@@ -1,5 +1,7 @@
 #include "opcUaScalar.h"
 #include "ecmcNativePort.h"
+#include "ecmcEcMemMap.h"
+#include <cstring>
 #include <cstdint>
 #include <cstdio>
 
@@ -96,7 +98,36 @@ int main() {
         writable != 23) result = 12;
     UA_Server_delete(automatic);
   }
-  UA_Server_delete(server);
+  // Real memory-map objects, without a physical EtherCAT domain.
+  // Exercise the communication binding, not EtherCAT process-image timing.
+  {
+    ecmcEcMemMap input(&port, 0, 1, nullptr, nullptr, 4, EC_DIR_INPUT,
+                       ECMC_EC_U8, "ec0.memmap.input");
+    ecmcEcMemMap output(&port, 0, 1, nullptr, nullptr, 4, EC_DIR_OUTPUT,
+                        ECMC_EC_U8, "ec0.memmap.output");
+    uint8_t bytes[] = {0, 127, 128, 255};
+    size_t written = 0;
+    if (input.getErrorID() || output.getErrorID() ||
+        input.write(bytes, sizeof(bytes), &written) || written != sizeof(bytes)) result = 17;
+    char inName[] = "ec0.memmap.input", outName[] = "ec0.memmap.output";
+    auto inId = UA_NODEID_STRING(ns, inName), outId = UA_NODEID_STRING(ns, outName);
+    if (ecmcOpcUaAddScalar(server, ns, port, inName, true) ||
+        ecmcOpcUaAddScalar(server, ns, port, outName, true)) result = 18;
+    UA_Variant value;
+    UA_Variant_init(&value);
+    if (UA_Server_readValue(server, inId, &value) ||
+        !UA_Variant_hasArrayType(&value, &UA_TYPES[UA_TYPES_BYTE]) ||
+        value.arrayLength != 4 || std::memcmp(value.data, bytes, 4)) result = 19;
+    UA_Variant_clear(&value);
+    UA_Variant_setArray(&value, bytes, 4, &UA_TYPES[UA_TYPES_BYTE]);
+    if (UA_Server_writeValue(server, inId, value) == UA_STATUSCODE_GOOD ||
+        UA_Server_writeValue(server, outId, value)) result = 20;
+    uint8_t actual[4]{};
+    size_t read = 0;
+    if (output.read(actual, 4, &read) || read != 4 ||
+        std::memcmp(actual, bytes, 4)) result = 21;
+    UA_Server_delete(server);
+  }
   if (result) std::fprintf(stderr, "OPC UA scalar smoke failed: %d\n", result);
   return result;
 }
