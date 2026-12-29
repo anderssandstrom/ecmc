@@ -18,7 +18,9 @@ int main() {
   CHECK(rejects([] { indexDevices({{0, {}}, {0, {}}}); }));
   CHECK(rejects([] { indexDevices({{-1, {}}}); }));
   CHECK(rejects([] { indexDevices({{0, {{"a", "X"}}}, {1, {{"a", "Y"}}}}); }));
-  CHECK(rejects([] { indexDevices({{0, {{"", "X"}}}}); }));
+  CHECK(resolveDevice(indexDevices({{0, {{"", "X"}, {"", "Y"}}}}), "1").position == 1);
+  CHECK(resolveDevice(index, "1").position == resolveDevice(index, "outputs").position);
+  CHECK(rejects([] { indexDevices({{0, {{"1", "X"}}}}); }));
   CHECK(rejects([] { indexDevices({{0, {{"a", ""}}}}); }));
   return 0;
 }
