@@ -38,8 +38,10 @@ inline System loadYaml(const std::string &path) {
       const auto slaves = master["slaves"];
       if (!slaves.IsSequence()) throw std::runtime_error("Expected slaves sequence");
       for (const auto &slave : slaves) {
-        checkKeys(slave, {"name", "profile"});
-        model.slaves.push_back({slave["name"].as<std::string>(), slave["profile"].as<std::string>()});
+        checkKeys(slave, {"id", "name", "type"});
+        if (slave["id"] && slave["id"].as<int>() != static_cast<int>(model.slaves.size()))
+          throw std::runtime_error("Slave ID must match physical list position");
+        model.slaves.push_back({slave["name"].as<std::string>(), slave["type"].as<std::string>()});
       }
       system.topology.push_back(std::move(model));
     }
