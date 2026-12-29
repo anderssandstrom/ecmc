@@ -1,3 +1,6 @@
+## Hardware directory loading (2026-12-29)
+ecmc 507e0ff adds C++17 filesystem directory loading of immediate .yaml/.yml files, sorted, rejects empty directory and duplicate hardware types; existing single-file catalog remains supported. df8b157 adds CLI offline plan and duplicate rejection regression. Directory is nonrecursive; use hardware/native/beckhoff, not parent containing legacy catalog. CI pending; preceding reader full build 52610076913 was pending at last check. Next verify CI, extend per-entry SM/direction/type and alias model, mandatory SDO safety, EL7041 and physical axis links. No RT/EPICS changes or Python startup dependency.
+
 ## C++ individual hardware reader increment (2026-12-29)
 ecmccfg CI all passed at a6c31d7: offline 52609028173, Jinja 52609028098, regression 52609028114. ecmc 5c40639 adds transitional parseIndividualHardware and loadCatalog single-file dispatch; strict adapter supports zero/one SM and exactly one alias per entry, existing B1 model; rejects unsupported grouped features. 54f2e71 tests equivalent bus plan for two individual fixture descriptions merged in memory. CI pending. CLI still accepts one catalog path, not directory or multiple individual files; next add directory loading and duplicate detection, then per-entry SM/direction/types and SDO safety. No RT or EPICS changes; no Python startup.
 
