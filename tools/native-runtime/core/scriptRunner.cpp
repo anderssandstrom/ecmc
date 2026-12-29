@@ -1,6 +1,7 @@
 #include "ecmcNativePort.h"
 #include "ecmcCom.h"
 #include "ecmcCmdParser.h"
+#include "ecmcConfigExecution.h"
 #include "ecmcMainThread.h"
 #include <cstdio>
 #include <cstdlib>
@@ -43,15 +44,18 @@ static int run(const char *path, bool opcua, bool readOnly) {
       // First increment deliberately excludes live parser commands.
       result = 1;
     } else {
-      ecmcOutputBufferType output{};
-      output.bufferSize = sizeof(output.buffer);
-      // Local startup files are trusted, unlike network/asyn requests.
-      // Keep legacy semicolon batches on the existing restricted path.
-      result = line.find(';') == std::string::npos
-          ? motorHandleOneArg(line.c_str(), &output)
-          : ecmcCmdParser(line.c_str(), line.size(), &output);
-      std::cout << output.buffer << '\n';
-      if (std::string(output.buffer).find("Error") == 0) result = 1;
+      if (line.find(';') == std::string::npos) {
+        const auto execution = ecmcExecuteConfigCommand(line);
+        result = execution.status;
+        std::cout << execution.response << '\n';
+      } else {
+        // Preserve the existing restricted legacy batch path.
+        ecmcOutputBufferType output{};
+        output.bufferSize = sizeof(output.buffer);
+        result = ecmcCmdParser(line.c_str(), line.size(), &output);
+        std::cout << output.buffer << '\n';
+        if (std::string(output.buffer).find("Error") == 0) result = 1;
+      }
     }
     if (result) {
       std::cerr << path << ':' << number << ": command failed (" << result << ")\n";
