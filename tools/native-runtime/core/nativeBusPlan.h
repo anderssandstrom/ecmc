@@ -1,0 +1,46 @@
+#pragma once
+#include "nativeHardwareCatalog.h"
+#include <cctype>
+
+namespace ecmcNativeConfig {
+inline bool validEntryName(const std::string &name) {
+  if (name.empty()) return false;
+  for (unsigned char c : name)
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+          (c >= '0' && c <= '9') || c == '_')) return false;
+  return true;
+}
+// Initial execution target is master zero, matching the existing hardware scripts.
+// Planning is side-effect free; no command is executed here.
+inline std::vector<std::string> planBus(const Topology &topology, const HardwareCatalog &catalog) {
+  validateProfiles(topology, catalog);
+  if (topology.empty()) return {};
+  if (topology.size() != 1 || topology.front().id != 0)
+    throw std::runtime_error("Native bus planning currently supports master zero only");
+  if (topology.front().slaves.empty()) throw std::runtime_error("Empty EtherCAT master");
+  std::vector<std::string> plan{"Cfg.EcSetMaster(0)"};
+  unsigned position = 0;
+  for (const auto &slave : topology.front().slaves) {
+    const auto &profile = catalog.at(slave.profile);
+    const auto pos = std::to_string(position++);
+    const auto identity = pos + "," + std::to_string(profile.vendor) + "," + std::to_string(profile.product);
+    plan.push_back("Cfg.EcSlaveVerify(0," + identity + ")");
+    if (profile.entries.empty()) plan.push_back("Cfg.EcAddSlave(0," + identity + ")");
+    if (profile.portWiringCheck)
+      plan.push_back("Cfg.EcSetSlavePortWiringCheckEnable(" + pos + ",1)");
+    for (const auto &entry : profile.entries) {
+      if (!validEntryName(entry.name) || !validEntryName(entry.alias) || entry.type != "B1" ||
+          (profile.direction != "input" && profile.direction != "output"))
+        throw std::runtime_error("Unsupported or invalid PDO mapping");
+      plan.push_back("Cfg.EcAddEntryDT(" + identity + "," +
+        (profile.direction == "output" ? "1" : "2") + "," +
+        std::to_string(profile.syncManager) + "," + std::to_string(entry.pdo) + "," +
+        std::to_string(entry.index) + "," + std::to_string(entry.subindex) + "," +
+        entry.type + "," + entry.name + ")");
+      plan.push_back("Cfg.EcAddEntryAlias(" + pos + "," + entry.name + "," + entry.alias + ")");
+    }
+  }
+  plan.push_back("Cfg.EcApplyConfig(1)");
+  return plan;
+}
+}
