@@ -1,3 +1,6 @@
+## Native bus command planning
+Added side-effect-free planBus for master 0 with mandatory slave verification, coupler creation, PDO mapping/aliases, wiring checks and final apply. Strict entry identifiers prevent command injection. Exact command ordering test added to catalog smoke (b8d8a31, cc6c23e). ecmccfg offline parity CI 52584643367 passed. ECMC full 52584634084 pending, hardware-free 52584633957 in progress when checked. New tests unverified. Physical execution still disabled; next verify parser numeric format compatibility and virtual lifecycle CI, then connect catalog and plan to runner with explicit hardware opt-in.
+
 ## Catalog parity and native CI repair
 Added engineering-only catalog-to-canonical-script command parity tests for EK1100/EL2008 at positions 0,1,17 (ecmccfg 7f0bee5, 1978efe). ECMC full CI 52578697270: EPICS passed, native and OPC UA failed solely native_yaml_lifecycle due missing virtual monitor link (0x14c02); hardware-free 52578697274 passed. Applied virtual-only PLC monitor overrides and external encoder source in native configuration (35d25de), matching existing OPC UA fixture setup; retest required, standalone simulated feedback behavior still needs qualification. Physical bus execution remains disabled. Next confirm CI and catalog parity, then implement bus execution.
 
