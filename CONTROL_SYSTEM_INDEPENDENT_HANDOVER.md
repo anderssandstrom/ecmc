@@ -1,3 +1,6 @@
+## Native model validation increment
+Axis IDs now checked against ECMC_MAX_AXES and existing core axis objects before any mutation. Core smoke tests cover out-of-range and existing IDs without creating earlier axes in invalid batches. Commits 66fd432 and 4cf15a9. Previous hardware-free CI 52573865067 passed; full build 52573865104 was pending when checked. New CI not verified. Next: native YAML loader and runner integration; select dependency only for native executable, not shared core. No EPICS or RT changes.
+
 ## Typed native system prototype
 Added startup-only C++ System/VirtualAxis model in tools/native-runtime/core/nativeSystemConfig.h; validates duplicate IDs and finite positive trajectory values before execution, reuses trusted command adapter without IOC shell. Production core smoke test now exercises invalid and valid configurations. Commits d5a2af1 and 3cb6328; CI pending. No file format or loader selected yet. Core failures can leave partial startup configuration; caller must abort startup. Next verify CI, validate upper axis ID bound and existing IDs, then add serialization and native runner integration. No EPICS or RT code changes.
 
