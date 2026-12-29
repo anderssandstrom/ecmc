@@ -1,3 +1,6 @@
+## Explicit physical bus configuration prototype
+Verified ecmcCmdParser.c requires literal 0x fields for vendor/product/PDO/index/subindex. Fixed planner and expected command strings (12fb951, 3ee5c79). Added explicit --configure-bus catalog.yaml mode (05ef04d), validates YAML/catalog/plan before runtime initialization, executes commands fail-fast and configures virtual axes without starting RT. Normal YAML with physical topology still rejected; --plan-bus remains hardware-free. Hardware-free CI 52585644250 passed before these changes, full 52585644235 in progress. New CI and actual hardware unverified; next verify core startup and hardware on isolated test bench, add failure-path tests and symbolic PDO links. No EPICS changes.
+
 ## Native bus dry-run CLI
 Runner accepts system.yaml --plan-bus catalog.yaml, loads and validates both documents, prints complete bus plan before initializing runtime or accessing hardware. CTest covers successful plan and unknown profile with no partial output. Commits 5856367, aa4bc90, ea61a65. Prior full CI 52584956705 pending and hardware-free 52584956725 in progress; new CI unverified. Physical execution remains disabled. Next confirm CI and verify actual parser numeric formats before adding explicit physical execution path.
 
