@@ -146,6 +146,11 @@ int main(int argc, char **argv) {
       ecmcNativeConfig::validateProfiles(system.topology, hardware);
       ecmcNativeConfig::resolveSignals(system, hardware);
       ecmcNativeConfig::validateMotorBindings(system.topology, motors);
+      for (const auto &master : system.topology)
+        for (const auto &slave : master.slaves)
+          if (hardware.at(slave.profile).requiresSdoSettings && slave.motorProfile.empty())
+            throw std::runtime_error("Missing mandatory motor profile: " + slave.name);
+      ecmcNativeConfig::planBus(system.topology, hardware, motors);
       std::cout << "Motor bindings validated (offline)\n";
       return 0;
     } catch (const std::exception &error) {
