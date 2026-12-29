@@ -8,14 +8,24 @@ struct MotorSdo {
 struct MotorProfile {
   std::string name, hardwareType;
   std::vector<MotorSdo> sdo;
+  std::optional<double> driveDenominator, encoderDenominator;
 };
 inline MotorProfile parseMotorProfile(const YAML::Node &root) {
-  checkKeys(root, {"version", "name", "hardwareType", "sdo"});
+  checkKeys(root, {"version", "name", "hardwareType", "sdo", "driveDenominator", "encoderDenominator"});
   if (root["version"].as<int>() != 1)
     throw std::runtime_error("Unsupported motor profile version");
   MotorProfile profile{root["name"].as<std::string>(), root["hardwareType"].as<std::string>(), {}};
   if (profile.name.empty() || profile.hardwareType.empty())
     throw std::runtime_error("Missing motor profile identity");
+  const auto denominator = [](const YAML::Node &node) -> std::optional<double> {
+    if (!node) return std::nullopt;
+    const auto value = node.as<double>();
+    if (!std::isfinite(value) || value == 0)
+      throw std::runtime_error("Invalid motor scaling denominator");
+    return value;
+  };
+  profile.driveDenominator = denominator(root["driveDenominator"]);
+  profile.encoderDenominator = denominator(root["encoderDenominator"]);
   const auto entries = root["sdo"];
   if (!entries.IsSequence() || !entries.size())
     throw std::runtime_error("Expected nonempty motor SDO sequence");
