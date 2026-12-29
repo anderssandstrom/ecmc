@@ -13,14 +13,15 @@ struct StepperAxisProfile {
   std::string encoderPosition, encoderControl, encoderStatus;
   unsigned encoderBits;
   AxisBitMapping forward, backward;
+  std::optional<double> driveDenominator, encoderDenominator;
 };
 inline StepperAxisProfile parseStepperAxisProfile(const YAML::Node &root) {
   checkKeys(root, {"version", "name", "hardwareType", "drive", "encoder", "limits"});
   if (root["version"].as<int>() != 1)
     throw std::runtime_error("Unsupported axis profile version");
   const auto drive = root["drive"], encoder = root["encoder"], limits = root["limits"];
-  checkKeys(drive, {"type", "control", "status", "setpoint", "enableBit", "enabledBit", "reduceTorqueBit"});
-  checkKeys(encoder, {"position", "control", "status", "bits"});
+  checkKeys(drive, {"type", "control", "status", "setpoint", "enableBit", "enabledBit", "reduceTorqueBit", "denominator"});
+  checkKeys(encoder, {"position", "control", "status", "bits", "denominator"});
   checkKeys(limits, {"forward", "backward"});
   if (drive["type"].as<std::string>() != "stepper")
     throw std::runtime_error("Unsupported axis drive type");
@@ -40,6 +41,15 @@ inline StepperAxisProfile parseStepperAxisProfile(const YAML::Node &root) {
     bounded(drive["reduceTorqueBit"], 15),
     entry(encoder["position"]), entry(encoder["control"]), entry(encoder["status"]),
     bounded(encoder["bits"], 16), bitMapping(limits["forward"]), bitMapping(limits["backward"])};
+  const auto denominator = [](const YAML::Node &node) -> std::optional<double> {
+    if (!node) return std::nullopt;
+    const auto value = node.as<double>();
+    if (!std::isfinite(value) || value == 0)
+      throw std::runtime_error("Invalid hardware scaling denominator");
+    return value;
+  };
+  profile.driveDenominator = denominator(drive["denominator"]);
+  profile.encoderDenominator = denominator(encoder["denominator"]);
   if (profile.name.empty() || profile.hardwareType != "EL7041" ||
       profile.encoderBits == 0 || profile.enableBit == profile.reduceTorqueBit ||
       (profile.forward.entry == profile.backward.entry && profile.forward.bit == profile.backward.bit))
