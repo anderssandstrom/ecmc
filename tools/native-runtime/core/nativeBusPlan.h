@@ -83,7 +83,7 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
       for (const auto &sdo : motor.sdo)
         plan.push_back("Cfg.EcAddSdo(" + pos + "," + hexField(sdo.index) + "," +
           hexField(sdo.subindex) + "," + std::to_string(sdo.value) + ",2)");
-      // Do not mark SDO settings done until the complete device setup is supported.
+      plan.push_back("Cfg.EcSetSlaveSDOSettingsDone(" + pos + ",1,1)");
     }
   }
   plan.push_back("Cfg.EcApplyConfig(1)");
