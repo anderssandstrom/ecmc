@@ -10,16 +10,22 @@
 #include <fstream>
 #include <iostream>
 #include <string>
-#ifdef ECMC_ENABLE_OPCUA
-#include "opcUaServer.h"
+#include <chrono>
+#include <thread>
 #include <csignal>
 static volatile std::sig_atomic_t stopRequested = 0;
 static void stopHandler(int) { stopRequested = 1; }
+#ifdef ECMC_ENABLE_OPCUA
+#include "opcUaServer.h"
 #endif
 
-static int run(const char *path, bool opcua, bool readOnly) {
+static bool isYaml(const std::string &filename) {
+  const auto dot = filename.rfind('.');
+  return dot != std::string::npos && (filename.substr(dot) == ".yaml" || filename.substr(dot) == ".yml");
+}
+static int run(const char *path, bool opcua, bool readOnly, bool check) {
   const std::string filename(path);
-  const bool yaml = filename.size() >= 5 && filename.substr(filename.size()-5) == ".yaml";
+  const bool yaml = isYaml(filename);
   ecmcNativeConfig::System system;
   if (yaml) {
     try { system = ecmcNativeConfig::loadYaml(path); }
@@ -38,6 +44,7 @@ static int run(const char *path, bool opcua, bool readOnly) {
   if (yaml) {
     const auto error = ecmcNativeConfig::configure(system);
     if (!error.empty()) { std::cerr << error << '\n'; return 1; }
+    if (check) return 0;
     ecmcNotifyIocRunning();
     result = setAppMode(1);
     running = result == 0;
@@ -102,22 +109,25 @@ static int run(const char *path, bool opcua, bool readOnly) {
     }
   }
 #endif
+  if (!result && yaml && !opcua && running) {
+    while (!stopRequested) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
   if (running && setAppMode(0)) result = 1;
   return result ? 1 : 0;
 }
 int main(int argc, char **argv) {
   const bool readOnly = argc == 3 && std::string(argv[2]) == "--opcua-read-only";
   const bool opcua = readOnly || (argc == 3 && std::string(argv[2]) == "--opcua");
-  if (argc != 2 && !opcua) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only]\n"; return 2; }
-#ifdef ECMC_ENABLE_OPCUA
-  if (opcua) {
+  const bool check = argc == 3 && std::string(argv[2]) == "--check" && isYaml(argv[1]);
+  if (argc != 2 && !opcua && !check) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only|--check]\n"; return 2; }
+#ifndef ECMC_ENABLE_OPCUA
+  if (opcua) { std::cerr << "OPC UA not enabled at build time\n"; return 2; }
+#endif
+  if (opcua || isYaml(argv[1])) {
     std::signal(SIGINT, stopHandler);
     std::signal(SIGTERM, stopHandler);
   }
-#else
-  if (opcua) { std::cerr << "OPC UA not enabled at build time\n"; return 2; }
-#endif
-  const int result = run(argv[1], opcua, readOnly);
+  const int result = run(argv[1], opcua, readOnly, check);
   std::cout.flush();
   std::cerr.flush();
   std::fflush(nullptr);
