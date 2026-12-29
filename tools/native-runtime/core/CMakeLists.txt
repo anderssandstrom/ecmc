@@ -68,6 +68,8 @@ if(ECMC_ENABLE_OPCUA)
 endif()
 
 if(BUILD_TESTING)
+  add_executable(native-bus-topology-smoke nativeBusTopologySmoke.cpp)
+  add_test(NAME native_bus_topology COMMAND native-bus-topology-smoke)
   add_test(NAME native_yaml_startup COMMAND ecmc-native-runner "${CMAKE_CURRENT_SOURCE_DIR}/examples/virtual.yaml" --check)
   set_tests_properties(native_yaml_startup PROPERTIES TIMEOUT 20 RUN_SERIAL TRUE)
   add_test(NAME native_yaml_lifecycle COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/testYamlLifecycle.sh" $<TARGET_FILE:ecmc-native-runner> "${CMAKE_CURRENT_SOURCE_DIR}/examples/virtual.yaml")
