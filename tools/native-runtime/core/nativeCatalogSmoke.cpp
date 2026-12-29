@@ -113,5 +113,28 @@ sdo: [{index: 0x8010, subindex: 1, type: U16, value: 2000}]
     catch (const std::exception &) { invalid = true; }
     CHECK(invalid);
   }
+  const auto driveCatalog = parseIndividualHardware(YAML::Load(
+    "version: 1\ntype: EL7041\nvendor: 2\nproduct: 3\nrequiresSdoSettings: true\nsyncManagers: []"));
+  auto completeMotor = motor;
+  completeMotor.sdo = {{0x8010,1,2000},{0x8010,2,500},{0x8010,3,48000},
+                       {0x8010,4,160},{0x8010,6,200}};
+  const Topology driveBus{{0, {{"drive", "EL7041", "motor"}}}};
+  const MotorCatalog motors{{"motor", completeMotor}};
+  const auto drivePlan = planBus(driveBus, driveCatalog, motors);
+  const std::vector<std::string> expectedDrive{
+    "Cfg.EcSetMaster(0)", "Cfg.EcSlaveVerify(0,0,0x2,0x3)",
+    "Cfg.EcAddSlave(0,0,0x2,0x3)", "Cfg.EcSetSlaveNeedSDOSettings(0,1,1)",
+    "Cfg.EcAddSdo(0,0x8010,0x1,2000,2)", "Cfg.EcAddSdo(0,0x8010,0x2,500,2)",
+    "Cfg.EcAddSdo(0,0x8010,0x3,48000,2)", "Cfg.EcAddSdo(0,0x8010,0x4,160,2)",
+    "Cfg.EcAddSdo(0,0x8010,0x6,200,2)", "Cfg.EcApplyConfig(1)"};
+  CHECK(drivePlan == expectedDrive);
+  bool incomplete = false;
+  try { planBus(driveBus, driveCatalog, {{"motor", motor}}); }
+  catch (const std::runtime_error &) { incomplete = true; }
+  CHECK(incomplete);
+  bool blocked = false;
+  try { requireExecutableBus(driveBus, driveCatalog); }
+  catch (const std::runtime_error &) { blocked = true; }
+  CHECK(blocked);
   return 0;
 }
