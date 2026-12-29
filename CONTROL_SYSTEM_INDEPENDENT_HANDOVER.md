@@ -1,3 +1,6 @@
+## Verified native YAML schema decision
+Standard YAML sequences retained. Slave `type` replaces experimental `profile`; optional `id` must equal zero-based physical list position. Reserve profile for reusable configuration. Existing EPICS/Python/Jinja/ECB unchanged. Signal CLI preflight tests committed 9f1c451. Full builds 52591279714 and hardware-free regression 52591279723 passed at 0f414f6. Next inspect canonical motion terminal configuration and implement one physical axis vertical slice; physical bench not yet qualified.
+
 ## Native symbolic signal declarations
 System YAML supports optional signals sequence (name/device/entry/direction/type), validates unique names and B1 direction/type, resolves complete table before bus planning or physical configuration. No runtime consumers yet; physical mode clears validated declarations before virtual-axis configure. Commits 25657f3, 22edfa6, c6f6905, bc182e7. Previous full CI 52587412505 pending, hardware-free 52587412580 in progress; new CI unverified. Next add end-to-end signal validation tests and actual axis/PLC binding consumers.
 
