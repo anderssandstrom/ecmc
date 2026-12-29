@@ -35,14 +35,14 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
     if (profile.portWiringCheck)
       plan.push_back("Cfg.EcSetSlavePortWiringCheckEnable(" + pos + ",1)");
     for (const auto &entry : profile.entries) {
-      if (!validEntryName(entry.name) || (!entry.alias.empty() && !validEntryName(entry.alias)) || entry.type != "B1" ||
+      if (!validEntryName(entry.name) || (!entry.alias.empty() && !validEntryName(entry.alias)) || !supportedPdoType(entry.type) ||
           (entry.direction != "input" && entry.direction != "output"))
         throw std::runtime_error("Unsupported or invalid PDO mapping");
       plan.push_back("Cfg.EcAddEntryDT(" + identity + "," +
         (entry.direction == "output" ? "1" : "2") + "," +
         std::to_string(entry.syncManager) + "," + hexField(entry.pdo) + "," +
         hexField(entry.index) + "," + hexField(entry.subindex) + "," +
-        entry.type + "," + entry.name + ")");
+        entry.type + "," + entry.name + (entry.updateInRealtime ? ")" : ",0)"));
       if (!entry.alias.empty())
         plan.push_back("Cfg.EcAddEntryAlias(" + pos + "," + entry.name + "," + entry.alias + ")");
       for (const auto &alias : entry.extraAliases) {
