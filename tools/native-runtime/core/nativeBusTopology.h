@@ -10,6 +10,7 @@ struct Slave {
   std::string name;
   std::string profile;
   std::string motorProfile;
+  bool reset = false;
 };
 struct Master {
   int id;
