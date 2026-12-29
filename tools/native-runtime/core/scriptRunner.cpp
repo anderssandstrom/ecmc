@@ -140,16 +140,18 @@ static int run(const char *path, bool opcua, bool readOnly, bool check, const ch
   return result ? 1 : 0;
 }
 int main(int argc, char **argv) {
-  if (argc == 5 && std::string(argv[2]) == "--plan-axis-parameters" && isYaml(argv[1])) {
+  if ((argc == 5 || argc == 6) && std::string(argv[2]) == "--plan-axis-parameters" && isYaml(argv[1])) {
     try {
       const auto system = ecmcNativeConfig::loadYaml(argv[1]);
       const auto hardware = ecmcNativeConfig::loadCatalog(argv[3]);
       const auto profiles = ecmcNativeConfig::loadAxisProfiles(argv[4]);
+      const auto motors = argc == 6 ? ecmcNativeConfig::loadMotorCatalog(argv[5]) : ecmcNativeConfig::MotorCatalog{};
+      if (argc == 6) ecmcNativeConfig::validateMotorBindings(system.topology, motors);
       ecmcNativeConfig::resolveSignals(system, hardware);
       std::vector<std::string> plan;
       for (const auto &axis : system.physicalAxes) {
         const auto fragment = ecmcNativeConfig::planPhysicalAxisParameters(
-          axis, system.topology, hardware, profiles);
+          axis, system.topology, hardware, profiles, motors);
         plan.insert(plan.end(), fragment.begin(), fragment.end());
       }
       std::cout << "# Partial offline axis parameters; not a complete startup script\n";
@@ -199,7 +201,7 @@ int main(int argc, char **argv) {
   const bool readOnly = argc == 3 && std::string(argv[2]) == "--opcua-read-only";
   const bool opcua = readOnly || (argc == 3 && std::string(argv[2]) == "--opcua");
   const bool check = argc == 3 && std::string(argv[2]) == "--check" && isYaml(argv[1]);
-  if (argc != 2 && !opcua && !check && !configureBus) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only|--check|--plan-bus catalog.yaml [motors]|--configure-bus catalog.yaml|--validate-motors hardware motors|--plan-axis-parameters hardware axes]\n"; return 2; }
+  if (argc != 2 && !opcua && !check && !configureBus) { std::cerr << "Usage: ecmc-native <script|system.yaml> [--opcua|--opcua-read-only|--check|--plan-bus catalog.yaml [motors]|--configure-bus catalog.yaml|--validate-motors hardware motors|--plan-axis-parameters hardware axes [motors]]\n"; return 2; }
 #ifndef ECMC_ENABLE_OPCUA
   if (opcua) { std::cerr << "OPC UA not enabled at build time\n"; return 2; }
 #endif
