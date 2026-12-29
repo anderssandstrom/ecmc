@@ -19,13 +19,25 @@ struct VirtualAxis {
   double acceleration;
   double deceleration;
 };
+struct Signal {
+  std::string name, device, entry, direction, type;
+};
 struct System {
   std::vector<VirtualAxis> axes;
   Topology topology;
+  std::vector<Signal> signals;
 };
 inline std::string validate(const System &system) {
   try { indexDevices(system.topology); }
   catch (const std::runtime_error &error) { return error.what(); }
+  std::set<std::string> signalNames;
+  for (const auto &signal : system.signals) {
+    if (signal.name.empty() || signal.device.empty() || signal.entry.empty() ||
+        !signalNames.insert(signal.name).second)
+      return "Invalid or duplicate signal name/reference";
+    if ((signal.direction != "input" && signal.direction != "output") || signal.type != "B1")
+      return "Unsupported signal direction or type";
+  }
   std::set<int> ids;
   for (const auto &axis : system.axes) {
     if (axis.id < 1 || axis.id >= ECMC_MAX_AXES || !ids.insert(axis.id).second)
@@ -45,6 +57,7 @@ inline std::string number(double value) {
 inline std::string configure(const System &system) {
   auto error = validate(system);
   if (!error.empty()) return error;
+  if (!system.signals.empty()) return "Signal bindings require catalog resolution";
   if (!system.topology.empty()) return "Physical EtherCAT configuration not implemented";
   for (const auto &axis : system.axes)
     if (axes[axis.id]) return "Axis already exists: " + std::to_string(axis.id);
