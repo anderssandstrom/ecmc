@@ -24,7 +24,9 @@ static int run(const char *path) {
   if (ecmcInit(port)) return 1;
   ecmcOutputBufferType output{};
   output.bufferSize = sizeof(output.buffer);
-  for (const char *cfg : {"Cfg.CreateStorage(1,4,0)", "Cfg.ClearStorage(1)"}) {
+  for (const char *cfg : {"Cfg.CreateStorage(1,4,0)", "Cfg.ClearStorage(1)",
+                          "Cfg.CreateStorage(2,4,1)", "Cfg.ClearStorage(2)",
+                          "Cfg.CreateStorage(3,4,2)", "Cfg.ClearStorage(3)"}) {
     output = {};
     output.bufferSize = sizeof(output.buffer);
     if (ecmcCmdParser(cfg, std::strlen(cfg), &output) ||
@@ -52,7 +54,7 @@ static int run(const char *path) {
         std::strncmp(output.buffer, "OK", 2)) return 36;
   }
   std::string fixturePath(path);
-  char limits[] = "ax1.mon.lowlim:=global.buffer[0]>=0; ax1.mon.highlim:=global.buffer[0]>=0; ax1.enc.actpos:=ax1.traj.setpos; ds1.append:=123;";
+  char limits[] = "ax1.mon.lowlim:=global.buffer[0]>=0; ax1.mon.highlim:=global.buffer[0]>=0; ax1.enc.actpos:=ax1.traj.setpos; ds1.append:=123; ds2.append:=counter; ds3.append:=counter;";
   if (loadPLCFile(0, fixturePath.data()) || appendPLCExpr(0, limits) || compilePLCExpr(0) || setPLCEnable(0, 1) ||
       setPLCStartAfterEpics(0, 1)) return 3;
   // Explicit read-only fixture; PLC counter itself is writable by design.
@@ -386,6 +388,33 @@ static int run(const char *path) {
         if (!result && (axisWrite("ds1.size", i32, &size) == UA_STATUSCODE_GOOD ||
                         axisWrite("ds1.status", &UA_TYPES[UA_TYPES_UINT32], &storageStatus) == UA_STATUSCODE_GOOD))
           result = 63;
+      }
+      // Ring storage exposes physical order; FIFO exposes chronological order.
+      for (int storage = 2; storage <= 3 && !result; ++storage) {
+        const std::string prefix = "ds" + std::to_string(storage);
+        UA_UInt32 status = 0;
+        if (!axisRead((prefix + ".status").c_str(), &UA_TYPES[UA_TYPES_UINT32], &status) ||
+            !(status & 1u) || ((status >> 16) & 15u) != static_cast<unsigned>(storage - 1)) {
+          result = 64; break;
+        }
+        const std::string name = prefix + ".data";
+        auto node = UA_NODEID_STRING(clientNs, const_cast<char *>(name.c_str()));
+        UA_Variant value;
+        UA_Variant_init(&value);
+        if (UA_Client_readValueAttribute(client, node, &value) ||
+            !UA_Variant_hasArrayType(&value, f64) || value.arrayLength != 4) {
+          result = 65;
+        } else {
+          const auto *samples = static_cast<const double *>(value.data);
+          int wraps = 0;
+          for (int k = 1; k < 4; ++k) {
+            const double step = samples[k] - samples[k-1];
+            if (storage == 2 && step == -3) ++wraps;
+            else if (step != 1) result = 66;
+          }
+          if (wraps > 1) result = 66;
+        }
+        UA_Variant_clear(&value);
       }
       std::fprintf(stderr, "OPC UA PLC counter: %g -> %g\n", before, after);
 #ifdef UA_ENABLE_SUBSCRIPTIONS
