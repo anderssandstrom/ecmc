@@ -43,5 +43,12 @@ int main() {
       interpreter.statement("epicsEnvShow(SHOW)").response != "SHOW=42" ||
       interpreter.statement("ecmcConfigOrDie \"Cfg.Test($(SHOW))\"").status ||
       calls.back() != "Cfg.Test(42)") return 10;
+  if (interpreter.statement("ecmcEpicsEnvSetCalc(K,1000/(2+3))").status ||
+      interpreter.statement("epicsEnvShow(K)").response != "K=200") return 11;
+  if (interpreter.statement("ecmcIf(0,YES,NO)").status ||
+      interpreter.statement("$(YES)ecmcConfigOrDie \"Cfg.Test(${UNDEFINED})\"").status ||
+      interpreter.statement("$(NO)ecmcConfigOrDie \"Cfg.Test(active)\"").status ||
+      calls.back() != "Cfg.Test(active)" ||
+      interpreter.statement("ecmcEndIf(YES,NO)").status) return 12;
   return 0;
 }

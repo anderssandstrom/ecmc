@@ -45,3 +45,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - CI 52505264945: native core/CTest passed, OPC UA full build passed; real ECB configuration failed line 12 empty health link, 0x20033. Updated pinned ecmccfg to 7e6d175 (native-only optional health guard), fixture uses built-in simulated slave -1 ONE rather than physical slave 0, runner prints failing statement. Re-run pending; EPICS full build still running at time of observation.
 
 - ecmccfg 6bc088a passed hardware-free/ECB parity (52506611932) and legacy Jinja comparison (52506611939). Pin updated to this qualified revision. ECB unchanged. Native end-to-end execution still pending.
+
+- Native interpreter accepts unquoted calculation expressions using existing argument splitter, and $(FLAG) conditional prefixes in interpreter and runner. Regression cases added; CI pending. No changes to ECB or RT.

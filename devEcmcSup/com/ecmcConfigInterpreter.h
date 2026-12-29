@@ -62,8 +62,8 @@ public:
     if (line.empty() || line.front() == '#') return {0, ""};
     // Expand leading conditional flags before the rest of the statement.
     // Inactive branches can contain macros which do not exist.
-    while (line.compare(0, 2, "${") == 0) {
-      const auto end = line.find('}');
+    while (line.compare(0, 2, "${") == 0 || line.compare(0, 2, "$(") == 0) {
+      const auto end = line.find(line[1] == '{' ? '}' : ')');
       if (end == std::string::npos) break;
       const auto key = line.substr(2, end - 2);
       if (key != ifName_ && key != elseName_) break;
@@ -133,23 +133,13 @@ public:
     }
     const std::string calcPrefix = "ecmcEpicsEnvSetCalc(";
     if (line.compare(0, calcPrefix.size(), calcPrefix) == 0) {
-      if (line.back() != ')') return {1, "invalid calculation statement"};
-      auto args = line.substr(calcPrefix.size(), line.size() - calcPrefix.size() - 1);
-      const auto comma = args.find(',');
-      if (comma == std::string::npos) return {1, "missing calculation expression"};
-      auto key = args.substr(0, comma);
-      auto tail = trim(args.substr(comma + 1));
-      if (!argument(key) || tail.empty() || (tail.front() != '"' && tail.front() != '\''))
-        return {1, "expected quoted calculation expression"};
-      const auto end = tail.find(tail.front(), 1);
-      if (end == std::string::npos) return {1, "unterminated calculation"};
-      auto expression = tail.substr(1, end - 1);
-      auto format = trim(tail.substr(end + 1));
-      if (!format.empty()) {
-        if (format.front() != ',') return {1, "invalid calculation format"};
-        format = format.substr(1);
-        if (!argument(format)) return {1, "invalid calculation format"};
-      }
+      std::vector<std::string> args;
+      if (!arguments(line, calcPrefix, args) || args.size() < 2 || args.size() > 3 ||
+          !ecmcConfigMacros::validName(args[0]) || args[1].empty())
+        return {1, "invalid calculation arguments"};
+      const auto& key = args[0];
+      const auto& expression = args[1];
+      const auto format = args.size() == 3 ? args[2] : "";
       double value;
       if (!ecmcEvaluateConfigExpression(expression, value, error)) return {1, error};
       std::string formatted;
