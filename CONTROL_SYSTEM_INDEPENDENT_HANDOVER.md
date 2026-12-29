@@ -43,3 +43,5 @@ User explicitly requires no new Python in production. Preserve existing Python Y
 - Added real ECB-to-native configuration integration CI step, pinned ECB and ecmccfg revisions. Minimal virtual-axis YAML rendered without command filtering, passed to native runner with sample-rate macro. First stage config execution only (no @start); hardware links use existing simulated ONE path, may require additional setup. CI pending; do not claim runtime qualification.
 
 - CI 52505264945: native core/CTest passed, OPC UA full build passed; real ECB configuration failed line 12 empty health link, 0x20033. Updated pinned ecmccfg to 7e6d175 (native-only optional health guard), fixture uses built-in simulated slave -1 ONE rather than physical slave 0, runner prints failing statement. Re-run pending; EPICS full build still running at time of observation.
+
+- ecmccfg 6bc088a passed hardware-free/ECB parity (52506611932) and legacy Jinja comparison (52506611939). Pin updated to this qualified revision. ECB unchanged. Native end-to-end execution still pending.
