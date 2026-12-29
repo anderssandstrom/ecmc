@@ -1,3 +1,6 @@
+## Mixed PDO mapping increment (2026-12-29)
+ecmc d59cf52 models per-entry direction/SM and optional/multiple aliases, parses individual grouped YAML directly; legacy flat parser populates same per-entry fields. 784befb and 57287e4 update planner/index; 0ecaf1e adds mixed SM2 output/SM3 input and alias tests. B1 only remains intentionally; next verify CI, add signed/unsigned types and SDO safety before EL7041. No physical qualification. No Python startup, EPICS or RT changes. CI pending.
+
 ## Hardware directory loading (2026-12-29)
 ecmc 507e0ff adds C++17 filesystem directory loading of immediate .yaml/.yml files, sorted, rejects empty directory and duplicate hardware types; existing single-file catalog remains supported. df8b157 adds CLI offline plan and duplicate rejection regression. Directory is nonrecursive; use hardware/native/beckhoff, not parent containing legacy catalog. CI pending; preceding reader full build 52610076913 was pending at last check. Next verify CI, extend per-entry SM/direction/type and alias model, mandatory SDO safety, EL7041 and physical axis links. No RT/EPICS changes or Python startup dependency.
 
