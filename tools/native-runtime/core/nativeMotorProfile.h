@@ -41,4 +41,18 @@ inline void validateMotorCompatibility(const MotorProfile &profile, const Slave 
   if (profile.hardwareType != slave.profile)
     throw std::runtime_error("Motor profile hardware mismatch: " + slave.name);
 }
+using MotorCatalog = std::map<std::string, MotorProfile>;
+inline void validateMotorBindings(const Topology &topology, const MotorCatalog &motors) {
+  indexDevices(topology);
+  for (const auto &master : topology)
+    for (const auto &slave : master.slaves) {
+      if (slave.motorProfile.empty()) continue;
+      const auto found = motors.find(slave.motorProfile);
+      if (found == motors.end())
+        throw std::runtime_error("Unknown motor profile: " + slave.motorProfile);
+      if (found->second.name != slave.motorProfile)
+        throw std::runtime_error("Motor profile identity mismatch");
+      validateMotorCompatibility(found->second, slave);
+    }
+}
 }
