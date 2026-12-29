@@ -20,10 +20,16 @@ inline PdoIndex indexPdos(const Topology &topology, const HardwareCatalog &catal
       const auto &slave = master.slaves[pos];
       const auto &profile = catalog.at(slave.profile);
       for (const auto &entry : profile.entries) {
-        if (!validEntryName(entry.name) || !validEntryName(entry.alias))
+        if (!validEntryName(entry.name) || (!entry.alias.empty() && !validEntryName(entry.alias)))
           throw std::runtime_error("Invalid PDO identifier");
-        const ResolvedPdo resolved{{master.id, static_cast<int>(pos)}, entry, profile.direction};
-        for (const auto &key : {entry.name, entry.alias})
+        const ResolvedPdo resolved{{master.id, static_cast<int>(pos)}, entry, entry.direction};
+        std::vector<std::string> keys{entry.name};
+        if (!entry.alias.empty()) keys.push_back(entry.alias);
+        for (const auto &alias : entry.extraAliases) {
+          if (!validEntryName(alias)) throw std::runtime_error("Invalid PDO alias");
+          keys.push_back(alias);
+        }
+        for (const auto &key : keys)
           if (!result.emplace(std::make_pair(slave.name, key), resolved).second)
             throw std::runtime_error("Duplicate PDO reference: " + slave.name + "." + key);
       }
