@@ -1,3 +1,9 @@
+# Architecture decision — 2026-12-30 (takes precedence over earlier decisions)
+
+User requires unchanged existing ecmccfg axis YAML to work exactly as with EPICS, including defaults, hardware profile resolution, multiple encoders, homing, PLC/internal links and legacy syntax. Native system/topology YAML may differ; do not extend an independent axis dialect as the production path. Reuse existing ECB and canonical hardware profile processing; preserve Python/Jinja and IOCSH behavior. No new Python production dependency or RT overhead. Existing typed native axis parser is experimental until equivalence is demonstrated. Next: inventory existing ECB/native rendering and profile expansion, select unchanged physical and virtual axis fixtures, compare ordered core commands with EPICS, and qualify execution via generic C++ interpreter. Avoid adding individual schema keys before this review. Last verified green ecmc checkpoint e7b3d33; later homing and sensor commits through d783b04 not yet qualified. Physical startup remains guarded.
+
+---
+
 ## Latest native configuration increment (2026-12-29)
 
 - Terminal names optional; master-zero numeric slave references supported alongside symbolic names. YAML count expands unnamed identical terminals in physical order, bounded to 65536 slaves. Numeric names reserved.
