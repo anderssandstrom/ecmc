@@ -68,19 +68,21 @@ inline System loadYaml(const std::string &path) {
   }
   for (const auto &axis : list) {
     const auto type = axis["type"].as<std::string>();
+    const auto trajectory = axis["trajectory"];
+    checkKeys(trajectory, {"velocity", "acceleration", "deceleration"});
+    const VirtualAxis common{axis["id"].as<int>(), trajectory["velocity"].as<double>(),
+      trajectory["acceleration"].as<double>(), trajectory["deceleration"].as<double>()};
     if (type == "physical") {
       checkKeys(axis, {"id", "type", "name", "device", "trajectory", "drive", "encoder", "controller"});
-      const auto trajectory = axis["trajectory"], drive = axis["drive"],
+      const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
-      checkKeys(trajectory, {"velocity", "acceleration", "deceleration"});
       checkKeys(drive, {"numerator", "denominator"});
       checkKeys(encoder, {"numerator", "denominator"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.physicalAxes.push_back({
-        axis["id"].as<int>(), axis["name"].as<std::string>(),
+        common.id, axis["name"].as<std::string>(),
         axis["device"].as<std::string>(),
-        trajectory["velocity"].as<double>(), trajectory["acceleration"].as<double>(),
-        trajectory["deceleration"].as<double>(),
+        common.velocity, common.acceleration, common.deceleration,
         drive["numerator"].as<double>(), drive["denominator"] ? std::optional<double>{drive["denominator"].as<double>()} : std::nullopt,
         encoder["numerator"].as<double>(), encoder["denominator"] ? std::optional<double>{encoder["denominator"].as<double>()} : std::nullopt,
         controller["Kp"].as<double>(), controller["Ki"].as<double>(), controller["Kd"].as<double>()});
@@ -89,10 +91,7 @@ inline System loadYaml(const std::string &path) {
     checkKeys(axis, {"id", "type", "trajectory"});
     if (type != "virtual")
       throw std::runtime_error("Only virtual axes supported for unknown axis type");
-    const auto trajectory = axis["trajectory"];
-    checkKeys(trajectory, {"velocity", "acceleration", "deceleration"});
-    system.axes.push_back({axis["id"].as<int>(), trajectory["velocity"].as<double>(),
-      trajectory["acceleration"].as<double>(), trajectory["deceleration"].as<double>()});
+    system.axes.push_back(common);
   }
   const auto error = validate(system);
   if (!error.empty()) throw std::runtime_error(error);
