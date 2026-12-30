@@ -2,6 +2,7 @@
 #include "nativeSystemConfig.h"
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
+#include <filesystem>
 #include <initializer_list>
 #include <stdexcept>
 #include <utility>
@@ -17,6 +18,41 @@ inline void checkKeys(const YAML::Node &node,
     if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
       throw std::runtime_error("Unknown key: " + key);
   }
+}
+// Normalize the supported subset of the existing axis YAML schema.
+// Reject unsupported motion settings rather than silently discarding them.
+inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &systemPath) {
+  checkKeys(reference, {"file", "device"});
+  const auto path = std::filesystem::path(systemPath).parent_path() /
+    reference["file"].as<std::string>();
+  const auto documents = YAML::LoadAllFromFile(path.string());
+  if (documents.size() != 1) throw std::runtime_error("Expected one axis YAML document");
+  const auto source = documents.front();
+  checkKeys(source, {"axis", "epics", "drive", "encoder", "controller", "trajectory", "input", "softlimits", "monitoring"});
+  const auto meta = source["axis"];
+  checkKeys(meta, {"id", "type"});
+  const auto kind = meta["type"].as<std::string>();
+  if (kind != "joint" && kind != "virtual")
+    throw std::runtime_error("Unsupported legacy axis type: " + kind);
+  YAML::Node axis(YAML::NodeType::Map);
+  axis["id"] = meta["id"];
+  axis["type"] = kind == "joint" ? "physical" : "virtual";
+  if (reference["device"]) axis["device"] = reference["device"];
+  if (source["epics"] && source["epics"]["name"])
+    axis["name"] = source["epics"]["name"];
+  const auto trajectory = source["trajectory"];
+  checkKeys(trajectory, {"axis", "jog", "type"});
+  const auto motion = trajectory["axis"];
+  checkKeys(motion, {"velocity", "acceleration", "deceleration", "jerk", "emergencyDeceleration"});
+  axis["trajectory"] = YAML::Clone(motion);
+  if (trajectory["type"]) axis["trajectory"]["type"] = trajectory["type"];
+  if (trajectory["jog"]) {
+    checkKeys(trajectory["jog"], {"velocity"});
+    axis["trajectory"]["jogVelocity"] = trajectory["jog"]["velocity"];
+  }
+  for (const auto *key : {"drive", "encoder", "controller", "input", "softlimits", "monitoring"})
+    if (source[key]) axis[key] = YAML::Clone(source[key]);
+  return axis;
 }
 inline System loadYaml(const std::string &path) {
   const auto documents = YAML::LoadAllFromFile(path);
@@ -66,7 +102,8 @@ inline System loadYaml(const std::string &path) {
         signal["direction"].as<std::string>(), signal["type"].as<std::string>()});
     }
   }
-  for (const auto &axis : list) {
+  for (const auto &item : list) {
+    const auto axis = item["file"] ? loadAxisFile(item, path) : YAML::Clone(item);
     const auto type = axis["type"].as<std::string>();
     if (type != "virtual" && type != "physical")
       throw std::runtime_error("Only virtual axes or physical axes supported for unknown axis type");
