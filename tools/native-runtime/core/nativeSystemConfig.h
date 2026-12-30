@@ -20,6 +20,7 @@ struct AxisConfig {
   double acceleration;
   double deceleration;
   std::string name;
+  std::optional<double> jerk, jogVelocity, emergencyDeceleration;
 };
 using VirtualAxis = AxisConfig;
 struct PhysicalAxis : AxisConfig {
@@ -62,8 +63,11 @@ inline std::string validateTrajectory(const AxisConfig &axis) {
   for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
     if (!std::isfinite(value) || value <= 0)
       return "Trajectory parameters must be finite and positive";
-  if (!std::isfinite(axis.deceleration * 10.0))
-    return "Invalid default emergency deceleration";
+  for (double value : {axis.jerk.value_or(axis.acceleration),
+      axis.jogVelocity.value_or(axis.velocity),
+      axis.emergencyDeceleration.value_or(axis.deceleration * 10.0)})
+    if (!std::isfinite(value) || value <= 0)
+      return "Optional trajectory parameters must be finite and positive";
   return {};
 }
 inline std::string validate(const System &system) {
@@ -121,9 +125,9 @@ inline std::vector<std::string> planTrajectory(const AxisConfig &axis) {
   set("SetAxisVel", axis.velocity);
   set("SetAxisAcc", axis.acceleration);
   set("SetAxisDec", axis.deceleration);
-  set("SetAxisJerk", axis.acceleration);
-  set("SetAxisEmergDeceleration", axis.deceleration * 10.0);
-  set("SetAxisJogVel", axis.velocity);
+  set("SetAxisJerk", axis.jerk.value_or(axis.acceleration));
+  set("SetAxisEmergDeceleration", axis.emergencyDeceleration.value_or(axis.deceleration * 10.0));
+  set("SetAxisJogVel", axis.jogVelocity.value_or(axis.velocity));
   return commands;
 }
 inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {
