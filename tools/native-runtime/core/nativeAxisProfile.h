@@ -15,6 +15,8 @@ struct StepperAxisProfile {
   unsigned encoderBits;
   AxisBitMapping forward, backward;
   std::optional<double> driveDenominator, encoderDenominator;
+  unsigned encoderType = 0, encoderSource = 0, encoderAbsBits = 0;
+  bool reduceTorqueEnable = false;
 };
 inline StepperAxisProfile parseStepperAxisProfile(const YAML::Node &root) {
   checkKeys(root, {"version", "name", "hardwareType", "drive", "encoder", "limits"});
@@ -118,6 +120,14 @@ inline StepperAxisProfile resolveLegacyStepperProfile(const std::string &directo
     entry(encoder.at("POSITION")),"encoderControl01","encoderStatus01",
     static_cast<unsigned>(std::stoul(encoder.at("BITS"))),
     limit(input.at("FORWARD")),limit(input.at("BACKWARD"))};
+  const auto optionalUnsigned = [](const hwProfile::Fields &fields, const std::string &key) {
+    const auto found = fields.find(key);
+    return found == fields.end() ? 0u : static_cast<unsigned>(std::stoul(found->second));
+  };
+  result.encoderType = optionalUnsigned(encoder, "TYPE");
+  result.encoderSource = optionalUnsigned(encoder, "SOURCE");
+  result.encoderAbsBits = optionalUnsigned(encoder, "ABS_BITS");
+  result.reduceTorqueEnable = optionalUnsigned(drive, "REDUCE_TORQUE_ENABLE") != 0;
   result.driveDenominator = std::stod(drive.at("DENOM"));
   result.encoderDenominator = std::stod(encoder.at("DENOM"));
   return result;
