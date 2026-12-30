@@ -43,6 +43,16 @@ int main() {
   CHECK(monitoring.at(3) == "Cfg.SetAxisMonAtTargetTol(1,0.5)");
   tuning.monitoring->target->time.reset();
   CHECK(!validateMonitoring(tuning).empty());
+  tuning.monitoring->target->time = 20;
+  tuning.monitoring->velocity = VelocityMonitor{true, 600, 10, 20};
+  tuning.monitoring->velocityDifference = VelocityMonitor{true, 50, 5, 15};
+  const auto velocityMonitoring = planMonitoring(tuning);
+  CHECK(velocityMonitoring.at(6) == "Cfg.SetAxisMonMaxVel(1,600)");
+  CHECK(velocityMonitoring.at(9) == "Cfg.SetAxisMonEnableMaxVel(1,1)");
+  CHECK(velocityMonitoring.at(10) == "Cfg.SetAxisMonVelDiffTol(1,50)");
+  CHECK(velocityMonitoring.at(13) == "Cfg.SetAxisMonEnableVelocityDiff(1,1)");
+  tuning.monitoring->velocity->trajectoryTime = -1;
+  CHECK(!validateMonitoring(tuning).empty());
   tuning.monitoring.reset();
   tuning.jerk = -1;
   CHECK(!validateTrajectory(tuning).empty());

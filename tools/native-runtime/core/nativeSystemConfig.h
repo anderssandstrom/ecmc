@@ -23,8 +23,14 @@ struct PositionMonitor {
   std::optional<double> tolerance;
   std::optional<int> time;
 };
+struct VelocityMonitor {
+  bool enable = false;
+  std::optional<double> max;
+  std::optional<int> trajectoryTime, driveTime;
+};
 struct MonitoringConfig {
   std::optional<PositionMonitor> lag, target;
+  std::optional<VelocityMonitor> velocity, velocityDifference;
 };
 struct AxisConfig {
   int id;
@@ -88,6 +94,14 @@ inline std::string validateMonitoring(const AxisConfig &axis) {
         (m->tolerance && (!std::isfinite(*m->tolerance) || *m->tolerance <= 0)) ||
         (m->time && *m->time < 0))
       return "Invalid position monitoring tolerance or time";
+  }
+  for (const auto &m : {axis.monitoring->velocity, axis.monitoring->velocityDifference}) {
+    if (!m) continue;
+    if ((m->enable && (!m->max || !m->trajectoryTime)) ||
+        (m->max && (!std::isfinite(*m->max) || *m->max <= 0)) ||
+        (m->trajectoryTime && *m->trajectoryTime < 0) ||
+        (m->driveTime && *m->driveTime < 0))
+      return "Invalid velocity monitoring threshold or delay";
   }
   if (axis.monitoring->target && axis.monitoring->target->enable &&
       !axis.monitoring->target->time)
@@ -216,6 +230,18 @@ inline std::vector<std::string> planMonitoring(const AxisConfig &axis) {
   };
   add(axis.monitoring->lag, "SetAxisMonEnableLagMon", "SetAxisMonPosLagTol", "SetAxisMonPosLagTime");
   add(axis.monitoring->target, "SetAxisMonEnableAtTargetMon", "SetAxisMonAtTargetTol", "SetAxisMonAtTargetTime");
+  const auto addVelocity = [&](const std::optional<VelocityMonitor> &m,
+      const char *enable, const char *max, const char *trajectory, const char *drive) {
+    if (!m) return;
+    if (m->max) set(max, *m->max);
+    if (m->trajectoryTime) set(trajectory, *m->trajectoryTime);
+    if (m->driveTime) set(drive, *m->driveTime);
+    set(enable, m->enable);
+  };
+  addVelocity(axis.monitoring->velocity, "SetAxisMonEnableMaxVel", "SetAxisMonMaxVel",
+      "SetAxisMonMaxVelTrajILDelay", "SetAxisMonMaxVelDriveILDelay");
+  addVelocity(axis.monitoring->velocityDifference, "SetAxisMonEnableVelocityDiff", "SetAxisMonVelDiffTol",
+      "SetAxisMonVelDiffTrajILDelay", "SetAxisMonVelDiffDriveILDelay");
   return commands;
 }
 inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {

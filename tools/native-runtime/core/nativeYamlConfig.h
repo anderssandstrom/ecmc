@@ -101,7 +101,7 @@ inline System loadYaml(const std::string &path) {
     }
     if (axis["monitoring"]) {
       const auto node = axis["monitoring"];
-      checkKeys(node, {"lag", "target"});
+      checkKeys(node, {"lag", "target", "velocity", "velocityDifference"});
       const auto parse = [&](const char *key) -> std::optional<PositionMonitor> {
         if (!node[key]) return std::nullopt;
         const auto m = node[key];
@@ -112,7 +112,23 @@ inline System loadYaml(const std::string &path) {
         if (m["time"]) result.time = m["time"].as<int>();
         return result;
       };
-      common.monitoring = MonitoringConfig{parse("lag"), parse("target")};
+      const auto parseVelocity = [&](const char *key) -> std::optional<VelocityMonitor> {
+        if (!node[key]) return std::nullopt;
+        const auto m = node[key];
+        checkKeys(m, {"enable", "max", "time"});
+        VelocityMonitor result;
+        if (m["enable"]) result.enable = m["enable"].as<bool>();
+        if (m["max"]) result.max = m["max"].as<double>();
+        if (m["time"]) {
+          const auto time = m["time"];
+          checkKeys(time, {"trajectory", "drive"});
+          if (time["trajectory"]) result.trajectoryTime = time["trajectory"].as<int>();
+          if (time["drive"]) result.driveTime = time["drive"].as<int>();
+        }
+        return result;
+      };
+      common.monitoring = MonitoringConfig{parse("lag"), parse("target"),
+        parseVelocity("velocity"), parseVelocity("velocityDifference")};
     }
     if (type == "physical") {
       checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller"});
