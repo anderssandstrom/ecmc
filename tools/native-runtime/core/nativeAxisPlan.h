@@ -59,6 +59,10 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   set("SetAxisEncScaleNum", axis.encoderNumerator);
   set("SetAxisEncScaleDenom", encoderDenominator);
   set("SetAxisEncBits", profile.encoderBits);
+  set("SetAxisEncType", profile.encoderType);
+  set("SetAxisEncSourceType", profile.encoderSource);
+  set("SetAxisEncAbsBits", profile.encoderAbsBits);
+  set("SetAxisDrvReduceTorqueEnable", profile.reduceTorqueEnable ? 1 : 0);
   set("SetAxisCntrlKp", axis.kp);
   set("SetAxisCntrlKi", axis.ki);
   set("SetAxisCntrlKd", axis.kd);
