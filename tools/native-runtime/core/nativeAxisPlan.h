@@ -67,15 +67,8 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   set("SetAxisCntrlKp", axis.kp);
   set("SetAxisCntrlKi", axis.ki);
   set("SetAxisCntrlKd", axis.kd);
-  set("SetAxisVel", axis.velocity);
-  set("SetAxisAcc", axis.acceleration);
-  set("SetAxisDec", axis.deceleration);
-  const auto emergencyDeceleration = axis.deceleration * 10.0;
-  if (!std::isfinite(emergencyDeceleration))
-    throw std::runtime_error("Invalid default emergency deceleration");
-  set("SetAxisJerk", axis.acceleration);
-  set("SetAxisEmergDeceleration", emergencyDeceleration);
-  set("SetAxisJogVel", axis.velocity);
+  const auto trajectory = planTrajectory(axis);
+  commands.insert(commands.end(), trajectory.begin(), trajectory.end());
   return commands;
 }
 }
