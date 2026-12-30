@@ -1,4 +1,5 @@
 #include "nativePdoIndex.h"
+#include "nativeYamlConfig.h"
 #include "nativeMotorProfile.h"
 #include "nativeAxisPlan.h"
 #include <chrono>
@@ -7,6 +8,40 @@
 using namespace ecmcNativeConfig;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "Failed line %d\n", __LINE__); return 1; } } while (0)
 int main() {
+  AxisConfig tuning{1, 500, 2000, 1000, "test"};
+  const auto defaultPlan = planTrajectory(tuning);
+  CHECK(defaultPlan.at(3) == "Cfg.SetAxisJerk(1,2000)");
+  CHECK(defaultPlan.at(4) == "Cfg.SetAxisEmergDeceleration(1,10000)");
+  CHECK(defaultPlan.at(5) == "Cfg.SetAxisJogVel(1,500)");
+  tuning.jerk = 10;
+  tuning.jogVelocity = 5;
+  tuning.emergencyDeceleration = 3000;
+  const auto tuned = planTrajectory(tuning);
+  CHECK(tuned.at(3) == "Cfg.SetAxisJerk(1,10)");
+  CHECK(tuned.at(4) == "Cfg.SetAxisEmergDeceleration(1,3000)");
+  CHECK(tuned.at(5) == "Cfg.SetAxisJogVel(1,5)");
+  tuning.jerk = -1;
+  CHECK(!validateTrajectory(tuning).empty());
+  const auto yamlPath = std::filesystem::temp_directory_path() /
+    ("ecmc-native-axis-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".yaml");
+  {
+    std::ofstream yaml(yamlPath);
+    yaml << R"(version: 1
+axes:
+  - {id: 1, type: virtual, trajectory: {velocity: 500, acceleration: 2000, deceleration: 1000, jerk: 10, jogVelocity: 5, emergencyDeceleration: 3000}}
+  - {id: 2, type: physical, name: drive, device: drive, trajectory: {velocity: 500, acceleration: 2000, deceleration: 1000, jerk: 10, jogVelocity: 5, emergencyDeceleration: 3000}, drive: {numerator: 3600}, encoder: {numerator: 360}, controller: {Kp: 10, Ki: 0.2, Kd: 0}}
+)";
+  }
+  const auto mixedAxes = loadYaml(yamlPath.string());
+  std::filesystem::remove(yamlPath);
+  CHECK(mixedAxes.axes.size() == 2);
+  CHECK(!mixedAxes.axes.at(0).hardware);
+  CHECK(mixedAxes.axes.at(1).hardware.has_value());
+  CHECK(planTrajectory(mixedAxes.axes.at(0).common) == tuned);
+  CHECK(planTrajectory(*mixedAxes.axes.at(1).hardware).at(3) == "Cfg.SetAxisJerk(2,10)");
+  auto duplicate = mixedAxes;
+  duplicate.axes.at(1).common.id = 1;
+  CHECK(!validate(duplicate).empty());
   const auto catalog = parseCatalog(YAML::Load(R"(
 version: 1
 profiles:
