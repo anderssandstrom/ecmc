@@ -120,9 +120,24 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: anderssandstrom/ecmccfg
-          ref: 6bc088ad27645d2b09b01040269cfe70f3fc2439
+          ref: 795c3dd5e6e20a67193c9e41609ce8aa8d740017
           path: .ci-deps/ecmccfg
           persist-credentials: false
+      - name: Verify native planner against actual ecmccfg profiles
+        if: matrix.backend != 'epics'
+        run: |
+          cmp tools/native-runtime/core/sharedHardwareProfile.h .ci-deps/ecmccfg/src/hardwareProfile.h
+          cfg=.ci-deps/ecmccfg
+          runner=build/native-core/ecmc-native
+          system="$cfg/hardware/native/examples/EL7041-system.yaml"
+          "$runner" "$system" --plan-axis-parameters "$cfg/hardware/native/beckhoff" "$cfg/scripts" "$cfg/hardware/native/motors" > build-logs/shared-profile-plan.log
+          "$runner" "$system" --plan-axis-parameters "$cfg/hardware/native/beckhoff" "$cfg/hardware/native/axes" "$cfg/hardware/native/motors" > build-logs/native-profile-plan.log
+          diff -u build-logs/native-profile-plan.log build-logs/shared-profile-plan.log
+          for axis in 1 2; do
+            grep -Fx "Cfg.SetAxisDrvScaleDenom($axis,32768)" build-logs/shared-profile-plan.log
+            grep -Fx "Cfg.SetAxisEncScaleDenom($axis,12800)" build-logs/shared-profile-plan.log
+            grep -Fx "Cfg.SetAxisEncBits($axis,16)" build-logs/shared-profile-plan.log
+          done
       - name: Build standalone ECB for native configuration integration
         if: matrix.backend != 'epics'
         run: |
