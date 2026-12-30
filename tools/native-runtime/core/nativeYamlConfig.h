@@ -88,8 +88,19 @@ inline System loadYaml(const std::string &path) {
     common.jerk = optional("jerk");
     common.jogVelocity = optional("jogVelocity");
     common.emergencyDeceleration = optional("emergencyDeceleration");
+    if (axis["softlimits"]) {
+      const auto limits = axis["softlimits"];
+      checkKeys(limits, {"enable", "forwardEnable", "backwardEnable", "forward", "backward"});
+      SoftLimits s;
+      if (limits["enable"]) s.enable = limits["enable"].as<bool>();
+      if (limits["forwardEnable"]) s.forwardEnable = limits["forwardEnable"].as<bool>();
+      if (limits["backwardEnable"]) s.backwardEnable = limits["backwardEnable"].as<bool>();
+      if (limits["forward"]) s.forward = limits["forward"].as<double>();
+      if (limits["backward"]) s.backward = limits["backward"].as<double>();
+      common.softlimits = s;
+    }
     if (type == "physical") {
-      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "drive", "encoder", "controller"});
+      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "drive", "encoder", "controller"});
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator"});
@@ -106,7 +117,7 @@ inline System loadYaml(const std::string &path) {
       entry.common = common;
       continue;
     }
-    checkKeys(axis, {"id", "type", "name", "trajectory"});
+    checkKeys(axis, {"id", "type", "name", "trajectory", "softlimits"});
     system.axes.push_back(common);
   }
   const auto error = validate(system);

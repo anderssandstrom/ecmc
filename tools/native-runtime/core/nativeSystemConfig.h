@@ -14,6 +14,10 @@
 // Startup-only model, independent of serialization and communication backend.
 // Physical axes are modeled separately; execution remains guarded.
 namespace ecmcNativeConfig {
+struct SoftLimits {
+  bool enable = false, forwardEnable = false, backwardEnable = false;
+  std::optional<double> forward, backward;
+};
 struct AxisConfig {
   int id;
   double velocity;
@@ -22,6 +26,7 @@ struct AxisConfig {
   std::string name;
   std::optional<double> jerk, jogVelocity, emergencyDeceleration;
   int trajectoryType = 0;
+  std::optional<SoftLimits> softlimits;
 };
 using VirtualAxis = AxisConfig;
 struct HardwareConfig {
@@ -66,6 +71,18 @@ struct System {
     return false;
   }
 };
+inline std::string validateSoftLimits(const AxisConfig &axis) {
+  if (!axis.softlimits) return {};
+  const auto &s = *axis.softlimits;
+  if ((s.forward && !std::isfinite(*s.forward)) ||
+      (s.backward && !std::isfinite(*s.backward)) ||
+      (s.enable && s.forwardEnable && !s.forward) ||
+      (s.enable && s.backwardEnable && !s.backward))
+    return "Invalid or missing soft limit position";
+  if (s.enable && s.forwardEnable && s.backwardEnable && *s.backward >= *s.forward)
+    return "Backward soft limit must be below forward soft limit";
+  return {};
+}
 inline std::string validateTrajectory(const AxisConfig &axis) {
   if (axis.trajectoryType != 0 && axis.trajectoryType != 1)
     return "Unsupported trajectory type";
@@ -97,7 +114,8 @@ inline std::string validate(const System &system) {
       return "Invalid or duplicate axis ID";
     if (!axis.name.empty() && !names.insert(axis.name).second)
       return "Duplicate axis name";
-    return validateTrajectory(axis);
+    const auto trajectoryError = validateTrajectory(axis);
+    return trajectoryError.empty() ? validateSoftLimits(axis) : trajectoryError;
   };
   for (const auto &entry : system.axes) {
     const auto error = validateCommon(entry.common);
@@ -139,6 +157,22 @@ inline std::vector<std::string> planTrajectory(const AxisConfig &axis) {
   set("SetAxisJogVel", axis.jogVelocity.value_or(axis.velocity));
   return commands;
 }
+inline std::vector<std::string> planSoftLimits(const AxisConfig &axis) {
+  const auto error = validateSoftLimits(axis);
+  if (!error.empty()) throw std::runtime_error(error);
+  if (!axis.softlimits) return {};
+  const auto &s = *axis.softlimits;
+  const auto id = std::to_string(axis.id);
+  std::vector<std::string> commands;
+  const auto set = [&](const std::string &name, double value) {
+    commands.push_back("Cfg." + name + "(" + id + "," + number(value) + ")");
+  };
+  if (s.forward) set("SetAxisSoftLimitPosFwd", *s.forward);
+  if (s.backward) set("SetAxisSoftLimitPosBwd", *s.backward);
+  set("SetAxisEnableSoftLimitFwd", s.enable && s.forwardEnable);
+  set("SetAxisEnableSoftLimitBwd", s.enable && s.backwardEnable);
+  return commands;
+}
 inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {
   return "Cfg.CreateAxis(" + std::to_string(axis.id) +
     (physical ? ",1,0," : ",2,0,") + std::to_string(axis.trajectoryType) + ")";
@@ -163,6 +197,8 @@ inline std::string configure(const System &system) {
     };
     const auto trajectory = planTrajectory(axis);
     commands.insert(commands.end(), trajectory.begin(), trajectory.end());
+    const auto limits = planSoftLimits(axis);
+    commands.insert(commands.end(), limits.begin(), limits.end());
     for (const auto &command : commands) {
       const auto result = ecmcExecuteConfigCommand(command);
       if (result.status) return command + ": " + result.response;

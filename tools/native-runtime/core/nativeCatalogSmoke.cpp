@@ -27,6 +27,15 @@ int main() {
   tuning.trajectoryType = 2;
   CHECK(!validateTrajectory(tuning).empty());
   tuning.trajectoryType = 0;
+  tuning.softlimits = SoftLimits{true, true, true, 100, -100};
+  const auto limits = planSoftLimits(tuning);
+  CHECK(limits.at(0) == "Cfg.SetAxisSoftLimitPosFwd(1,100)");
+  CHECK(limits.at(1) == "Cfg.SetAxisSoftLimitPosBwd(1,-100)");
+  CHECK(limits.at(2) == "Cfg.SetAxisEnableSoftLimitFwd(1,1)");
+  CHECK(limits.at(3) == "Cfg.SetAxisEnableSoftLimitBwd(1,1)");
+  tuning.softlimits->backward = 101;
+  CHECK(!validateSoftLimits(tuning).empty());
+  tuning.softlimits.reset();
   tuning.jerk = -1;
   CHECK(!validateTrajectory(tuning).empty());
   const auto yamlPath = std::filesystem::temp_directory_path() /

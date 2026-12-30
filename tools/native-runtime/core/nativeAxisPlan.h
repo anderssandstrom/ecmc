@@ -69,6 +69,8 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   set("SetAxisCntrlKd", axis.kd);
   const auto trajectory = planTrajectory(axis);
   commands.insert(commands.end(), trajectory.begin(), trajectory.end());
+  const auto limits = planSoftLimits(axis);
+  commands.insert(commands.end(), limits.begin(), limits.end());
   return commands;
 }
 }
