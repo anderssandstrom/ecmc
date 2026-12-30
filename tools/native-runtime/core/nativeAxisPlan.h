@@ -75,6 +75,23 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   link(resolved.setpoint, "drv.velocity");
   link(resolved.reduceTorque, "drv.reducetorque");
   link(resolved.position, "enc.actpos");
+  if (axis.encoderReset || axis.encoderWarning || axis.encoderReady || !axis.encoderErrors.empty()) {
+    const auto index = indexPdos(topology, hardware);
+    if (axis.encoderReset) {
+      const auto &path = *axis.encoderReset;
+      const auto dot = path.rfind('.');
+      if (dot == std::string::npos) throw std::runtime_error("Invalid encoder reset bit");
+      const auto suffix = path.substr(dot+1);
+      if (suffix.empty() || suffix.size() > 2 || suffix.find_first_not_of("0123456789") != std::string::npos || std::stoi(suffix) >= 16)
+        throw std::runtime_error("Invalid encoder reset bit");
+      link(resolvePdoPath(index, path.substr(0,dot), "output", "U16") + "." + suffix, "enc.reset");
+    }
+    if (axis.encoderWarning) link(resolveDigitalInput(index, *axis.encoderWarning), "enc.warning");
+    if (axis.encoderReady) link(resolveDigitalInput(index, *axis.encoderReady), "enc.ready");
+    if (axis.encoderErrors.size() > 3) throw std::runtime_error("Too many encoder error mappings");
+    for (size_t i = 0; i < axis.encoderErrors.size(); ++i)
+      link(resolveDigitalInput(index, axis.encoderErrors[i]), "enc.alarm" + std::to_string(i));
+  }
   link(resolved.forward, "mon.highlim");
   link(resolved.backward, "mon.lowlim");
   set("SetAxisLimitSwitchFwdPLCOverride", 0);

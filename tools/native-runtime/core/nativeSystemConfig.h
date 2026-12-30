@@ -94,6 +94,8 @@ struct HardwareConfig {
   std::optional<double> encoderOffset;
   std::optional<bool> encoderAllowOverUnderFlow;
   std::optional<unsigned> encoderType, encoderAbsBits;
+  std::optional<std::string> encoderReset, encoderWarning, encoderReady;
+  std::vector<std::string> encoderErrors;
 };
 struct PhysicalAxis : AxisConfig, HardwareConfig {
   // Compatibility value for offline planning.

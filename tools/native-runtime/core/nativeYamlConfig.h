@@ -280,7 +280,7 @@ inline System loadYaml(const std::string &path) {
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
-      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc"});
+      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
@@ -306,8 +306,26 @@ inline System loadYaml(const std::string &path) {
       readBit(encoder, "absBits", hardware.encoderAbsBits);
       if (encoder["absOffset"]) hardware.encoderOffset = encoder["absOffset"].as<double>();
       if (encoder["allowOverUnderFlow"]) hardware.encoderAllowOverUnderFlow = encoder["allowOverUnderFlow"].as<bool>();
-      // Base encoder control/status words are not linked by the legacy template.
-      // Individual reset, warning, ready and latch mappings remain unsupported.
+      const auto encoderBitPath = [&](const char *word, const YAML::Node &bit) {
+        if (!encoder[word]) throw std::runtime_error(std::string("Encoder bit requires ") + word);
+        const auto n = bit.as<unsigned>();
+        if (n >= 16) throw std::runtime_error("Encoder bit outside PDO width");
+        return encoder[word].as<std::string>() + "." + std::to_string(n);
+      };
+      if (encoder["reset"]) hardware.encoderReset = encoderBitPath("control", encoder["reset"]);
+      if (encoder["warning"]) hardware.encoderWarning = encoderBitPath("status", encoder["warning"]);
+      if (encoder["ready"]) hardware.encoderReady = encoderBitPath("status", encoder["ready"]);
+      if (encoder["error"]) {
+        const auto errors = encoder["error"];
+        if (!errors.IsSequence() || errors.size() > 3)
+          throw std::runtime_error("Expected at most three encoder error mappings");
+        for (const auto &bit : errors) {
+          const auto value = bit.as<std::string>();
+          if (!value.empty() && value.find_first_not_of("0123456789") == std::string::npos)
+            hardware.encoderErrors.push_back(encoderBitPath("status", bit));
+          else hardware.encoderErrors.push_back(value);
+        }
+      }
       if (drive["reduceTorqueEnable"]) hardware.reduceTorqueEnable = drive["reduceTorqueEnable"].as<bool>();
       if (axis["input"]) {
         const auto input = axis["input"];

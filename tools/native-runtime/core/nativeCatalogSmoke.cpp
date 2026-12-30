@@ -383,6 +383,10 @@ encoder:
   allowOverUnderFlow: true
   control: ec0.s$(DRV_SLAVE).ec
   status: ec0.s$(DRV_SLAVE).es
+  reset: 0
+  warning: 1
+  ready: 2
+  error: [3, "ec0.s$(DRV_SLAVE).es.4"]
 controller: {Kp: 10, Ki: 0.2, Kd: 0}
 trajectory:
   axis: {velocity: 500, acceleration: 2000, deceleration: 2000}
@@ -423,6 +427,10 @@ axes: [{file: axis.yaml, device: drive}]
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisJogVel(1,5)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncOffset(1,2.5)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncAllowOverUnderFlow(1,1)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.ec.0,ax1.enc.reset)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.es.1,ax1.enc.warning)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.es.2,ax1.enc.ready)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.es.4,ax1.enc.alarm1)") != loadedPlan.end());
   bool missingProfile = false;
   try { resolvePhysicalAxis(physical, driveBus, axisHardware, {}); }
   catch (const std::runtime_error &) { missingProfile = true; }
