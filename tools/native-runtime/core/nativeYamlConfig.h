@@ -280,7 +280,7 @@ inline System loadYaml(const std::string &path) {
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
-      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error"});
+      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
@@ -301,6 +301,26 @@ inline System loadYaml(const std::string &path) {
       readBit(drive, "enable", hardware.enableBit);
       readBit(drive, "enabled", hardware.enabledBit);
       readBit(drive, "reduceTorque", hardware.reduceTorqueBit);
+      if (encoder["filter"]) {
+        const auto filter = encoder["filter"];
+        checkKeys(filter, {"velocity", "position", "trajectory"});
+        const auto parseFilter = [](const YAML::Node &node, int fallback) {
+          checkKeys(node, {"enable", "size", "timeMs"});
+          EncoderFilterConfig result;
+          if (node["enable"]) result.enable = node["enable"].as<bool>();
+          if (node["size"]) result.size.cycles = node["size"].as<int>();
+          if (node["timeMs"]) result.size.ms = node["timeMs"].as<double>();
+          if (result.size.cycles && result.size.ms)
+            throw std::runtime_error("Specify only one encoder filter size or timeMs");
+          if (!result.size) result.size.cycles = fallback;
+          if (result.size.cycles && *result.size.cycles < 1)
+            throw std::runtime_error("Encoder filter size must be positive");
+          return result;
+        };
+        if (filter["velocity"]) hardware.encoderVelocityFilter = parseFilter(filter["velocity"], 100);
+        if (filter["trajectory"]) hardware.encoderPositionFilter = parseFilter(filter["trajectory"], 10);
+        if (filter["position"]) hardware.encoderPositionFilter = parseFilter(filter["position"], 10);
+      }
       readBit(encoder, "bits", hardware.encoderBits);
       readBit(encoder, "type", hardware.encoderType);
       readBit(encoder, "absBits", hardware.encoderAbsBits);

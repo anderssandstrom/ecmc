@@ -125,6 +125,17 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   set("SetAxisEncAbsBits", absBits);
   if (encType == 1) set("SetAxisEncEnableRefAtHome", 0);
   set("SetAxisEncOffset", axis.encoderOffset.value_or(0));
+  const auto filter = [&](const std::optional<EncoderFilterConfig> &config,
+                          const std::string &kind, int fallback) {
+    if (!config) return;
+    auto size = config->size.value_or(fallback);
+    if (config->size.ms) size = std::max(1, size);
+    if (size < 1) throw std::runtime_error("Invalid encoder filter size");
+    set("SetAxisEnc" + kind + "FilterSize", size);
+    set("SetAxisEnc" + kind + "FilterEnable", config->enable);
+  };
+  filter(axis.encoderVelocityFilter, "Vel", 100);
+  filter(axis.encoderPositionFilter, "Pos", 10);
   if (axis.encoderAllowOverUnderFlow)
     set("SetAxisEncAllowOverUnderFlow", *axis.encoderAllowOverUnderFlow);
   set("SetAxisDrvReduceTorqueEnable", axis.reduceTorqueEnable.value_or(profile.reduceTorqueEnable) ? 1 : 0);

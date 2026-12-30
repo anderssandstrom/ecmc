@@ -387,6 +387,9 @@ encoder:
   warning: 1
   ready: 2
   error: [3, "ec0.s$(DRV_SLAVE).es.4"]
+  filter:
+    velocity: {size: 25}
+    position: {size: 7, enable: false}
 controller: {Kp: 10, Ki: 0.2, Kd: 0}
 trajectory:
   axis: {velocity: 500, acceleration: 2000, deceleration: 2000}
@@ -431,6 +434,10 @@ axes: [{file: axis.yaml, device: drive}]
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.es.1,ax1.enc.warning)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.es.2,ax1.enc.ready)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.es.4,ax1.enc.alarm1)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncVelFilterSize(1,25)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncVelFilterEnable(1,1)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncPosFilterSize(1,7)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncPosFilterEnable(1,0)") != loadedPlan.end());
   bool missingProfile = false;
   try { resolvePhysicalAxis(physical, driveBus, axisHardware, {}); }
   catch (const std::runtime_error &) { missingProfile = true; }

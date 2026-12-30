@@ -78,6 +78,10 @@ struct AxisConfig {
   std::optional<HomingConfig> homing;
 };
 using VirtualAxis = AxisConfig;
+struct EncoderFilterConfig {
+  bool enable = true;
+  MonitorDelay size;
+};
 struct HardwareConfig {
   std::string device;
   double driveNumerator;
@@ -96,6 +100,7 @@ struct HardwareConfig {
   std::optional<unsigned> encoderType, encoderAbsBits;
   std::optional<std::string> encoderReset, encoderWarning, encoderReady;
   std::vector<std::string> encoderErrors;
+  std::optional<EncoderFilterConfig> encoderVelocityFilter, encoderPositionFilter;
 };
 struct PhysicalAxis : AxisConfig, HardwareConfig {
   // Compatibility value for offline planning.
