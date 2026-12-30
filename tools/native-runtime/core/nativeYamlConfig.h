@@ -68,6 +68,8 @@ inline System loadYaml(const std::string &path) {
   }
   for (const auto &axis : list) {
     const auto type = axis["type"].as<std::string>();
+    if (type != "virtual" && type != "physical")
+      throw std::runtime_error("Only virtual axes or physical axes supported for unknown axis type");
     const auto trajectory = axis["trajectory"];
     checkKeys(trajectory, {"velocity", "acceleration", "deceleration"});
     const VirtualAxis common{axis["id"].as<int>(), trajectory["velocity"].as<double>(),
@@ -90,8 +92,6 @@ inline System loadYaml(const std::string &path) {
       continue;
     }
     checkKeys(axis, {"id", "type", "name", "trajectory"});
-    if (type != "virtual")
-      throw std::runtime_error("Only virtual axes supported for unknown axis type");
     system.axes.push_back(common);
   }
   const auto error = validate(system);
