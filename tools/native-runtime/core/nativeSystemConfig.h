@@ -70,22 +70,22 @@ inline std::string validate(const System &system) {
   }
   std::set<int> ids;
   std::set<std::string> names;
-  for (const auto &axis : system.axes) {
+  const auto validateCommon = [&](const AxisConfig &axis) -> std::string {
     if (axis.id < 1 || axis.id >= ECMC_MAX_AXES || !ids.insert(axis.id).second)
       return "Invalid or duplicate axis ID";
     if (!axis.name.empty() && !names.insert(axis.name).second)
       return "Duplicate axis name";
-    const auto trajectoryError = validateTrajectory(axis);
-    if (!trajectoryError.empty()) return trajectoryError;
+    return validateTrajectory(axis);
+  };
+  for (const auto &axis : system.axes) {
+    const auto error = validateCommon(axis);
+    if (!error.empty()) return error;
   }
   for (const auto &axis : system.physicalAxes) {
-    if (axis.id < 1 || axis.id >= ECMC_MAX_AXES || !ids.insert(axis.id).second)
-      return "Invalid or duplicate axis ID";
-    if (axis.name.empty() || axis.device.empty() ||
-        !names.insert(axis.name).second)
+    const auto error = validateCommon(axis);
+    if (!error.empty()) return error;
+    if (axis.name.empty() || axis.device.empty())
       return "Invalid or duplicate physical axis identity";
-    const auto trajectoryError = validateTrajectory(axis);
-    if (!trajectoryError.empty()) return trajectoryError;
     for (const auto &denominator : {axis.driveDenominator, axis.encoderDenominator})
       if (denominator && (!std::isfinite(*denominator) || *denominator == 0))
         return "Axis denominator must be finite and nonzero";
