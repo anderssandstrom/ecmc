@@ -91,6 +91,9 @@ struct HardwareConfig {
   std::optional<std::string> driveControl, driveStatus, driveSetpoint, encoderPosition;
   std::optional<unsigned> enableBit, enabledBit, reduceTorqueBit, encoderBits;
   std::optional<bool> reduceTorqueEnable;
+  std::optional<double> encoderOffset;
+  std::optional<bool> encoderAllowOverUnderFlow;
+  std::optional<unsigned> encoderType, encoderAbsBits;
 };
 struct PhysicalAxis : AxisConfig, HardwareConfig {
   // Compatibility value for offline planning.

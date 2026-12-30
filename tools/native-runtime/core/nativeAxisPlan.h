@@ -96,9 +96,20 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   set("SetAxisEncScaleNum", axis.encoderNumerator);
   set("SetAxisEncScaleDenom", encoderDenominator);
   set("SetAxisEncBits", axis.encoderBits.value_or(profile.encoderBits));
-  set("SetAxisEncType", profile.encoderType);
+  const auto encType = axis.encoderType.value_or(profile.encoderType);
+  const auto encBits = axis.encoderBits.value_or(profile.encoderBits);
+  const auto absBits = axis.encoderAbsBits.value_or(profile.encoderAbsBits);
+  if (encType > 1 || absBits > encBits || (encType == 1 && absBits == 0))
+    throw std::runtime_error("Invalid encoder type or absolute bit count");
+  if (axis.encoderOffset && !std::isfinite(*axis.encoderOffset))
+    throw std::runtime_error("Invalid encoder offset");
+  set("SetAxisEncType", encType);
   set("SetAxisEncSourceType", profile.encoderSource);
-  set("SetAxisEncAbsBits", profile.encoderAbsBits);
+  set("SetAxisEncAbsBits", absBits);
+  if (encType == 1) set("SetAxisEncEnableRefAtHome", 0);
+  set("SetAxisEncOffset", axis.encoderOffset.value_or(0));
+  if (axis.encoderAllowOverUnderFlow)
+    set("SetAxisEncAllowOverUnderFlow", *axis.encoderAllowOverUnderFlow);
   set("SetAxisDrvReduceTorqueEnable", axis.reduceTorqueEnable.value_or(profile.reduceTorqueEnable) ? 1 : 0);
   set("SetAxisCntrlKp", axis.kp);
   set("SetAxisCntrlKi", axis.ki);

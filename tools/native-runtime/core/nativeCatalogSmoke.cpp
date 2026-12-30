@@ -379,6 +379,10 @@ encoder:
   numerator: 360
   position: ec0.s$(DRV_SLAVE).pos
   bits: 16
+  absOffset: 2.5
+  allowOverUnderFlow: true
+  control: ec0.s$(DRV_SLAVE).ec
+  status: ec0.s$(DRV_SLAVE).es
 controller: {Kp: 10, Ki: 0.2, Kd: 0}
 trajectory:
   axis: {velocity: 500, acceleration: 2000, deceleration: 2000}
@@ -400,6 +404,7 @@ axes: [{file: axis.yaml, device: drive}]
   CHECK(loadedAxis.driveControl.value() == "ec0.s0.dc");
   CHECK(loadedAxis.encoderPosition.value() == "ec0.s0.pos");
   CHECK(loadedAxis.jogVelocity.value() == 5);
+  CHECK(loadedAxis.encoderOffset.value() == 2.5);
   CHECK(!loadedAxis.driveDenominator);
   CHECK(expandAxisMacros("ec0.s$(DRV_SLAVE).$(ENTRY)", {{"DRV_SLAVE","2"},{"ENTRY","pos"}}) == "ec0.s2.pos");
   bool undefinedMacro = false;
@@ -416,6 +421,8 @@ axes: [{file: axis.yaml, device: drive}]
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.dc.0,ax1.drv.control)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncScaleDenom(1,12800)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisJogVel(1,5)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncOffset(1,2.5)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncAllowOverUnderFlow(1,1)") != loadedPlan.end());
   bool missingProfile = false;
   try { resolvePhysicalAxis(physical, driveBus, axisHardware, {}); }
   catch (const std::runtime_error &) { missingProfile = true; }

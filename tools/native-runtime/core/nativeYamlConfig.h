@@ -280,7 +280,7 @@ inline System loadYaml(const std::string &path) {
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
-      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits"});
+      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
@@ -302,6 +302,12 @@ inline System loadYaml(const std::string &path) {
       readBit(drive, "enabled", hardware.enabledBit);
       readBit(drive, "reduceTorque", hardware.reduceTorqueBit);
       readBit(encoder, "bits", hardware.encoderBits);
+      readBit(encoder, "type", hardware.encoderType);
+      readBit(encoder, "absBits", hardware.encoderAbsBits);
+      if (encoder["absOffset"]) hardware.encoderOffset = encoder["absOffset"].as<double>();
+      if (encoder["allowOverUnderFlow"]) hardware.encoderAllowOverUnderFlow = encoder["allowOverUnderFlow"].as<bool>();
+      // Base encoder control/status words are not linked by the legacy template.
+      // Individual reset, warning, ready and latch mappings remain unsupported.
       if (drive["reduceTorqueEnable"]) hardware.reduceTorqueEnable = drive["reduceTorqueEnable"].as<bool>();
       if (axis["input"]) {
         const auto input = axis["input"];
