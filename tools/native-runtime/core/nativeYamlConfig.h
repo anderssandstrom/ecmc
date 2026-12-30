@@ -3,6 +3,7 @@
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
 #include <filesystem>
+#include <map>
 #include <initializer_list>
 #include <stdexcept>
 #include <utility>
@@ -21,13 +22,68 @@ inline void checkKeys(const YAML::Node &node,
 }
 // Normalize the supported subset of the existing axis YAML schema.
 // Reject unsupported motion settings rather than silently discarding them.
-inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &systemPath) {
-  checkKeys(reference, {"file", "device"});
+inline std::string expandAxisMacros(const std::string &value,
+    const std::map<std::string, std::string> &macros) {
+  std::string result;
+  size_t start = 0;
+  while (start < value.size()) {
+    const auto open = value.find("$(", start);
+    if (open == std::string::npos) { result += value.substr(start); break; }
+    result += value.substr(start, open-start);
+    const auto close = value.find(')', open+2);
+    if (close == std::string::npos) throw std::runtime_error("Unterminated axis macro");
+    const auto key = value.substr(open+2, close-open-2);
+    const auto found = macros.find(key);
+    if (found == macros.end()) throw std::runtime_error("Undefined axis macro: " + key);
+    if (found->second.find("$(") != std::string::npos)
+      throw std::runtime_error("Nested axis macro values not supported: " + key);
+    result += found->second;
+    start = close+1;
+  }
+  return result;
+}
+inline YAML::Node expandAxisYaml(const YAML::Node &node,
+    const std::map<std::string, std::string> &macros, unsigned depth = 0) {
+  if (depth > 64) throw std::runtime_error("Axis YAML nesting too deep");
+  if (node.IsScalar()) return YAML::Node(expandAxisMacros(node.Scalar(), macros));
+  if (node.IsSequence()) {
+    YAML::Node result(YAML::NodeType::Sequence);
+    for (const auto &item : node) result.push_back(expandAxisYaml(item, macros, depth+1));
+    return result;
+  }
+  if (node.IsMap()) {
+    YAML::Node result(YAML::NodeType::Map);
+    std::set<std::string> seen;
+    for (const auto &item : node) {
+      const auto key = item.first.as<std::string>();
+      if (!seen.insert(key).second) throw std::runtime_error("Duplicate key: " + key);
+      // EPICS-only metadata is not interpreted by native configuration.
+      result[key] = depth == 0 && key == "epics" ? YAML::Clone(item.second) :
+        expandAxisYaml(item.second, macros, depth+1);
+    }
+    return result;
+  }
+  return YAML::Clone(node);
+}
+inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &systemPath,
+    const Topology &topology) {
+  checkKeys(reference, {"file", "device", "macros"});
+  std::map<std::string, std::string> macros;
+  if (reference["macros"]) {
+    if (!reference["macros"].IsMap()) throw std::runtime_error("Expected axis macros mapping");
+    for (const auto &item : reference["macros"])
+      if (!macros.emplace(item.first.as<std::string>(), item.second.as<std::string>()).second)
+        throw std::runtime_error("Duplicate axis macro");
+  }
+  if (reference["device"]) {
+    const auto address = resolveDevice(indexDevices(topology), reference["device"].as<std::string>());
+    macros.emplace("DRV_SLAVE", std::to_string(address.position));
+  }
   const auto path = std::filesystem::path(systemPath).parent_path() /
     reference["file"].as<std::string>();
   const auto documents = YAML::LoadAllFromFile(path.string());
   if (documents.size() != 1) throw std::runtime_error("Expected one axis YAML document");
-  const auto source = documents.front();
+  const auto source = expandAxisYaml(documents.front(), macros);
   checkKeys(source, {"axis", "epics", "drive", "encoder", "controller", "trajectory", "input", "softlimits", "monitoring"});
   const auto meta = source["axis"];
   checkKeys(meta, {"id", "type"});
@@ -103,7 +159,7 @@ inline System loadYaml(const std::string &path) {
     }
   }
   for (const auto &item : list) {
-    const auto axis = item["file"] ? loadAxisFile(item, path) : YAML::Clone(item);
+    const auto axis = item["file"] ? loadAxisFile(item, path, system.topology) : YAML::Clone(item);
     const auto type = axis["type"].as<std::string>();
     if (type != "virtual" && type != "physical")
       throw std::runtime_error("Only virtual axes or physical axes supported for unknown axis type");
