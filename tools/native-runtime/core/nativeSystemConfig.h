@@ -69,13 +69,15 @@ inline std::string validate(const System &system) {
       return "Unsupported signal direction or type";
   }
   std::set<int> ids;
+  std::set<std::string> names;
   for (const auto &axis : system.axes) {
     if (axis.id < 1 || axis.id >= ECMC_MAX_AXES || !ids.insert(axis.id).second)
       return "Invalid or duplicate axis ID";
+    if (!axis.name.empty() && !names.insert(axis.name).second)
+      return "Duplicate axis name";
     const auto trajectoryError = validateTrajectory(axis);
     if (!trajectoryError.empty()) return trajectoryError;
   }
-  std::set<std::string> names;
   for (const auto &axis : system.physicalAxes) {
     if (axis.id < 1 || axis.id >= ECMC_MAX_AXES || !ids.insert(axis.id).second)
       return "Invalid or duplicate axis ID";
