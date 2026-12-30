@@ -76,6 +76,19 @@ int main() {
   CHECK(!validateMonitoring(tuning).empty());
   mcuFrequency = savedFrequency;
   tuning.monitoring.reset();
+  HomingConfig home;
+  home.type = 1;
+  home.position = -30;
+  home.velocityTo = 100;
+  home.postMoveEnable = true;
+  tuning.homing = home;
+  CHECK(!validateHoming(tuning).empty());
+  tuning.homing->postMovePosition = 10;
+  const auto homing = planHoming(tuning);
+  CHECK(homing.at(0) == "Cfg.SetAxisHomePosition(1,-30)");
+  CHECK(homing.at(2) == "Cfg.SetAxisHomeVelOffCam(1,100)");
+  CHECK(homing.back() == "Cfg.SetAxisHomeSeqId(1,1)");
+  tuning.homing.reset();
   tuning.jerk = -1;
   CHECK(!validateTrajectory(tuning).empty());
   const auto yamlPath = std::filesystem::temp_directory_path() /

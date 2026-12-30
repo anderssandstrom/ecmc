@@ -162,12 +162,32 @@ inline System loadYaml(const std::string &path) {
         common.monitoring->slaveControlDeadband = deadband;
       }
     }
+    if (axis["encoder"] && axis["encoder"]["homing"]) {
+      const auto h = axis["encoder"]["homing"];
+      checkKeys(h, {"type", "position", "velocity", "acceleration", "deceleration", "timeout", "latchCount", "postMoveEnable", "postMovePosition"});
+      HomingConfig model;
+      if (h["type"]) model.type = h["type"].as<int>();
+      if (h["latchCount"]) model.latchCount = h["latchCount"].as<int>();
+      if (h["position"]) model.position = h["position"].as<double>();
+      if (h["acceleration"]) model.acceleration = h["acceleration"].as<double>();
+      if (h["deceleration"]) model.deceleration = h["deceleration"].as<double>();
+      if (h["timeout"]) model.timeout = h["timeout"].as<double>();
+      if (h["postMoveEnable"]) model.postMoveEnable = h["postMoveEnable"].as<bool>();
+      if (h["postMovePosition"]) model.postMovePosition = h["postMovePosition"].as<double>();
+      if (h["velocity"]) {
+        const auto v = h["velocity"];
+        checkKeys(v, {"to", "from"});
+        if (v["to"]) model.velocityTo = v["to"].as<double>();
+        if (v["from"]) model.velocityFrom = v["from"].as<double>();
+      }
+      common.homing = model;
+    }
     if (type == "physical") {
       checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller"});
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator"});
-      checkKeys(encoder, {"numerator", "denominator"});
+      checkKeys(encoder, {"numerator", "denominator", "homing"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
@@ -180,7 +200,8 @@ inline System loadYaml(const std::string &path) {
       entry.common = common;
       continue;
     }
-    checkKeys(axis, {"id", "type", "name", "trajectory", "softlimits", "monitoring"});
+    checkKeys(axis, {"id", "type", "name", "trajectory", "softlimits", "monitoring", "encoder"});
+    if (axis["encoder"]) checkKeys(axis["encoder"], {"homing"});
     system.axes.push_back(common);
   }
   const auto error = validate(system);

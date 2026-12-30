@@ -60,6 +60,11 @@ struct MonitoringConfig {
   std::optional<StallMonitor> stall;
   std::optional<PositionMonitor> slaveControlDeadband;
 };
+struct HomingConfig {
+  std::optional<int> type, latchCount;
+  std::optional<double> position, velocityTo, velocityFrom, acceleration, deceleration, timeout, postMovePosition;
+  std::optional<bool> postMoveEnable;
+};
 struct AxisConfig {
   int id;
   double velocity;
@@ -70,6 +75,7 @@ struct AxisConfig {
   int trajectoryType = 0;
   std::optional<SoftLimits> softlimits;
   std::optional<MonitoringConfig> monitoring;
+  std::optional<HomingConfig> homing;
 };
 using VirtualAxis = AxisConfig;
 struct HardwareConfig {
@@ -114,6 +120,18 @@ struct System {
     return false;
   }
 };
+inline std::string validateHoming(const AxisConfig &axis) {
+  if (!axis.homing) return {};
+  const auto &h = *axis.homing;
+  for (const auto &v : {h.position, h.postMovePosition})
+    if (v && !std::isfinite(*v)) return "Invalid homing position";
+  for (const auto &v : {h.velocityTo, h.velocityFrom, h.acceleration, h.deceleration, h.timeout})
+    if (v && (!std::isfinite(*v) || *v <= 0)) return "Invalid homing motion parameter";
+  if (h.postMoveEnable.value_or(false) && !h.postMovePosition)
+    return "Homing postMovePosition required";
+  if (h.velocityFrom && !h.velocityTo) return "Homing velocity.to required";
+  return {};
+}
 inline std::string validateMonitoring(const AxisConfig &axis) {
   try {
   if (!axis.monitoring) return {};
@@ -194,7 +212,9 @@ inline std::string validate(const System &system) {
     const auto trajectoryError = validateTrajectory(axis);
     if (!trajectoryError.empty()) return trajectoryError;
     const auto limitError = validateSoftLimits(axis);
-    return limitError.empty() ? validateMonitoring(axis) : limitError;
+    if (!limitError.empty()) return limitError;
+    const auto monitoringError = validateMonitoring(axis);
+    return monitoringError.empty() ? validateHoming(axis) : monitoringError;
   };
   for (const auto &entry : system.axes) {
     const auto error = validateCommon(entry.common);
@@ -293,6 +313,31 @@ inline std::vector<std::string> planMonitoring(const AxisConfig &axis) {
   }
   return commands;
 }
+inline std::vector<std::string> planHoming(const AxisConfig &axis) {
+  const auto error = validateHoming(axis);
+  if (!error.empty()) throw std::runtime_error(error);
+  if (!axis.homing) return {};
+  const auto &h = *axis.homing;
+  std::vector<std::string> commands;
+  const auto id = std::to_string(axis.id);
+  const auto set = [&](const char *name, double value) {
+    commands.push_back("Cfg." + std::string(name) + "(" + id + "," + number(value) + ")");
+  };
+  if (h.position) set("SetAxisHomePosition", *h.position);
+  if (h.velocityTo) {
+    set("SetAxisHomeVelTowardsCam", *h.velocityTo);
+    set("SetAxisHomeVelOffCam", h.velocityFrom.value_or(*h.velocityTo));
+  }
+  if (h.acceleration) set("SetAxisHomeAcc", *h.acceleration);
+  if (h.deceleration) set("SetAxisHomeDec", *h.deceleration);
+  if (h.timeout) set("SetAxisSeqTimeout", *h.timeout);
+  if (h.latchCount || h.type == 11 || h.type == 12)
+    set("SetAxisHomeLatchCountOffset", h.latchCount.value_or(1));
+  if (h.postMovePosition) set("SetAxisHomePostMoveTargetPosition", *h.postMovePosition);
+  if (h.postMoveEnable) set("SetAxisHomePostMoveEnable", *h.postMoveEnable);
+  if (h.type) set("SetAxisHomeSeqId", *h.type);
+  return commands;
+}
 inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {
   return "Cfg.CreateAxis(" + std::to_string(axis.id) +
     (physical ? ",1,0," : ",2,0,") + std::to_string(axis.trajectoryType) + ")";
@@ -321,6 +366,8 @@ inline std::string configure(const System &system) {
     commands.insert(commands.end(), limits.begin(), limits.end());
     const auto monitoring = planMonitoring(axis);
     commands.insert(commands.end(), monitoring.begin(), monitoring.end());
+    const auto homing = planHoming(axis);
+    commands.insert(commands.end(), homing.begin(), homing.end());
     for (const auto &command : commands) {
       const auto result = ecmcExecuteConfigCommand(command);
       if (result.status) return command + ": " + result.response;

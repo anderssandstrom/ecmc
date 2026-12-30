@@ -73,6 +73,8 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   commands.insert(commands.end(), limits.begin(), limits.end());
   const auto monitoring = planMonitoring(axis);
   commands.insert(commands.end(), monitoring.begin(), monitoring.end());
+  const auto homing = planHoming(axis);
+  commands.insert(commands.end(), homing.begin(), homing.end());
   return commands;
 }
 }
