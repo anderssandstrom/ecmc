@@ -51,6 +51,13 @@ int main() {
   CHECK(velocityMonitoring.at(9) == "Cfg.SetAxisMonEnableMaxVel(1,1)");
   CHECK(velocityMonitoring.at(10) == "Cfg.SetAxisMonVelDiffTol(1,50)");
   CHECK(velocityMonitoring.at(13) == "Cfg.SetAxisMonEnableVelocityDiff(1,1)");
+  tuning.monitoring->stall = StallMonitor{true, 100, 2};
+  tuning.monitoring->slaveControlDeadband = PositionMonitor{true, 0.25, 10};
+  const auto fullMonitoring = planMonitoring(tuning);
+  CHECK(fullMonitoring.at(14) == "Cfg.SetAxisMonStallMinTimeOut(1,100)");
+  CHECK(fullMonitoring.at(16) == "Cfg.SetAxisMonEnableStallMon(1,1)");
+  CHECK(fullMonitoring.at(17) == "Cfg.SetAxisMonSlvCtrlDbTol(1,0.25)");
+  CHECK(fullMonitoring.at(18) == "Cfg.SetAxisMonSlvCtrlDbTime(1,10)");
   tuning.monitoring->velocity->trajectoryTime = -1;
   CHECK(!validateMonitoring(tuning).empty());
   tuning.monitoring.reset();

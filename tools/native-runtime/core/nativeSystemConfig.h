@@ -28,9 +28,16 @@ struct VelocityMonitor {
   std::optional<double> max;
   std::optional<int> trajectoryTime, driveTime;
 };
+struct StallMonitor {
+  bool enable = false;
+  std::optional<int> timeout;
+  std::optional<double> factor;
+};
 struct MonitoringConfig {
   std::optional<PositionMonitor> lag, target;
   std::optional<VelocityMonitor> velocity, velocityDifference;
+  std::optional<StallMonitor> stall;
+  std::optional<PositionMonitor> slaveControlDeadband;
 };
 struct AxisConfig {
   int id;
@@ -102,6 +109,16 @@ inline std::string validateMonitoring(const AxisConfig &axis) {
         (m->trajectoryTime && *m->trajectoryTime < 0) ||
         (m->driveTime && *m->driveTime < 0))
       return "Invalid velocity monitoring threshold or delay";
+  }
+  if (const auto &s = axis.monitoring->stall) {
+    if ((s->timeout && *s->timeout < 0) ||
+        (s->factor && (!std::isfinite(*s->factor) || *s->factor <= 0)))
+      return "Invalid stall monitoring timeout or factor";
+  }
+  if (const auto &d = axis.monitoring->slaveControlDeadband) {
+    if (!d->tolerance || !std::isfinite(*d->tolerance) || *d->tolerance <= 0 ||
+        !d->time || *d->time < 0)
+      return "Invalid slave control deadband tolerance or time";
   }
   if (axis.monitoring->target && axis.monitoring->target->enable &&
       !axis.monitoring->target->time)
@@ -242,6 +259,15 @@ inline std::vector<std::string> planMonitoring(const AxisConfig &axis) {
       "SetAxisMonMaxVelTrajILDelay", "SetAxisMonMaxVelDriveILDelay");
   addVelocity(axis.monitoring->velocityDifference, "SetAxisMonEnableVelocityDiff", "SetAxisMonVelDiffTol",
       "SetAxisMonVelDiffTrajILDelay", "SetAxisMonVelDiffDriveILDelay");
+  if (const auto &s = axis.monitoring->stall) {
+    if (s->timeout) set("SetAxisMonStallMinTimeOut", *s->timeout);
+    if (s->factor) set("SetAxisMonStallTimeFactor", *s->factor);
+    set("SetAxisMonEnableStallMon", s->enable);
+  }
+  if (const auto &d = axis.monitoring->slaveControlDeadband) {
+    set("SetAxisMonSlvCtrlDbTol", *d->tolerance);
+    set("SetAxisMonSlvCtrlDbTime", *d->time);
+  }
   return commands;
 }
 inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {

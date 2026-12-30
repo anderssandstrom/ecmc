@@ -101,11 +101,12 @@ inline System loadYaml(const std::string &path) {
     }
     if (axis["monitoring"]) {
       const auto node = axis["monitoring"];
-      checkKeys(node, {"lag", "target", "velocity", "velocityDifference"});
+      checkKeys(node, {"lag", "target", "velocity", "velocityDifference", "stall"});
       const auto parse = [&](const char *key) -> std::optional<PositionMonitor> {
         if (!node[key]) return std::nullopt;
         const auto m = node[key];
-        checkKeys(m, {"enable", "tolerance", "time"});
+        if (std::string(key) == "target") checkKeys(m, {"enable", "tolerance", "time", "slaveControlDeadband"});
+        else checkKeys(m, {"enable", "tolerance", "time"});
         PositionMonitor result;
         if (m["enable"]) result.enable = m["enable"].as<bool>();
         if (m["tolerance"]) result.tolerance = m["tolerance"].as<double>();
@@ -129,6 +130,25 @@ inline System loadYaml(const std::string &path) {
       };
       common.monitoring = MonitoringConfig{parse("lag"), parse("target"),
         parseVelocity("velocity"), parseVelocity("velocityDifference")};
+      if (node["stall"]) {
+        const auto m = node["stall"];
+        checkKeys(m, {"enable", "time"});
+        StallMonitor s;
+        if (m["enable"]) s.enable = m["enable"].as<bool>();
+        if (m["time"]) {
+          const auto time = m["time"];
+          checkKeys(time, {"timeout", "factor"});
+          if (time["timeout"]) s.timeout = time["timeout"].as<int>();
+          if (time["factor"]) s.factor = time["factor"].as<double>();
+        }
+        common.monitoring->stall = s;
+      }
+      if (node["target"] && node["target"]["slaveControlDeadband"]) {
+        const auto d = node["target"]["slaveControlDeadband"];
+        checkKeys(d, {"tolerance", "time"});
+        common.monitoring->slaveControlDeadband = PositionMonitor{
+          true, d["tolerance"].as<double>(), d["time"].as<int>()};
+      }
     }
     if (type == "physical") {
       checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller"});
