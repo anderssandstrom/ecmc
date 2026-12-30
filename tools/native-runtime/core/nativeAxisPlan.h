@@ -38,7 +38,8 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   const auto encoderDenominator = denominator(axis.encoderDenominator,
     motor ? motor->encoderDenominator : std::nullopt, profile.encoderDenominator);
   const auto id = std::to_string(axis.id);
-  std::vector<std::string> commands;
+  // Physical joint, stepper drive, trapezoidal trajectory (existing ECMC enum values).
+  std::vector<std::string> commands{"Cfg.CreateAxis(" + id + ",1,0,0)"};
   const auto link = [&](const std::string &path, const std::string &object) {
     commands.push_back("Cfg.LinkEcEntryToObject(" + path + ",ax" + id + "." + object + ")");
   };
