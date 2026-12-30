@@ -79,14 +79,14 @@ int main() {
   CHECK(!abandonedView->valid());
   CHECK(!port.find("abandoned.entry") && !port.find("abandoned.alias"));
   // Validate the entire typed configuration before creating any axis.
-  CHECK(!ecmcNativeConfig::configure({{{1, 1, 2, 2}, {1, 1, 2, 2}}}).empty());
+  CHECK(!ecmcNativeConfig::configure({{ecmcNativeConfig::VirtualAxis{1, 1, 2, 2}, ecmcNativeConfig::VirtualAxis{1, 1, 2, 2}}}).empty());
   CHECK(!port.find("ax1.actpos"));
-  CHECK(!ecmcNativeConfig::configure({{{1, 1, 2, -2}}}).empty());
+  CHECK(!ecmcNativeConfig::configure({{ecmcNativeConfig::VirtualAxis{1, 1, 2, -2}}}).empty());
   CHECK(!port.find("ax1.actpos"));
-  CHECK(!ecmcNativeConfig::configure({{{1, 1, 2, 2}, {ECMC_MAX_AXES, 1, 2, 2}}}).empty());
+  CHECK(!ecmcNativeConfig::configure({{ecmcNativeConfig::VirtualAxis{1, 1, 2, 2}, ecmcNativeConfig::VirtualAxis{ECMC_MAX_AXES, 1, 2, 2}}}).empty());
   CHECK(!port.find("ax1.actpos"));
-  CHECK(ecmcNativeConfig::configure({{{1, 1, 2, 2}}}).empty());
-  CHECK(!ecmcNativeConfig::configure({{{2, 1, 2, 2}, {1, 1, 2, 2}}}).empty());
+  CHECK(ecmcNativeConfig::configure({{ecmcNativeConfig::VirtualAxis{1, 1, 2, 2}}}).empty());
+  CHECK(!ecmcNativeConfig::configure({{ecmcNativeConfig::VirtualAxis{2, 1, 2, 2}, ecmcNativeConfig::VirtualAxis{1, 1, 2, 2}}}).empty());
   CHECK(!port.find("ax2.actpos"));
   CHECK(command("Cfg.CreatePLC(0)"));
   char expression[] = "static.counter:=static.counter+1;";
