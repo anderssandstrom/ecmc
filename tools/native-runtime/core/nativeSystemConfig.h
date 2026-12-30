@@ -39,6 +39,15 @@ struct System {
   std::vector<Signal> signals;
   std::vector<PhysicalAxis> physicalAxes;
 };
+template<class Axis>
+inline std::string validateTrajectory(const Axis &axis) {
+  for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
+    if (!std::isfinite(value) || value <= 0)
+      return "Trajectory parameters must be finite and positive";
+  if (!std::isfinite(axis.deceleration * 10.0))
+    return "Invalid default emergency deceleration";
+  return {};
+}
 inline std::string validate(const System &system) {
   try { indexDevices(system.topology); }
   catch (const std::runtime_error &error) { return error.what(); }
@@ -54,9 +63,8 @@ inline std::string validate(const System &system) {
   for (const auto &axis : system.axes) {
     if (axis.id < 1 || axis.id >= ECMC_MAX_AXES || !ids.insert(axis.id).second)
       return "Invalid or duplicate axis ID";
-    for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
-      if (!std::isfinite(value) || value <= 0)
-        return "Trajectory parameters must be finite and positive";
+    const auto trajectoryError = validateTrajectory(axis);
+    if (!trajectoryError.empty()) return trajectoryError;
   }
   std::set<std::string> names;
   for (const auto &axis : system.physicalAxes) {
@@ -65,9 +73,8 @@ inline std::string validate(const System &system) {
     if (axis.name.empty() || axis.device.empty() ||
         !names.insert(axis.name).second)
       return "Invalid or duplicate physical axis identity";
-    for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
-      if (!std::isfinite(value) || value <= 0)
-        return "Trajectory parameters must be finite and positive";
+    const auto trajectoryError = validateTrajectory(axis);
+    if (!trajectoryError.empty()) return trajectoryError;
     for (const auto &denominator : {axis.driveDenominator, axis.encoderDenominator})
       if (denominator && (!std::isfinite(*denominator) || *denominator == 0))
         return "Axis denominator must be finite and nonzero";
@@ -85,6 +92,23 @@ inline std::string number(double value) {
   stream << std::setprecision(17) << value;
   return stream.str();
 }
+template<class Axis>
+inline std::vector<std::string> planTrajectory(const Axis &axis) {
+  const auto error = validateTrajectory(axis);
+  if (!error.empty()) throw std::runtime_error(error);
+  const auto id = std::to_string(axis.id);
+  std::vector<std::string> commands;
+  const auto set = [&](const std::string &name, double value) {
+    commands.push_back("Cfg." + name + "(" + id + "," + number(value) + ")");
+  };
+  set("SetAxisVel", axis.velocity);
+  set("SetAxisAcc", axis.acceleration);
+  set("SetAxisDec", axis.deceleration);
+  set("SetAxisJerk", axis.acceleration);
+  set("SetAxisEmergDeceleration", axis.deceleration * 10.0);
+  set("SetAxisJogVel", axis.velocity);
+  return commands;
+}
 inline std::string configure(const System &system) {
   auto error = validate(system);
   if (!error.empty()) return error;
@@ -95,16 +119,15 @@ inline std::string configure(const System &system) {
     if (axes[axis.id]) return "Axis already exists: " + std::to_string(axis.id);
   for (const auto &axis : system.axes) {
     const auto id = std::to_string(axis.id);
-    const std::vector<std::string> commands{
+    std::vector<std::string> commands{
       "Cfg.CreateAxis(" + id + ",2)",
       "Cfg.SetAxisLimitSwitchBwdPLCOverride(" + id + ",1)",
       "Cfg.SetAxisLimitSwitchFwdPLCOverride(" + id + ",1)",
       "Cfg.SetAxisHomeSwitchPLCOverride(" + id + ",1)",
-      "Cfg.SetAxisEncSourceType(" + id + ",1)",
-      "Cfg.SetAxisVel(" + id + "," + number(axis.velocity) + ")",
-      "Cfg.SetAxisAcc(" + id + "," + number(axis.acceleration) + ")",
-      "Cfg.SetAxisDec(" + id + "," + number(axis.deceleration) + ")"
+      "Cfg.SetAxisEncSourceType(" + id + ",1)"
     };
+    const auto trajectory = planTrajectory(axis);
+    commands.insert(commands.end(), trajectory.begin(), trajectory.end());
     for (const auto &command : commands) {
       const auto result = ecmcExecuteConfigCommand(command);
       if (result.status) return command + ": " + result.response;
