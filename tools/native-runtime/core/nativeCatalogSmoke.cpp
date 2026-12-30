@@ -204,8 +204,9 @@ syncManagers:
         resolved.forward);
   CHECK(planPhysicalAxisParameters(numericAxis, unnamedBus, axisHardware, profiles) ==
         planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles));
-  CHECK(planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles).front() ==
-        "Cfg.LinkEcEntryToObject(ec0.s0.dc.0,ax1.drv.control)");
+  const auto physicalPlan = planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles);
+  CHECK(physicalPlan.at(0) == "Cfg.CreateAxis(1,1,0,0)");
+  CHECK(physicalPlan.at(1) == "Cfg.LinkEcEntryToObject(ec0.s0.dc.0,ax1.drv.control)");
   auto inherited = physical;
   inherited.driveDenominator.reset();
   inherited.encoderDenominator.reset();
