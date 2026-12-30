@@ -145,7 +145,9 @@ int main(int argc, char **argv) {
       const auto system = ecmcNativeConfig::loadYaml(argv[1]);
       const auto hardware = ecmcNativeConfig::loadCatalog(argv[3]);
       ecmcNativeConfig::AxisProfileCatalog profiles;
-      if (std::filesystem::exists(std::filesystem::path(argv[4]) / "hwProfiles.index")) {
+      if (!std::filesystem::exists(std::filesystem::path(argv[4]) / "hwProfiles.index"))
+        throw std::runtime_error("Expected existing ecmccfg hardware profile directory");
+      {
         const auto devices = ecmcNativeConfig::indexDevices(system.topology);
         for (const auto &axis : system.physicalAxes) {
           const auto address = ecmcNativeConfig::resolveDevice(devices, axis.device);
@@ -155,8 +157,6 @@ int main(int argc, char **argv) {
           if (!profiles.count(type))
             profiles.emplace(type, ecmcNativeConfig::resolveLegacyStepperProfile(argv[4], type));
         }
-      } else {
-        profiles = ecmcNativeConfig::loadAxisProfiles(argv[4]);
       }
       const auto motors = argc == 6 ? ecmcNativeConfig::loadMotorCatalog(argv[5]) : ecmcNativeConfig::MotorCatalog{};
       if (argc == 6) ecmcNativeConfig::validateMotorBindings(system.topology, motors);
