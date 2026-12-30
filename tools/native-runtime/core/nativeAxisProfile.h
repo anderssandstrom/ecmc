@@ -123,25 +123,6 @@ inline StepperAxisProfile resolveLegacyStepperProfile(const std::string &directo
   return result;
 }
 using AxisProfileCatalog = std::map<std::string, StepperAxisProfile>;
-inline AxisProfileCatalog loadAxisProfiles(const std::string &path) {
-  AxisProfileCatalog result;
-  const auto add = [&result](const std::filesystem::path &file) {
-    const auto docs = YAML::LoadAllFromFile(file.string());
-    if (docs.size() != 1) throw std::runtime_error("Expected one axis profile document");
-    auto profile = parseStepperAxisProfile(docs.front());
-    const auto type = profile.hardwareType;
-    if (!result.emplace(type, std::move(profile)).second)
-      throw std::runtime_error("Duplicate default axis mapping for " + type);
-  };
-  if (std::filesystem::is_directory(path)) {
-    for (const auto &file : std::filesystem::directory_iterator(path))
-      if (file.is_regular_file() &&
-          (file.path().extension() == ".yaml" || file.path().extension() == ".yml"))
-        add(file.path());
-  } else add(path);
-  if (result.empty()) throw std::runtime_error("Empty axis profile catalog");
-  return result;
-}
 inline ResolvedStepperAxis resolvePhysicalAxis(const PhysicalAxis &axis,
     const Topology &topology, const HardwareCatalog &hardware,
     const AxisProfileCatalog &profiles) {
