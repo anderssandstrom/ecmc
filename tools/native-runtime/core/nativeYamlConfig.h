@@ -99,8 +99,23 @@ inline System loadYaml(const std::string &path) {
       if (limits["backward"]) s.backward = limits["backward"].as<double>();
       common.softlimits = s;
     }
+    if (axis["monitoring"]) {
+      const auto node = axis["monitoring"];
+      checkKeys(node, {"lag", "target"});
+      const auto parse = [&](const char *key) -> std::optional<PositionMonitor> {
+        if (!node[key]) return std::nullopt;
+        const auto m = node[key];
+        checkKeys(m, {"enable", "tolerance", "time"});
+        PositionMonitor result;
+        if (m["enable"]) result.enable = m["enable"].as<bool>();
+        if (m["tolerance"]) result.tolerance = m["tolerance"].as<double>();
+        if (m["time"]) result.time = m["time"].as<int>();
+        return result;
+      };
+      common.monitoring = MonitoringConfig{parse("lag"), parse("target")};
+    }
     if (type == "physical") {
-      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "drive", "encoder", "controller"});
+      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller"});
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator"});
@@ -117,7 +132,7 @@ inline System loadYaml(const std::string &path) {
       entry.common = common;
       continue;
     }
-    checkKeys(axis, {"id", "type", "name", "trajectory", "softlimits"});
+    checkKeys(axis, {"id", "type", "name", "trajectory", "softlimits", "monitoring"});
     system.axes.push_back(common);
   }
   const auto error = validate(system);

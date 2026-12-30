@@ -18,6 +18,14 @@ struct SoftLimits {
   bool enable = false, forwardEnable = false, backwardEnable = false;
   std::optional<double> forward, backward;
 };
+struct PositionMonitor {
+  bool enable = false;
+  std::optional<double> tolerance;
+  std::optional<int> time;
+};
+struct MonitoringConfig {
+  std::optional<PositionMonitor> lag, target;
+};
 struct AxisConfig {
   int id;
   double velocity;
@@ -27,6 +35,7 @@ struct AxisConfig {
   std::optional<double> jerk, jogVelocity, emergencyDeceleration;
   int trajectoryType = 0;
   std::optional<SoftLimits> softlimits;
+  std::optional<MonitoringConfig> monitoring;
 };
 using VirtualAxis = AxisConfig;
 struct HardwareConfig {
@@ -71,6 +80,20 @@ struct System {
     return false;
   }
 };
+inline std::string validateMonitoring(const AxisConfig &axis) {
+  if (!axis.monitoring) return {};
+  for (const auto &m : {axis.monitoring->lag, axis.monitoring->target}) {
+    if (!m) continue;
+    if ((m->enable && !m->tolerance) ||
+        (m->tolerance && (!std::isfinite(*m->tolerance) || *m->tolerance <= 0)) ||
+        (m->time && *m->time < 0))
+      return "Invalid position monitoring tolerance or time";
+  }
+  if (axis.monitoring->target && axis.monitoring->target->enable &&
+      !axis.monitoring->target->time)
+    return "Enabled target monitoring requires time in cycles";
+  return {};
+}
 inline std::string validateSoftLimits(const AxisConfig &axis) {
   if (!axis.softlimits) return {};
   const auto &s = *axis.softlimits;
@@ -115,7 +138,9 @@ inline std::string validate(const System &system) {
     if (!axis.name.empty() && !names.insert(axis.name).second)
       return "Duplicate axis name";
     const auto trajectoryError = validateTrajectory(axis);
-    return trajectoryError.empty() ? validateSoftLimits(axis) : trajectoryError;
+    if (!trajectoryError.empty()) return trajectoryError;
+    const auto limitError = validateSoftLimits(axis);
+    return limitError.empty() ? validateMonitoring(axis) : limitError;
   };
   for (const auto &entry : system.axes) {
     const auto error = validateCommon(entry.common);
@@ -173,6 +198,26 @@ inline std::vector<std::string> planSoftLimits(const AxisConfig &axis) {
   set("SetAxisEnableSoftLimitBwd", s.enable && s.backwardEnable);
   return commands;
 }
+inline std::vector<std::string> planMonitoring(const AxisConfig &axis) {
+  const auto error = validateMonitoring(axis);
+  if (!error.empty()) throw std::runtime_error(error);
+  if (!axis.monitoring) return {};
+  std::vector<std::string> commands;
+  const auto id = std::to_string(axis.id);
+  const auto set = [&](const std::string &name, double value) {
+    commands.push_back("Cfg." + name + "(" + id + "," + number(value) + ")");
+  };
+  const auto add = [&](const std::optional<PositionMonitor> &m,
+      const char *enable, const char *tol, const char *time) {
+    if (!m) return;
+    if (m->tolerance) set(tol, *m->tolerance);
+    if (m->time || m->enable) set(time, m->time.value_or(100));
+    set(enable, m->enable);
+  };
+  add(axis.monitoring->lag, "SetAxisMonEnableLagMon", "SetAxisMonPosLagTol", "SetAxisMonPosLagTime");
+  add(axis.monitoring->target, "SetAxisMonEnableAtTargetMon", "SetAxisMonAtTargetTol", "SetAxisMonAtTargetTime");
+  return commands;
+}
 inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {
   return "Cfg.CreateAxis(" + std::to_string(axis.id) +
     (physical ? ",1,0," : ",2,0,") + std::to_string(axis.trajectoryType) + ")";
@@ -199,6 +244,8 @@ inline std::string configure(const System &system) {
     commands.insert(commands.end(), trajectory.begin(), trajectory.end());
     const auto limits = planSoftLimits(axis);
     commands.insert(commands.end(), limits.begin(), limits.end());
+    const auto monitoring = planMonitoring(axis);
+    commands.insert(commands.end(), monitoring.begin(), monitoring.end());
     for (const auto &command : commands) {
       const auto result = ecmcExecuteConfigCommand(command);
       if (result.status) return command + ": " + result.response;

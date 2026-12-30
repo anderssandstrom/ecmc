@@ -71,6 +71,8 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   commands.insert(commands.end(), trajectory.begin(), trajectory.end());
   const auto limits = planSoftLimits(axis);
   commands.insert(commands.end(), limits.begin(), limits.end());
+  const auto monitoring = planMonitoring(axis);
+  commands.insert(commands.end(), monitoring.begin(), monitoring.end());
   return commands;
 }
 }

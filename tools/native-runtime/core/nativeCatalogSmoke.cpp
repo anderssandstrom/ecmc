@@ -36,6 +36,14 @@ int main() {
   tuning.softlimits->backward = 101;
   CHECK(!validateSoftLimits(tuning).empty());
   tuning.softlimits.reset();
+  tuning.monitoring = MonitoringConfig{PositionMonitor{true, 3, 10}, PositionMonitor{true, 0.5, 20}};
+  const auto monitoring = planMonitoring(tuning);
+  CHECK(monitoring.at(0) == "Cfg.SetAxisMonPosLagTol(1,3)");
+  CHECK(monitoring.at(2) == "Cfg.SetAxisMonEnableLagMon(1,1)");
+  CHECK(monitoring.at(3) == "Cfg.SetAxisMonAtTargetTol(1,0.5)");
+  tuning.monitoring->target->time.reset();
+  CHECK(!validateMonitoring(tuning).empty());
+  tuning.monitoring.reset();
   tuning.jerk = -1;
   CHECK(!validateTrajectory(tuning).empty());
   const auto yamlPath = std::filesystem::temp_directory_path() /
