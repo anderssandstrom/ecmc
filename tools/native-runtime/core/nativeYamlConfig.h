@@ -280,7 +280,7 @@ inline System loadYaml(const std::string &path) {
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
-      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter", "delayComp"});
+      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter", "delayComp", "latch"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
@@ -346,6 +346,20 @@ inline System loadYaml(const std::string &path) {
         if (n >= 16) throw std::runtime_error("Encoder bit outside PDO width");
         return encoder[word].as<std::string>() + "." + std::to_string(n);
       };
+      if (encoder["latch"]) {
+        const auto node = encoder["latch"];
+        checkKeys(node, {"position", "timestamp", "control", "status", "armCmd", "armBits"});
+        EncoderLatchConfig latch;
+        latch.position = node["position"].as<std::string>();
+        latch.control = encoderBitPath("control", node["control"]);
+        latch.status = encoderBitPath("status", node["status"]);
+        if (node["timestamp"]) latch.timestamp = node["timestamp"].as<std::string>();
+        latch.armCmd = node["armCmd"].as<unsigned>();
+        latch.armBits = node["armBits"].as<unsigned>();
+        if (latch.armCmd > 65535 || latch.armBits > 65535)
+          throw std::runtime_error("Encoder latch arm configuration exceeds 16-bit word");
+        hardware.encoderLatch = latch;
+      }
       if (encoder["reset"]) hardware.encoderReset = encoderBitPath("control", encoder["reset"]);
       if (encoder["warning"]) hardware.encoderWarning = encoderBitPath("status", encoder["warning"]);
       if (encoder["ready"]) hardware.encoderReady = encoderBitPath("status", encoder["ready"]);

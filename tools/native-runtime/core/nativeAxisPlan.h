@@ -92,6 +92,30 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
     for (size_t i = 0; i < axis.encoderErrors.size(); ++i)
       link(resolveDigitalInput(index, axis.encoderErrors[i]), "enc.alarm" + std::to_string(i));
   }
+  if (axis.encoderLatch) {
+    const auto &latch = *axis.encoderLatch;
+    const auto index = indexPdos(topology, hardware);
+    const auto integerInput = [&](const std::string &path) {
+      for (const auto &type : {"U16", "S16", "U32", "S32", "U64", "S64"}) {
+        try { return resolvePdoPath(index, path, "input", type); }
+        catch (const std::runtime_error &) {}
+      }
+      throw std::runtime_error("Invalid encoder latch input: " + path);
+    };
+    const auto dot = latch.control.rfind('.');
+    if (dot == std::string::npos) throw std::runtime_error("Invalid latch control bit");
+    const auto suffix = latch.control.substr(dot+1);
+    if (suffix.empty() || suffix.size() > 2 || suffix.find_first_not_of("0123456789") != std::string::npos || std::stoi(suffix) >= 16)
+      throw std::runtime_error("Invalid latch control bit");
+    if (latch.armCmd > 65535 || latch.armBits > 65535)
+      throw std::runtime_error("Invalid latch arm configuration");
+    link(integerInput(latch.position), "enc.latchpos");
+    if (latch.timestamp) link(integerInput(*latch.timestamp), "enc.latchtimestamp");
+    link(resolvePdoPath(index, latch.control.substr(0,dot), "output", "U16") + "." + suffix, "enc.latchcontrol");
+    link(resolveDigitalInput(index, latch.status), "enc.latchstatus");
+    commands.push_back("Cfg.SetAxisEncHomeLatchArmControlWord(" + id + "," +
+      std::to_string(latch.armCmd) + "," + std::to_string(latch.armBits) + ")");
+  }
   link(resolved.forward, "mon.highlim");
   link(resolved.backward, "mon.lowlim");
   set("SetAxisLimitSwitchFwdPLCOverride", 0);

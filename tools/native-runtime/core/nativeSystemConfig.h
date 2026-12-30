@@ -86,6 +86,11 @@ struct EncoderDelayConfig {
   bool enable = true;
   std::optional<double> cycles, ms;
 };
+struct EncoderLatchConfig {
+  std::string position, control, status;
+  std::optional<std::string> timestamp;
+  unsigned armCmd = 0, armBits = 0;
+};
 struct HardwareConfig {
   std::string device;
   double driveNumerator;
@@ -106,6 +111,7 @@ struct HardwareConfig {
   std::vector<std::string> encoderErrors;
   std::optional<EncoderFilterConfig> encoderVelocityFilter, encoderPositionFilter;
   std::optional<EncoderDelayConfig> encoderDelay;
+  std::optional<EncoderLatchConfig> encoderLatch;
 };
 struct PhysicalAxis : AxisConfig, HardwareConfig {
   // Compatibility value for offline planning.
