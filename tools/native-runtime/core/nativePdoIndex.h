@@ -52,6 +52,17 @@ inline ResolvedPdo resolvePdo(const PdoIndex &index, const std::string &device,
 }
 // Resolve canonical EtherCAT paths, including aliases, without passing raw YAML
 // strings to the command interpreter.
+inline std::string resolvePdoPath(const PdoIndex &index, const std::string &path,
+    const std::string &direction, const std::string &type) {
+  for (const auto &item : index) {
+    const auto &pdo = item.second;
+    const auto prefix = "ec" + std::to_string(pdo.address.master) + ".s" +
+      std::to_string(pdo.address.position) + "." + item.first.second;
+    if (path == prefix && pdo.direction == direction && pdo.entry.type == type)
+      return pdo.path();
+  }
+  throw std::runtime_error("Invalid PDO mapping: " + path);
+}
 inline std::string resolveDigitalInput(const PdoIndex &index, const std::string &path) {
   for (const auto &item : index) {
     const auto &pdo = item.second;

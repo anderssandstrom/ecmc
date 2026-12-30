@@ -26,6 +26,23 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
     [&address](const Master &m) { return m.id == address.master; });
   const auto &profile = profiles.at(master->slaves.at(address.position).profile);
   const auto &slave = master->slaves.at(address.position);
+  if (axis.driveControl || axis.driveStatus || axis.driveSetpoint || axis.encoderPosition ||
+      axis.enableBit || axis.enabledBit || axis.reduceTorqueBit) {
+    const auto index = indexPdos(topology, hardware);
+    if (axis.driveControl) resolved.control = resolvePdoPath(index, *axis.driveControl, "output", "U16");
+    if (axis.driveStatus) resolved.status = resolvePdoPath(index, *axis.driveStatus, "input", "U16");
+    if (axis.driveSetpoint) resolved.setpoint = resolvePdoPath(index, *axis.driveSetpoint, "output", "S16");
+    if (axis.encoderPosition) resolved.position = resolvePdoPath(index, *axis.encoderPosition, "input", "U16");
+    const auto bit = [](const std::string &path, unsigned n) {
+      if (n >= 16) throw std::runtime_error("Drive bit outside PDO width");
+      return path + "." + std::to_string(n);
+    };
+    resolved.enable = bit(resolved.control, axis.enableBit.value_or(profile.enableBit));
+    resolved.enabled = bit(resolved.status, axis.enabledBit.value_or(profile.enabledBit));
+    resolved.reduceTorque = bit(resolved.control, axis.reduceTorqueBit.value_or(profile.reduceTorqueBit));
+  }
+  if (axis.encoderBits && (*axis.encoderBits == 0 || *axis.encoderBits > 16))
+    throw std::runtime_error("Encoder bits outside PDO width");
   const MotorProfile *motor = nullptr;
   if (!slave.motorProfile.empty() && !motors.empty()) {
     const auto found = motors.find(slave.motorProfile);
@@ -78,11 +95,11 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   set("SetAxisDrvScaleDenom", driveDenominator);
   set("SetAxisEncScaleNum", axis.encoderNumerator);
   set("SetAxisEncScaleDenom", encoderDenominator);
-  set("SetAxisEncBits", profile.encoderBits);
+  set("SetAxisEncBits", axis.encoderBits.value_or(profile.encoderBits));
   set("SetAxisEncType", profile.encoderType);
   set("SetAxisEncSourceType", profile.encoderSource);
   set("SetAxisEncAbsBits", profile.encoderAbsBits);
-  set("SetAxisDrvReduceTorqueEnable", profile.reduceTorqueEnable ? 1 : 0);
+  set("SetAxisDrvReduceTorqueEnable", axis.reduceTorqueEnable.value_or(profile.reduceTorqueEnable) ? 1 : 0);
   set("SetAxisCntrlKp", axis.kp);
   set("SetAxisCntrlKi", axis.ki);
   set("SetAxisCntrlKd", axis.kd);

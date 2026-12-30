@@ -223,8 +223,8 @@ inline System loadYaml(const std::string &path) {
       checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller", "input"});
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
-      checkKeys(drive, {"numerator", "denominator"});
-      checkKeys(encoder, {"numerator", "denominator", "homing"});
+      checkKeys(drive, {"numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
+      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
@@ -235,6 +235,18 @@ inline System loadYaml(const std::string &path) {
         controller["Kp"].as<double>(), controller["Ki"].as<double>(), controller["Kd"].as<double>()});
       auto &entry = system.axes.back();
       entry.common = common;
+      auto &hardware = *entry.hardware;
+      const auto readString = [](const YAML::Node &n, const char *key, std::optional<std::string> &value) { if (n[key]) value = n[key].as<std::string>(); };
+      const auto readBit = [](const YAML::Node &n, const char *key, std::optional<unsigned> &value) { if (n[key]) value = n[key].as<unsigned>(); };
+      readString(drive, "control", hardware.driveControl);
+      readString(drive, "status", hardware.driveStatus);
+      readString(drive, "setpoint", hardware.driveSetpoint);
+      readString(encoder, "position", hardware.encoderPosition);
+      readBit(drive, "enable", hardware.enableBit);
+      readBit(drive, "enabled", hardware.enabledBit);
+      readBit(drive, "reduceTorque", hardware.reduceTorqueBit);
+      readBit(encoder, "bits", hardware.encoderBits);
+      if (drive["reduceTorqueEnable"]) hardware.reduceTorqueEnable = drive["reduceTorqueEnable"].as<bool>();
       if (axis["input"]) {
         const auto input = axis["input"];
         checkKeys(input, {"limit", "home", "interlock", "homePolarity", "interlockPolarity"});

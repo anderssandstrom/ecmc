@@ -88,6 +88,9 @@ struct HardwareConfig {
   std::optional<int> forwardPolarity, backwardPolarity, homePolarity, interlockPolarity;
   std::optional<bool> latchLimit;
   std::optional<std::string> forwardInput, backwardInput, homeInput, interlockInput;
+  std::optional<std::string> driveControl, driveStatus, driveSetpoint, encoderPosition;
+  std::optional<unsigned> enableBit, enabledBit, reduceTorqueBit, encoderBits;
+  std::optional<bool> reduceTorqueEnable;
 };
 struct PhysicalAxis : AxisConfig, HardwareConfig {
   // Compatibility value for offline planning.
