@@ -151,7 +151,7 @@ int main(int argc, char **argv) {
         const auto devices = ecmcNativeConfig::indexDevices(system.topology);
         for (const auto &entry : system.axes) {
         if (!entry.hardware) continue;
-        const auto &axis = *entry.hardware;
+        const auto axis = entry.physical();
           const auto address = ecmcNativeConfig::resolveDevice(devices, axis.device);
           const auto master = std::find_if(system.topology.begin(), system.topology.end(),
             [&address](const auto &m) { return m.id == address.master; });
@@ -166,7 +166,7 @@ int main(int argc, char **argv) {
       std::vector<std::string> plan;
       for (const auto &entry : system.axes) {
         if (!entry.hardware) continue;
-        const auto &axis = *entry.hardware;
+        const auto axis = entry.physical();
         const auto fragment = ecmcNativeConfig::planPhysicalAxisParameters(
           axis, system.topology, hardware, profiles, motors);
         plan.insert(plan.end(), fragment.begin(), fragment.end());

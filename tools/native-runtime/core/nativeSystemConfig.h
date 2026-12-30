@@ -24,23 +24,23 @@ struct AxisConfig {
   int trajectoryType = 0;
 };
 using VirtualAxis = AxisConfig;
-struct PhysicalAxis : AxisConfig {
+struct HardwareConfig {
   std::string device;
   double driveNumerator;
   std::optional<double> driveDenominator;
   double encoderNumerator;
   std::optional<double> encoderDenominator;
   double kp, ki, kd;
-  // Preserve the existing startup model construction order during migration.
+};
+struct PhysicalAxis : AxisConfig, HardwareConfig {
+  // Compatibility value for offline planning.
   PhysicalAxis(int id, std::string name, std::string device,
       double velocity, double acceleration, double deceleration,
       double driveNumerator, std::optional<double> driveDenominator,
       double encoderNumerator, std::optional<double> encoderDenominator,
       double kp, double ki, double kd)
     : AxisConfig{id, velocity, acceleration, deceleration, name},
-      device(device), driveNumerator(driveNumerator), driveDenominator(driveDenominator),
-      encoderNumerator(encoderNumerator), encoderDenominator(encoderDenominator),
-      kp(kp), ki(ki), kd(kd) {}
+      HardwareConfig{device, driveNumerator, driveDenominator, encoderNumerator, encoderDenominator, kp, ki, kd} {}
 };
 struct Signal {
   std::string name, device, entry, direction, type;
@@ -48,9 +48,15 @@ struct Signal {
 struct System {
   struct AxisEntry {
     AxisConfig common;
-    std::optional<PhysicalAxis> hardware;
+    std::optional<HardwareConfig> hardware;
     AxisEntry(const VirtualAxis &axis) : common(axis) {}
-    AxisEntry(const PhysicalAxis &axis) : common(axis), hardware(axis) {}
+    AxisEntry(const PhysicalAxis &axis) : common(axis), hardware(static_cast<const HardwareConfig &>(axis)) {}
+    PhysicalAxis physical() const {
+      const auto &h = hardware.value();
+      PhysicalAxis result{common.id, common.name, h.device, common.velocity, common.acceleration, common.deceleration, h.driveNumerator, h.driveDenominator, h.encoderNumerator, h.encoderDenominator, h.kp, h.ki, h.kd};
+      static_cast<AxisConfig &>(result) = common;
+      return result;
+    }
   };
   std::vector<AxisEntry> axes;
   Topology topology;
@@ -98,7 +104,7 @@ inline std::string validate(const System &system) {
     if (!error.empty()) return error;
     if (!entry.hardware) continue;
     const auto &axis = *entry.hardware;
-    if (axis.name.empty() || axis.device.empty())
+    if (entry.common.name.empty() || axis.device.empty())
       return "Invalid or duplicate physical axis identity";
     for (const auto &denominator : {axis.driveDenominator, axis.encoderDenominator})
       if (denominator && (!std::isfinite(*denominator) || *denominator == 0))

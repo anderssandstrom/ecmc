@@ -46,7 +46,7 @@ axes:
   CHECK(mixedAxes.axes.at(0).common.trajectoryType == 1);
   CHECK(mixedAxes.axes.at(1).hardware.has_value());
   CHECK(planTrajectory(mixedAxes.axes.at(0).common) == tuned);
-  CHECK(planTrajectory(*mixedAxes.axes.at(1).hardware).at(3) == "Cfg.SetAxisJerk(2,10)");
+  CHECK(planTrajectory(mixedAxes.axes.at(1).physical()).at(3) == "Cfg.SetAxisJerk(2,10)");
   auto duplicate = mixedAxes;
   duplicate.axes.at(1).common.id = 1;
   CHECK(!validate(duplicate).empty());

@@ -104,7 +104,6 @@ inline System loadYaml(const std::string &path) {
         controller["Kp"].as<double>(), controller["Ki"].as<double>(), controller["Kd"].as<double>()});
       auto &entry = system.axes.back();
       entry.common = common;
-      static_cast<AxisConfig &>(*entry.hardware) = common;
       continue;
     }
     checkKeys(axis, {"id", "type", "name", "trajectory"});
