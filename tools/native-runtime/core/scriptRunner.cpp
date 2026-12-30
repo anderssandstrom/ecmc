@@ -32,7 +32,7 @@ static int run(const char *path, bool opcua, bool readOnly, bool check, const ch
   if (yaml) {
     try {
       system = ecmcNativeConfig::loadYaml(path);
-      if (!system.physicalAxes.empty())
+      if (system.hasPhysicalAxes())
         throw std::runtime_error("Physical axis execution not implemented");
       if (catalogPath) {
         if (system.topology.empty()) throw std::runtime_error("No EtherCAT topology");
@@ -149,7 +149,9 @@ int main(int argc, char **argv) {
         throw std::runtime_error("Expected existing ecmccfg hardware profile directory");
       {
         const auto devices = ecmcNativeConfig::indexDevices(system.topology);
-        for (const auto &axis : system.physicalAxes) {
+        for (const auto &entry : system.axes) {
+        if (!entry.hardware) continue;
+        const auto &axis = *entry.hardware;
           const auto address = ecmcNativeConfig::resolveDevice(devices, axis.device);
           const auto master = std::find_if(system.topology.begin(), system.topology.end(),
             [&address](const auto &m) { return m.id == address.master; });
@@ -162,7 +164,9 @@ int main(int argc, char **argv) {
       if (argc == 6) ecmcNativeConfig::validateMotorBindings(system.topology, motors);
       ecmcNativeConfig::resolveSignals(system, hardware);
       std::vector<std::string> plan;
-      for (const auto &axis : system.physicalAxes) {
+      for (const auto &entry : system.axes) {
+        if (!entry.hardware) continue;
+        const auto &axis = *entry.hardware;
         const auto fragment = ecmcNativeConfig::planPhysicalAxisParameters(
           axis, system.topology, hardware, profiles, motors);
         plan.insert(plan.end(), fragment.begin(), fragment.end());

@@ -10,7 +10,7 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
     const AxisProfileCatalog &profiles, const MotorCatalog &motors = {}) {
   System system;
   system.topology = topology;
-  system.physicalAxes.push_back(axis);
+  system.axes.emplace_back(axis);
   const auto error = validate(system);
   if (!error.empty()) throw std::runtime_error(error);
   const auto resolved = resolvePhysicalAxis(axis, topology, hardware, profiles);

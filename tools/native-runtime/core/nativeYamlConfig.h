@@ -80,7 +80,7 @@ inline System loadYaml(const std::string &path) {
       checkKeys(drive, {"numerator", "denominator"});
       checkKeys(encoder, {"numerator", "denominator"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
-      system.physicalAxes.push_back({
+      system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
         axis["device"].as<std::string>(),
         common.velocity, common.acceleration, common.deceleration,

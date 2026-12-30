@@ -44,10 +44,19 @@ struct Signal {
   std::string name, device, entry, direction, type;
 };
 struct System {
-  std::vector<VirtualAxis> axes;
+  struct AxisEntry {
+    AxisConfig common;
+    std::optional<PhysicalAxis> hardware;
+    AxisEntry(const VirtualAxis &axis) : common(axis) {}
+    AxisEntry(const PhysicalAxis &axis) : common(axis), hardware(axis) {}
+  };
+  std::vector<AxisEntry> axes;
   Topology topology;
   std::vector<Signal> signals;
-  std::vector<PhysicalAxis> physicalAxes;
+  bool hasPhysicalAxes() const {
+    for (const auto &entry : axes) if (entry.hardware) return true;
+    return false;
+  }
 };
 inline std::string validateTrajectory(const AxisConfig &axis) {
   for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
@@ -77,13 +86,11 @@ inline std::string validate(const System &system) {
       return "Duplicate axis name";
     return validateTrajectory(axis);
   };
-  for (const auto &axis : system.axes) {
-    const auto error = validateCommon(axis);
+  for (const auto &entry : system.axes) {
+    const auto error = validateCommon(entry.common);
     if (!error.empty()) return error;
-  }
-  for (const auto &axis : system.physicalAxes) {
-    const auto error = validateCommon(axis);
-    if (!error.empty()) return error;
+    if (!entry.hardware) continue;
+    const auto &axis = *entry.hardware;
     if (axis.name.empty() || axis.device.empty())
       return "Invalid or duplicate physical axis identity";
     for (const auto &denominator : {axis.driveDenominator, axis.encoderDenominator})
@@ -126,12 +133,13 @@ inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {
 inline std::string configure(const System &system) {
   auto error = validate(system);
   if (!error.empty()) return error;
-  if (!system.physicalAxes.empty()) return "Physical axis execution not implemented";
+  if (system.hasPhysicalAxes()) return "Physical axis execution not implemented";
   if (!system.signals.empty()) return "Signal bindings require catalog resolution";
   if (!system.topology.empty()) return "Physical EtherCAT configuration not implemented";
-  for (const auto &axis : system.axes)
-    if (axes[axis.id]) return "Axis already exists: " + std::to_string(axis.id);
-  for (const auto &axis : system.axes) {
+  for (const auto &entry : system.axes)
+    if (axes[entry.common.id]) return "Axis already exists: " + std::to_string(entry.common.id);
+  for (const auto &entry : system.axes) {
+    const auto &axis = entry.common;
     const auto id = std::to_string(axis.id);
     std::vector<std::string> commands{
       planAxisCreation(axis, false),
