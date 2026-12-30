@@ -365,7 +365,7 @@ BACKWARD=@p@ds.11
   // Exercise the new native loader directly, without ECB or IOCSH.
   {
     std::ofstream axisFile(profileDir / "axis.yaml");
-    axisFile << R"(axis: {id: 1, type: joint}
+    axisFile << R"AXIS(axis: {id: 1, type: joint}
 epics: {name: rotation, description: "$(IOC)"}
 drive:
   numerator: 3600
@@ -394,7 +394,7 @@ controller: {Kp: 10, Ki: 0.2, Kd: 0}
 trajectory:
   axis: {velocity: 500, acceleration: 2000, deceleration: 2000}
   jog: {velocity: 5}
-)";
+)AXIS";
     std::ofstream systemFile(profileDir / "system.yaml");
     systemFile << R"(version: 1
 ethercat:
