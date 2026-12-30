@@ -362,12 +362,60 @@ BACKWARD=@p@ds.11
 )";
   }
   auto shared = resolveLegacyStepperProfile(profileDir.string(), "EL7041");
+  // Exercise the new native loader directly, without ECB or IOCSH.
+  {
+    std::ofstream axisFile(profileDir / "axis.yaml");
+    axisFile << R"(axis: {id: 1, type: joint}
+epics: {name: rotation, description: "$(IOC)"}
+drive:
+  numerator: 3600
+  control: ec0.s$(DRV_SLAVE).dc
+  status: ec0.s$(DRV_SLAVE).ds
+  setpoint: ec0.s$(DRV_SLAVE).vel
+  enable: 0
+  enabled: 1
+  reduceTorque: 2
+encoder:
+  numerator: 360
+  position: ec0.s$(DRV_SLAVE).pos
+  bits: 16
+controller: {Kp: 10, Ki: 0.2, Kd: 0}
+trajectory:
+  axis: {velocity: 500, acceleration: 2000, deceleration: 2000}
+  jog: {velocity: 5}
+)";
+    std::ofstream systemFile(profileDir / "system.yaml");
+    systemFile << R"(version: 1
+ethercat:
+  masters:
+    - id: 0
+      slaves: [{name: drive, type: EL7041}]
+axes: [{file: axis.yaml, device: drive}]
+)";
+  }
+  const auto loaded = loadYaml((profileDir / "system.yaml").string());
+  CHECK(loaded.axes.size() == 1);
+  const auto loadedAxis = loaded.axes.front().physical();
+  CHECK(loadedAxis.name == "rotation");
+  CHECK(loadedAxis.driveControl.value() == "ec0.s0.dc");
+  CHECK(loadedAxis.encoderPosition.value() == "ec0.s0.pos");
+  CHECK(loadedAxis.jogVelocity.value() == 5);
+  CHECK(!loadedAxis.driveDenominator);
+  CHECK(expandAxisMacros("ec0.s$(DRV_SLAVE).$(ENTRY)", {{"DRV_SLAVE","2"},{"ENTRY","pos"}}) == "ec0.s2.pos");
+  bool undefinedMacro = false;
+  try { expandAxisMacros("$(MISSING)", {}); }
+  catch (const std::runtime_error &) { undefinedMacro = true; }
+  CHECK(undefinedMacro);
   std::filesystem::remove_all(profileDir);
   // Synthetic catalog uses short names for these two unused PDO fields.
   shared.encoderControl = "ec";
   shared.encoderStatus = "es";
   CHECK(planPhysicalAxisParameters(inherited, driveBus, axisHardware, {{"EL7041", shared}}) ==
         planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles));
+  const auto loadedPlan = planPhysicalAxisParameters(loadedAxis, loaded.topology, axisHardware, {{"EL7041", shared}});
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.dc.0,ax1.drv.control)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncScaleDenom(1,12800)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisJogVel(1,5)") != loadedPlan.end());
   bool missingProfile = false;
   try { resolvePhysicalAxis(physical, driveBus, axisHardware, {}); }
   catch (const std::runtime_error &) { missingProfile = true; }
