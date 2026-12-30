@@ -20,6 +20,13 @@ int main() {
   CHECK(tuned.at(3) == "Cfg.SetAxisJerk(1,10)");
   CHECK(tuned.at(4) == "Cfg.SetAxisEmergDeceleration(1,3000)");
   CHECK(tuned.at(5) == "Cfg.SetAxisJogVel(1,5)");
+  CHECK(planAxisCreation(tuning, true) == "Cfg.CreateAxis(1,1,0,0)");
+  tuning.trajectoryType = 1;
+  CHECK(planAxisCreation(tuning, true) == "Cfg.CreateAxis(1,1,0,1)");
+  CHECK(planAxisCreation(tuning, false) == "Cfg.CreateAxis(1,2,0,1)");
+  tuning.trajectoryType = 2;
+  CHECK(!validateTrajectory(tuning).empty());
+  tuning.trajectoryType = 0;
   tuning.jerk = -1;
   CHECK(!validateTrajectory(tuning).empty());
   const auto yamlPath = std::filesystem::temp_directory_path() /
@@ -28,7 +35,7 @@ int main() {
     std::ofstream yaml(yamlPath);
     yaml << R"(version: 1
 axes:
-  - {id: 1, type: virtual, trajectory: {velocity: 500, acceleration: 2000, deceleration: 1000, jerk: 10, jogVelocity: 5, emergencyDeceleration: 3000}}
+  - {id: 1, type: virtual, trajectory: {type: sCurve, velocity: 500, acceleration: 2000, deceleration: 1000, jerk: 10, jogVelocity: 5, emergencyDeceleration: 3000}}
   - {id: 2, type: physical, name: drive, device: drive, trajectory: {velocity: 500, acceleration: 2000, deceleration: 1000, jerk: 10, jogVelocity: 5, emergencyDeceleration: 3000}, drive: {numerator: 3600}, encoder: {numerator: 360}, controller: {Kp: 10, Ki: 0.2, Kd: 0}}
 )";
   }
@@ -36,6 +43,7 @@ axes:
   std::filesystem::remove(yamlPath);
   CHECK(mixedAxes.axes.size() == 2);
   CHECK(!mixedAxes.axes.at(0).hardware);
+  CHECK(mixedAxes.axes.at(0).common.trajectoryType == 1);
   CHECK(mixedAxes.axes.at(1).hardware.has_value());
   CHECK(planTrajectory(mixedAxes.axes.at(0).common) == tuned);
   CHECK(planTrajectory(*mixedAxes.axes.at(1).hardware).at(3) == "Cfg.SetAxisJerk(2,10)");

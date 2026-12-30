@@ -21,6 +21,7 @@ struct AxisConfig {
   double deceleration;
   std::string name;
   std::optional<double> jerk, jogVelocity, emergencyDeceleration;
+  int trajectoryType = 0;
 };
 using VirtualAxis = AxisConfig;
 struct PhysicalAxis : AxisConfig {
@@ -60,6 +61,8 @@ struct System {
   }
 };
 inline std::string validateTrajectory(const AxisConfig &axis) {
+  if (axis.trajectoryType != 0 && axis.trajectoryType != 1)
+    return "Unsupported trajectory type";
   for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
     if (!std::isfinite(value) || value <= 0)
       return "Trajectory parameters must be finite and positive";
@@ -132,7 +135,7 @@ inline std::vector<std::string> planTrajectory(const AxisConfig &axis) {
 }
 inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {
   return "Cfg.CreateAxis(" + std::to_string(axis.id) +
-    (physical ? ",1,0,0)" : ",2)");
+    (physical ? ",1,0," : ",2,0,") + std::to_string(axis.trajectoryType) + ")";
 }
 inline std::string configure(const System &system) {
   auto error = validate(system);

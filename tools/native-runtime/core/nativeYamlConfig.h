@@ -71,7 +71,7 @@ inline System loadYaml(const std::string &path) {
     if (type != "virtual" && type != "physical")
       throw std::runtime_error("Only virtual axes or physical axes supported for unknown axis type");
     const auto trajectory = axis["trajectory"];
-    checkKeys(trajectory, {"velocity", "acceleration", "deceleration", "jerk", "jogVelocity", "emergencyDeceleration"});
+    checkKeys(trajectory, {"velocity", "acceleration", "deceleration", "jerk", "jogVelocity", "emergencyDeceleration", "type"});
     VirtualAxis common{axis["id"].as<int>(), trajectory["velocity"].as<double>(),
       trajectory["acceleration"].as<double>(), trajectory["deceleration"].as<double>(),
       axis["name"] ? axis["name"].as<std::string>() : std::string{}};
@@ -79,6 +79,12 @@ inline System loadYaml(const std::string &path) {
       if (trajectory[key]) return trajectory[key].as<double>();
       return std::nullopt;
     };
+    if (trajectory["type"]) {
+      const auto kind = trajectory["type"].as<std::string>();
+      if (kind == "trapezoidal" || kind == "0") common.trajectoryType = 0;
+      else if (kind == "sCurve" || kind == "1") common.trajectoryType = 1;
+      else throw std::runtime_error("Unsupported trajectory type");
+    }
     common.jerk = optional("jerk");
     common.jogVelocity = optional("jogVelocity");
     common.emergencyDeceleration = optional("emergencyDeceleration");
