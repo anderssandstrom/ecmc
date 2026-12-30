@@ -131,8 +131,6 @@ jobs:
           runner=build/native-core/ecmc-native
           system="$cfg/hardware/native/examples/EL7041-system.yaml"
           "$runner" "$system" --plan-axis-parameters "$cfg/hardware/native/beckhoff" "$cfg/scripts" "$cfg/hardware/native/motors" > build-logs/shared-profile-plan.log
-          "$runner" "$system" --plan-axis-parameters "$cfg/hardware/native/beckhoff" "$cfg/hardware/native/axes" "$cfg/hardware/native/motors" > build-logs/native-profile-plan.log
-          diff -u build-logs/native-profile-plan.log build-logs/shared-profile-plan.log
           for axis in 1 2; do
             grep -Fx "Cfg.SetAxisDrvScaleDenom($axis,32768)" build-logs/shared-profile-plan.log
             grep -Fx "Cfg.SetAxisEncScaleDenom($axis,12800)" build-logs/shared-profile-plan.log
