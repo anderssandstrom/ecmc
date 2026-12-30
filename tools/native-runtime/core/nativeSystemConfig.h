@@ -82,6 +82,10 @@ struct EncoderFilterConfig {
   bool enable = true;
   MonitorDelay size;
 };
+struct EncoderDelayConfig {
+  bool enable = true;
+  std::optional<double> cycles, ms;
+};
 struct HardwareConfig {
   std::string device;
   double driveNumerator;
@@ -101,6 +105,7 @@ struct HardwareConfig {
   std::optional<std::string> encoderReset, encoderWarning, encoderReady;
   std::vector<std::string> encoderErrors;
   std::optional<EncoderFilterConfig> encoderVelocityFilter, encoderPositionFilter;
+  std::optional<EncoderDelayConfig> encoderDelay;
 };
 struct PhysicalAxis : AxisConfig, HardwareConfig {
   // Compatibility value for offline planning.

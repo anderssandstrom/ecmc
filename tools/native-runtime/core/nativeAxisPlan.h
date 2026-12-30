@@ -136,6 +136,18 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   };
   filter(axis.encoderVelocityFilter, "Vel", 100);
   filter(axis.encoderPositionFilter, "Pos", 10);
+  if (axis.encoderDelay) {
+    const auto &delay = *axis.encoderDelay;
+    if (delay.cycles.has_value() == delay.ms.has_value())
+      throw std::runtime_error("Specify exactly one encoder delay time or timeMs");
+    if (delay.ms && (!std::isfinite(mcuFrequency) || mcuFrequency <= 0))
+      throw std::runtime_error("Invalid sample rate for encoder delay");
+    const double cycles = delay.cycles ? *delay.cycles : *delay.ms * mcuFrequency / 1000.0;
+    if (!std::isfinite(cycles) || cycles < 0)
+      throw std::runtime_error("Invalid encoder delay cycles");
+    commands.push_back("Cfg.SetAxisEncDelayCyclesAndEnable(" + id + "," +
+      number(cycles) + "," + (delay.enable ? "1" : "0") + ")");
+  }
   if (axis.encoderAllowOverUnderFlow)
     set("SetAxisEncAllowOverUnderFlow", *axis.encoderAllowOverUnderFlow);
   set("SetAxisDrvReduceTorqueEnable", axis.reduceTorqueEnable.value_or(profile.reduceTorqueEnable) ? 1 : 0);

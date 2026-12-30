@@ -390,6 +390,7 @@ encoder:
   filter:
     velocity: {size: 25}
     position: {size: 7, enable: false}
+  delayComp: {time: 1.25, enable: true}
 controller: {Kp: 10, Ki: 0.2, Kd: 0}
 trajectory:
   axis: {velocity: 500, acceleration: 2000, deceleration: 2000}
@@ -438,6 +439,7 @@ axes: [{file: axis.yaml, device: drive}]
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncVelFilterEnable(1,1)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncPosFilterSize(1,7)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncPosFilterEnable(1,0)") != loadedPlan.end());
+  CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncDelayCyclesAndEnable(1,1.25,1)") != loadedPlan.end());
   bool missingProfile = false;
   try { resolvePhysicalAxis(physical, driveBus, axisHardware, {}); }
   catch (const std::runtime_error &) { missingProfile = true; }

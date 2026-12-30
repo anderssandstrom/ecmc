@@ -280,7 +280,7 @@ inline System loadYaml(const std::string &path) {
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
-      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter"});
+      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter", "delayComp"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
@@ -301,6 +301,20 @@ inline System loadYaml(const std::string &path) {
       readBit(drive, "enable", hardware.enableBit);
       readBit(drive, "enabled", hardware.enabledBit);
       readBit(drive, "reduceTorque", hardware.reduceTorqueBit);
+      if (encoder["delayComp"]) {
+        const auto node = encoder["delayComp"];
+        checkKeys(node, {"enable", "time", "timeMs"});
+        EncoderDelayConfig delay;
+        if (node["enable"]) delay.enable = node["enable"].as<bool>();
+        if (node["time"]) delay.cycles = node["time"].as<double>();
+        if (node["timeMs"]) delay.ms = node["timeMs"].as<double>();
+        if (delay.cycles.has_value() == delay.ms.has_value())
+          throw std::runtime_error("Specify exactly one encoder delay time or timeMs");
+        const auto value = delay.cycles ? *delay.cycles : *delay.ms;
+        if (!std::isfinite(value) || value < 0)
+          throw std::runtime_error("Invalid encoder delay");
+        hardware.encoderDelay = delay;
+      }
       if (encoder["filter"]) {
         const auto filter = encoder["filter"];
         checkKeys(filter, {"velocity", "position", "trajectory"});
