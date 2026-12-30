@@ -10,6 +10,21 @@ cfg=$(realpath "$3")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 templates="$cfg/scripts/jinja2/templates"
+# Render the unchanged physical-axis example through both production templates.
+# This is a rendering parity gate, not physical hardware qualification.
+physical="$cfg/examples/test/ecmccomp/cfg/axis_el7041_no_plc.yaml"
+for variant in axis axis_native; do
+  "$ecb" --yaml "$physical" --schemafile "$cfg/scripts/jinja2/ecbSchema.json" \
+    --schema axis --template "$templates/$variant.jinja2" \
+    --templatedir "$templates" --output "$tmp/$variant.physical.cmd"
+  test -s "$tmp/$variant.physical.cmd"
+  # Compare direct core commands in order; EPICS metadata and conditional
+  # prefix expansion are deliberately outside this initial rendering check.
+  grep -E '^[[:space:]]*ecmcConfigOrDie[[:space:]]+"Cfg\.' "$tmp/$variant.physical.cmd" |
+    sed -E 's/^[[:space:]]+//' > "$tmp/$variant.core"
+  test -s "$tmp/$variant.core"
+done
+diff -u "$tmp/axis.core" "$tmp/axis_native.core"
 cat > "$tmp/axis.yaml" <<'EOF'
 axis:
   id: 1
