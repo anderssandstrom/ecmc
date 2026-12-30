@@ -87,6 +87,7 @@ struct HardwareConfig {
   double kp, ki, kd;
   std::optional<int> forwardPolarity, backwardPolarity, homePolarity, interlockPolarity;
   std::optional<bool> latchLimit;
+  std::optional<std::string> forwardInput, backwardInput, homeInput, interlockInput;
 };
 struct PhysicalAxis : AxisConfig, HardwareConfig {
   // Compatibility value for offline planning.

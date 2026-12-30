@@ -13,7 +13,14 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   system.axes.emplace_back(axis);
   const auto error = validate(system);
   if (!error.empty()) throw std::runtime_error(error);
-  const auto resolved = resolvePhysicalAxis(axis, topology, hardware, profiles);
+  auto resolved = resolvePhysicalAxis(axis, topology, hardware, profiles);
+  if (axis.forwardInput || axis.backwardInput || axis.homeInput || axis.interlockInput) {
+    const auto index = indexPdos(topology, hardware);
+    if (axis.forwardInput) resolved.forward = resolveDigitalInput(index, *axis.forwardInput);
+    if (axis.backwardInput) resolved.backward = resolveDigitalInput(index, *axis.backwardInput);
+    if (axis.homeInput) resolved.home = resolveDigitalInput(index, *axis.homeInput);
+    if (axis.interlockInput) resolved.interlock = resolveDigitalInput(index, *axis.interlockInput);
+  }
   const auto address = resolveDevice(indexDevices(topology), axis.device);
   const auto master = std::find_if(topology.begin(), topology.end(),
     [&address](const Master &m) { return m.id == address.master; });

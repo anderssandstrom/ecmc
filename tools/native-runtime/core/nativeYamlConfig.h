@@ -200,13 +200,17 @@ inline System loadYaml(const std::string &path) {
       entry.common = common;
       if (axis["input"]) {
         const auto input = axis["input"];
-        checkKeys(input, {"limit", "homePolarity", "interlockPolarity"});
+        checkKeys(input, {"limit", "home", "interlock", "homePolarity", "interlockPolarity"});
         auto &hw = *entry.hardware;
+        if (input["home"]) hw.homeInput = input["home"].as<std::string>();
+        if (input["interlock"]) hw.interlockInput = input["interlock"].as<std::string>();
         if (input["homePolarity"]) hw.homePolarity = input["homePolarity"].as<int>();
         if (input["interlockPolarity"]) hw.interlockPolarity = input["interlockPolarity"].as<int>();
         if (input["limit"]) {
           const auto l = input["limit"];
-          checkKeys(l, {"forwardPolarity", "backwardPolarity", "latchInput"});
+          checkKeys(l, {"forward", "backward", "forwardPolarity", "backwardPolarity", "latchInput"});
+          if (l["forward"]) hw.forwardInput = l["forward"].as<std::string>();
+          if (l["backward"]) hw.backwardInput = l["backward"].as<std::string>();
           if (l["forwardPolarity"]) hw.forwardPolarity = l["forwardPolarity"].as<int>();
           if (l["backwardPolarity"]) hw.backwardPolarity = l["backwardPolarity"].as<int>();
           if (l["latchInput"]) hw.latchLimit = l["latchInput"].as<bool>();

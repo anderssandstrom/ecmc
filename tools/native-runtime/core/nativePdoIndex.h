@@ -50,6 +50,30 @@ inline ResolvedPdo resolvePdo(const PdoIndex &index, const std::string &device,
     throw std::runtime_error("PDO direction or type mismatch: " + device + "." + entry);
   return found->second;
 }
+// Resolve canonical EtherCAT paths, including aliases, without passing raw YAML
+// strings to the command interpreter.
+inline std::string resolveDigitalInput(const PdoIndex &index, const std::string &path) {
+  for (const auto &item : index) {
+    const auto &pdo = item.second;
+    if (pdo.direction != "input") continue;
+    const auto prefix = "ec" + std::to_string(pdo.address.master) + ".s" +
+      std::to_string(pdo.address.position) + "." + item.first.second;
+    if (path == prefix && pdo.entry.type == "B1") return pdo.path();
+    if (path.compare(0, prefix.size()+1, prefix + ".") != 0) continue;
+    const auto suffix = path.substr(prefix.size()+1);
+    if (suffix.empty() || suffix.size() > 2 ||
+        suffix.find_first_not_of("0123456789") != std::string::npos) continue;
+    const auto bit = std::stoi(suffix);
+    const auto &type = pdo.entry.type;
+    const int width = type == "B1" ? 1 :
+      (type == "U8" || type == "S8") ? 8 :
+      (type == "U16" || type == "S16") ? 16 :
+      (type == "U32" || type == "S32") ? 32 :
+      (type == "U64" || type == "S64") ? 64 : 0;
+    if (bit < width) return pdo.path() + "." + std::to_string(bit);
+  }
+  throw std::runtime_error("Invalid digital input mapping: " + path);
+}
 inline std::map<std::string, ResolvedPdo> resolveSignals(const System &system,
                                                         const HardwareCatalog &catalog) {
   const auto error = validate(system);
