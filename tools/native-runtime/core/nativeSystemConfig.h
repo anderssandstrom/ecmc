@@ -14,21 +14,31 @@
 // Startup-only model, independent of serialization and communication backend.
 // Physical axes are modeled separately; execution remains guarded.
 namespace ecmcNativeConfig {
-struct VirtualAxis {
+struct AxisConfig {
   int id;
   double velocity;
   double acceleration;
   double deceleration;
+  std::string name;
 };
-struct PhysicalAxis {
-  int id;
-  std::string name, device;
-  double velocity, acceleration, deceleration;
+using VirtualAxis = AxisConfig;
+struct PhysicalAxis : AxisConfig {
+  std::string device;
   double driveNumerator;
   std::optional<double> driveDenominator;
   double encoderNumerator;
   std::optional<double> encoderDenominator;
   double kp, ki, kd;
+  // Preserve the existing startup model construction order during migration.
+  PhysicalAxis(int id, std::string name, std::string device,
+      double velocity, double acceleration, double deceleration,
+      double driveNumerator, std::optional<double> driveDenominator,
+      double encoderNumerator, std::optional<double> encoderDenominator,
+      double kp, double ki, double kd)
+    : AxisConfig{id, velocity, acceleration, deceleration, name},
+      device(device), driveNumerator(driveNumerator), driveDenominator(driveDenominator),
+      encoderNumerator(encoderNumerator), encoderDenominator(encoderDenominator),
+      kp(kp), ki(ki), kd(kd) {}
 };
 struct Signal {
   std::string name, device, entry, direction, type;
@@ -39,8 +49,7 @@ struct System {
   std::vector<Signal> signals;
   std::vector<PhysicalAxis> physicalAxes;
 };
-template<class Axis>
-inline std::string validateTrajectory(const Axis &axis) {
+inline std::string validateTrajectory(const AxisConfig &axis) {
   for (double value : {axis.velocity, axis.acceleration, axis.deceleration})
     if (!std::isfinite(value) || value <= 0)
       return "Trajectory parameters must be finite and positive";
@@ -92,8 +101,7 @@ inline std::string number(double value) {
   stream << std::setprecision(17) << value;
   return stream.str();
 }
-template<class Axis>
-inline std::vector<std::string> planTrajectory(const Axis &axis) {
+inline std::vector<std::string> planTrajectory(const AxisConfig &axis) {
   const auto error = validateTrajectory(axis);
   if (!error.empty()) throw std::runtime_error(error);
   const auto id = std::to_string(axis.id);
