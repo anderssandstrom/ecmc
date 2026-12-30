@@ -119,6 +119,10 @@ inline std::vector<std::string> planTrajectory(const AxisConfig &axis) {
   set("SetAxisJogVel", axis.velocity);
   return commands;
 }
+inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {
+  return "Cfg.CreateAxis(" + std::to_string(axis.id) +
+    (physical ? ",1,0,0)" : ",2)");
+}
 inline std::string configure(const System &system) {
   auto error = validate(system);
   if (!error.empty()) return error;
@@ -130,7 +134,7 @@ inline std::string configure(const System &system) {
   for (const auto &axis : system.axes) {
     const auto id = std::to_string(axis.id);
     std::vector<std::string> commands{
-      "Cfg.CreateAxis(" + id + ",2)",
+      planAxisCreation(axis, false),
       "Cfg.SetAxisLimitSwitchBwdPLCOverride(" + id + ",1)",
       "Cfg.SetAxisLimitSwitchFwdPLCOverride(" + id + ",1)",
       "Cfg.SetAxisHomeSwitchPLCOverride(" + id + ",1)",
