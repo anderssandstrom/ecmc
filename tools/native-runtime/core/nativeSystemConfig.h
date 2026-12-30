@@ -3,6 +3,7 @@
 #include "nativeBusTopology.h"
 #include "ecmcGlobalsExtern.h"
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -18,19 +19,39 @@ struct SoftLimits {
   bool enable = false, forwardEnable = false, backwardEnable = false;
   std::optional<double> forward, backward;
 };
+struct MonitorDelay {
+  std::optional<int> cycles;
+  std::optional<double> ms;
+  MonitorDelay() = default;
+  MonitorDelay(int value) : cycles(value) {}
+  MonitorDelay &operator=(int value) { cycles = value; ms.reset(); return *this; }
+  explicit operator bool() const { return cycles.has_value() || ms.has_value(); }
+  void reset() { cycles.reset(); ms.reset(); }
+  int value_or(int fallback) const {
+    if (cycles && ms) throw std::runtime_error("Specify only one of time and timeMs");
+    if (cycles) return *cycles;
+    if (!ms) return fallback;
+    const double n = std::ceil(*ms * mcuFrequency / 1000.0);
+    if (!std::isfinite(*ms) || *ms < 0 || !std::isfinite(mcuFrequency) ||
+        mcuFrequency <= 0 || !std::isfinite(n) || n > std::numeric_limits<int>::max())
+      throw std::runtime_error("Invalid monitoring milliseconds or sample rate");
+    return static_cast<int>(n);
+  }
+  int operator*() const { return value_or(0); }
+};
 struct PositionMonitor {
   bool enable = false;
   std::optional<double> tolerance;
-  std::optional<int> time;
+  MonitorDelay time;
 };
 struct VelocityMonitor {
   bool enable = false;
   std::optional<double> max;
-  std::optional<int> trajectoryTime, driveTime;
+  MonitorDelay trajectoryTime, driveTime;
 };
 struct StallMonitor {
   bool enable = false;
-  std::optional<int> timeout;
+  MonitorDelay timeout;
   std::optional<double> factor;
 };
 struct MonitoringConfig {
@@ -94,6 +115,7 @@ struct System {
   }
 };
 inline std::string validateMonitoring(const AxisConfig &axis) {
+  try {
   if (!axis.monitoring) return {};
   for (const auto &m : {axis.monitoring->lag, axis.monitoring->target}) {
     if (!m) continue;
@@ -122,8 +144,9 @@ inline std::string validateMonitoring(const AxisConfig &axis) {
   }
   if (axis.monitoring->target && axis.monitoring->target->enable &&
       !axis.monitoring->target->time)
-    return "Enabled target monitoring requires time in cycles";
+    return "Enabled target monitoring requires time or timeMs";
   return {};
+  } catch (const std::runtime_error &e) { return e.what(); }
 }
 inline std::string validateSoftLimits(const AxisConfig &axis) {
   if (!axis.softlimits) return {};

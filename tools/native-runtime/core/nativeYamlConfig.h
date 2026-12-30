@@ -105,18 +105,19 @@ inline System loadYaml(const std::string &path) {
       const auto parse = [&](const char *key) -> std::optional<PositionMonitor> {
         if (!node[key]) return std::nullopt;
         const auto m = node[key];
-        if (std::string(key) == "target") checkKeys(m, {"enable", "tolerance", "time", "slaveControlDeadband"});
-        else checkKeys(m, {"enable", "tolerance", "time"});
+        if (std::string(key) == "target") checkKeys(m, {"enable", "tolerance", "time", "timeMs", "slaveControlDeadband"});
+        else checkKeys(m, {"enable", "tolerance", "time", "timeMs"});
         PositionMonitor result;
         if (m["enable"]) result.enable = m["enable"].as<bool>();
         if (m["tolerance"]) result.tolerance = m["tolerance"].as<double>();
         if (m["time"]) result.time = m["time"].as<int>();
+        if (m["timeMs"]) result.time.ms = m["timeMs"].as<double>();
         return result;
       };
       const auto parseVelocity = [&](const char *key) -> std::optional<VelocityMonitor> {
         if (!node[key]) return std::nullopt;
         const auto m = node[key];
-        checkKeys(m, {"enable", "max", "time"});
+        checkKeys(m, {"enable", "max", "time", "timeMs"});
         VelocityMonitor result;
         if (m["enable"]) result.enable = m["enable"].as<bool>();
         if (m["max"]) result.max = m["max"].as<double>();
@@ -125,6 +126,12 @@ inline System loadYaml(const std::string &path) {
           checkKeys(time, {"trajectory", "drive"});
           if (time["trajectory"]) result.trajectoryTime = time["trajectory"].as<int>();
           if (time["drive"]) result.driveTime = time["drive"].as<int>();
+        }
+        if (m["timeMs"]) {
+          const auto time = m["timeMs"];
+          checkKeys(time, {"trajectory", "drive"});
+          if (time["trajectory"]) result.trajectoryTime.ms = time["trajectory"].as<double>();
+          if (time["drive"]) result.driveTime.ms = time["drive"].as<double>();
         }
         return result;
       };
@@ -137,17 +144,22 @@ inline System loadYaml(const std::string &path) {
         if (m["enable"]) s.enable = m["enable"].as<bool>();
         if (m["time"]) {
           const auto time = m["time"];
-          checkKeys(time, {"timeout", "factor"});
+          checkKeys(time, {"timeout", "timeoutMs", "factor"});
           if (time["timeout"]) s.timeout = time["timeout"].as<int>();
+          if (time["timeoutMs"]) s.timeout.ms = time["timeoutMs"].as<double>();
           if (time["factor"]) s.factor = time["factor"].as<double>();
         }
         common.monitoring->stall = s;
       }
       if (node["target"] && node["target"]["slaveControlDeadband"]) {
         const auto d = node["target"]["slaveControlDeadband"];
-        checkKeys(d, {"tolerance", "time"});
-        common.monitoring->slaveControlDeadband = PositionMonitor{
-          true, d["tolerance"].as<double>(), d["time"].as<int>()};
+        checkKeys(d, {"tolerance", "time", "timeMs"});
+        PositionMonitor deadband;
+        deadband.enable = true;
+        deadband.tolerance = d["tolerance"].as<double>();
+        if (d["time"]) deadband.time = d["time"].as<int>();
+        if (d["timeMs"]) deadband.time.ms = d["timeMs"].as<double>();
+        common.monitoring->slaveControlDeadband = deadband;
       }
     }
     if (type == "physical") {
