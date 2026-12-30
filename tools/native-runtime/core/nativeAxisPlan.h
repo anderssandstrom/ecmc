@@ -55,6 +55,18 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   link(resolved.backward, "mon.lowlim");
   set("SetAxisLimitSwitchFwdPLCOverride", 0);
   set("SetAxisLimitSwitchBwdPLCOverride", 0);
+  if (axis.forwardPolarity) set("SetAxisMonLimitFwdPolarity", *axis.forwardPolarity);
+  if (axis.backwardPolarity) set("SetAxisMonLimitBwdPolarity", *axis.backwardPolarity);
+  if (axis.latchLimit) set("SetAxisMonLatchLimit", *axis.latchLimit);
+  if (!resolved.home.empty()) {
+    link(resolved.home, "mon.homesensor");
+    set("SetAxisHomeSwitchEnable", 1);
+    if (axis.homePolarity) set("SetAxisMonHomeSwitchPolarity", *axis.homePolarity);
+  } else if (axis.homePolarity) throw std::runtime_error("Home polarity requires home input mapping");
+  if (!resolved.interlock.empty()) {
+    link(resolved.interlock, "mon.extinterlock");
+    if (axis.interlockPolarity) set("SetAxisMonExtHWInterlockPolarity", *axis.interlockPolarity);
+  } else if (axis.interlockPolarity) throw std::runtime_error("Interlock polarity requires interlock input mapping");
   set("SetAxisDrvScaleNum", axis.driveNumerator);
   set("SetAxisDrvScaleDenom", driveDenominator);
   set("SetAxisEncScaleNum", axis.encoderNumerator);

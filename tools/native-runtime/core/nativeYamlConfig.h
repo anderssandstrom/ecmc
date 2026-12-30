@@ -183,7 +183,7 @@ inline System loadYaml(const std::string &path) {
       common.homing = model;
     }
     if (type == "physical") {
-      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller"});
+      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller", "input"});
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator"});
@@ -198,6 +198,20 @@ inline System loadYaml(const std::string &path) {
         controller["Kp"].as<double>(), controller["Ki"].as<double>(), controller["Kd"].as<double>()});
       auto &entry = system.axes.back();
       entry.common = common;
+      if (axis["input"]) {
+        const auto input = axis["input"];
+        checkKeys(input, {"limit", "homePolarity", "interlockPolarity"});
+        auto &hw = *entry.hardware;
+        if (input["homePolarity"]) hw.homePolarity = input["homePolarity"].as<int>();
+        if (input["interlockPolarity"]) hw.interlockPolarity = input["interlockPolarity"].as<int>();
+        if (input["limit"]) {
+          const auto l = input["limit"];
+          checkKeys(l, {"forwardPolarity", "backwardPolarity", "latchInput"});
+          if (l["forwardPolarity"]) hw.forwardPolarity = l["forwardPolarity"].as<int>();
+          if (l["backwardPolarity"]) hw.backwardPolarity = l["backwardPolarity"].as<int>();
+          if (l["latchInput"]) hw.latchLimit = l["latchInput"].as<bool>();
+        }
+      }
       continue;
     }
     checkKeys(axis, {"id", "type", "name", "trajectory", "softlimits", "monitoring", "encoder"});

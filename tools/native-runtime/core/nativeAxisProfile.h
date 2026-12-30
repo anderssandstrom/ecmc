@@ -17,6 +17,7 @@ struct StepperAxisProfile {
   std::optional<double> driveDenominator, encoderDenominator;
   unsigned encoderType = 0, encoderSource = 0, encoderAbsBits = 0;
   bool reduceTorqueEnable = false;
+  std::optional<AxisBitMapping> home, interlock;
 };
 inline StepperAxisProfile parseStepperAxisProfile(const YAML::Node &root) {
   checkKeys(root, {"version", "name", "hardwareType", "drive", "encoder", "limits"});
@@ -62,6 +63,7 @@ inline StepperAxisProfile parseStepperAxisProfile(const YAML::Node &root) {
 struct ResolvedStepperAxis {
   std::string control, status, setpoint, position, encoderControl, encoderStatus;
   std::string enable, enabled, reduceTorque, forward, backward;
+  std::string home, interlock;
 };
 inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
     const Topology &topology, const HardwareCatalog &catalog, const std::string &device) {
@@ -89,7 +91,9 @@ inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
     bit(control, profile.enableBit), bit(status, profile.enabledBit),
     bit(control, profile.reduceTorqueBit),
     bit(pdo(profile.forward.entry, "input", "U16"), profile.forward.bit),
-    bit(pdo(profile.backward.entry, "input", "U16"), profile.backward.bit)};
+    bit(pdo(profile.backward.entry, "input", "U16"), profile.backward.bit),
+    profile.home ? bit(pdo(profile.home->entry, "input", "U16"), profile.home->bit) : "",
+    profile.interlock ? bit(pdo(profile.interlock->entry, "input", "U16"), profile.interlock->bit) : ""};
 }
 // Adapt the existing ecmccfg profile fields to the currently supported EL7041
 // offline planner. PDO paths are validated again against the native catalog.
@@ -124,6 +128,8 @@ inline StepperAxisProfile resolveLegacyStepperProfile(const std::string &directo
     const auto found = fields.find(key);
     return found == fields.end() ? 0u : static_cast<unsigned>(std::stoul(found->second));
   };
+  if (input.count("HOME")) result.home = limit(input.at("HOME"));
+  if (input.count("INTERLOCK")) result.interlock = limit(input.at("INTERLOCK"));
   result.encoderType = optionalUnsigned(encoder, "TYPE");
   result.encoderSource = optionalUnsigned(encoder, "SOURCE");
   result.encoderAbsBits = optionalUnsigned(encoder, "ABS_BITS");

@@ -85,6 +85,8 @@ struct HardwareConfig {
   double encoderNumerator;
   std::optional<double> encoderDenominator;
   double kp, ki, kd;
+  std::optional<int> forwardPolarity, backwardPolarity, homePolarity, interlockPolarity;
+  std::optional<bool> latchLimit;
 };
 struct PhysicalAxis : AxisConfig, HardwareConfig {
   // Compatibility value for offline planning.
@@ -109,6 +111,7 @@ struct System {
       const auto &h = hardware.value();
       PhysicalAxis result{common.id, common.name, h.device, common.velocity, common.acceleration, common.deceleration, h.driveNumerator, h.driveDenominator, h.encoderNumerator, h.encoderDenominator, h.kp, h.ki, h.kd};
       static_cast<AxisConfig &>(result) = common;
+      static_cast<HardwareConfig &>(result) = h;
       return result;
     }
   };
@@ -229,6 +232,8 @@ inline std::string validate(const System &system) {
     for (double value : {axis.driveNumerator, axis.encoderNumerator})
       if (!std::isfinite(value) || value == 0)
         return "Axis scaling must be finite and nonzero";
+    for (const auto &p : {axis.forwardPolarity, axis.backwardPolarity, axis.homePolarity, axis.interlockPolarity})
+      if (p && *p != 0 && *p != 1) return "Invalid input polarity";
     for (double value : {axis.kp, axis.ki, axis.kd})
       if (!std::isfinite(value)) return "Controller gains must be finite";
   }
