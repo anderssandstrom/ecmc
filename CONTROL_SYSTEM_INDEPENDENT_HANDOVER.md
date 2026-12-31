@@ -1,3 +1,10 @@
+## Current checkpoint — 2026-12-31
+
+- ECMC two-parent RC2 merge ab50c7d: EPICS, native, OPC UA and hardware-free regression CI all passed. Both repositories are zero commits behind their respective RC2 branches.
+- ECMC follow-up through fe02639: resolve explicit drive/encoder/sensor PDO overrides before validating defaults, remove unused encoder control/status requirements, add positive and negative regression coverage. Follow-up CI 52981823992 / 52981824054 not yet qualified.
+- Native production configuration must use a generic C++ interpreter and typed parsing of the existing ecmccfg axis YAML schema, not IOCSH emulation or mandatory ECB/Jinja rendering. Existing ECB and Python/Jinja EPICS paths remain supported; reuse canonical hardware profile resolution and compare against legacy rendering as a test oracle.
+- Next: consolidate hardware profile expansion, generalize beyond EL7041, support additional encoders and internal links, qualify physical startup and compare RT performance. Physical execution remains guarded. No hardware qualification claimed.
+
 ## RC2 history merge — 2026-12-31
 
 - Merged complete `v11.2.5_RC2` history at `f0318220db18696ee0fb823fdc2a2669c5133362` into native head `2be920eb3726f9663041b4e44510eed6b434cf0d` with a two-parent Git merge (PR #9). No squash or cherry-pick.
