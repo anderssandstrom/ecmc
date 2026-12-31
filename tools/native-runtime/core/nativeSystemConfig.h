@@ -91,19 +91,12 @@ struct EncoderLatchConfig {
   std::optional<std::string> timestamp;
   unsigned armCmd = 0, armBits = 0;
 };
-struct HardwareConfig {
-  std::string device;
-  double driveNumerator;
-  std::optional<double> driveDenominator;
-  double encoderNumerator;
+// Shared startup-only encoder settings.
+struct EncoderConfig {
+  double encoderNumerator = 1;
   std::optional<double> encoderDenominator;
-  double kp, ki, kd;
-  std::optional<int> forwardPolarity, backwardPolarity, homePolarity, interlockPolarity;
-  std::optional<bool> latchLimit;
-  std::optional<std::string> forwardInput, backwardInput, homeInput, interlockInput;
-  std::optional<std::string> driveControl, driveStatus, driveSetpoint, encoderPosition;
-  std::optional<unsigned> enableBit, enabledBit, reduceTorqueBit, encoderBits;
-  std::optional<bool> reduceTorqueEnable;
+  std::optional<std::string> encoderPosition;
+  std::optional<unsigned> encoderBits;
   std::optional<double> encoderOffset;
   std::optional<bool> encoderAllowOverUnderFlow;
   std::optional<unsigned> encoderType, encoderAbsBits;
@@ -112,6 +105,25 @@ struct HardwareConfig {
   std::optional<EncoderFilterConfig> encoderVelocityFilter, encoderPositionFilter;
   std::optional<EncoderDelayConfig> encoderDelay;
   std::optional<EncoderLatchConfig> encoderLatch;
+};
+struct HardwareConfig : EncoderConfig {
+  std::string device;
+  double driveNumerator = 1;
+  std::optional<double> driveDenominator;
+  double kp = 0, ki = 0, kd = 0;
+  std::optional<int> forwardPolarity, backwardPolarity, homePolarity, interlockPolarity;
+  std::optional<bool> latchLimit;
+  std::optional<std::string> forwardInput, backwardInput, homeInput, interlockInput;
+  std::optional<std::string> driveControl, driveStatus, driveSetpoint;
+  std::optional<unsigned> enableBit, enabledBit, reduceTorqueBit;
+  std::optional<bool> reduceTorqueEnable;
+  HardwareConfig() = default;
+  HardwareConfig(std::string device, double driveNumerator,
+      std::optional<double> driveDenominator, double encoderNumerator,
+      std::optional<double> encoderDenominator, double kp, double ki, double kd)
+    : EncoderConfig{encoderNumerator, encoderDenominator}, device(device),
+      driveNumerator(driveNumerator), driveDenominator(driveDenominator),
+      kp(kp), ki(ki), kd(kd) {}
 };
 struct PhysicalAxis : AxisConfig, HardwareConfig {
   // Compatibility value for offline planning.
