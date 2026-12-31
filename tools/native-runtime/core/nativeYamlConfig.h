@@ -110,6 +110,90 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
     if (source[key]) axis[key] = YAML::Clone(source[key]);
   return axis;
 }
+inline EncoderConfig parseEncoder(const YAML::Node &encoder) {
+  checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter", "delayComp", "latch"});
+  EncoderConfig result;
+  result.encoderNumerator = encoder["numerator"].as<double>();
+  if (encoder["denominator"]) result.encoderDenominator = encoder["denominator"].as<double>();
+  if (encoder["position"]) result.encoderPosition = encoder["position"].as<std::string>();
+  const auto readBit = [](const YAML::Node &n, const char *key, std::optional<unsigned> &value) {
+    if (n[key]) value = n[key].as<unsigned>();
+  };
+  if (encoder["delayComp"]) {
+    const auto node = encoder["delayComp"];
+    checkKeys(node, {"enable", "time", "timeMs"});
+    EncoderDelayConfig delay;
+    if (node["enable"]) delay.enable = node["enable"].as<bool>();
+    if (node["time"]) delay.cycles = node["time"].as<double>();
+    if (node["timeMs"]) delay.ms = node["timeMs"].as<double>();
+    if (delay.cycles.has_value() == delay.ms.has_value())
+      throw std::runtime_error("Specify exactly one encoder delay time or timeMs");
+    const auto value = delay.cycles ? *delay.cycles : *delay.ms;
+    if (!std::isfinite(value) || value < 0)
+      throw std::runtime_error("Invalid encoder delay");
+    result.encoderDelay = delay;
+  }
+  if (encoder["filter"]) {
+    const auto filter = encoder["filter"];
+    checkKeys(filter, {"velocity", "position", "trajectory"});
+    const auto parseFilter = [](const YAML::Node &node, int fallback) {
+      checkKeys(node, {"enable", "size", "timeMs"});
+      EncoderFilterConfig result;
+      if (node["enable"]) result.enable = node["enable"].as<bool>();
+      if (node["size"]) result.size.cycles = node["size"].as<int>();
+      if (node["timeMs"]) result.size.ms = node["timeMs"].as<double>();
+      if (result.size.cycles && result.size.ms)
+        throw std::runtime_error("Specify only one encoder filter size or timeMs");
+      if (!result.size) result.size.cycles = fallback;
+      if (result.size.cycles && *result.size.cycles < 1)
+        throw std::runtime_error("Encoder filter size must be positive");
+      return result;
+    };
+    if (filter["velocity"]) result.encoderVelocityFilter = parseFilter(filter["velocity"], 100);
+    if (filter["trajectory"]) result.encoderPositionFilter = parseFilter(filter["trajectory"], 10);
+    if (filter["position"]) result.encoderPositionFilter = parseFilter(filter["position"], 10);
+  }
+  readBit(encoder, "bits", result.encoderBits);
+  readBit(encoder, "type", result.encoderType);
+  readBit(encoder, "absBits", result.encoderAbsBits);
+  if (encoder["absOffset"]) result.encoderOffset = encoder["absOffset"].as<double>();
+  if (encoder["allowOverUnderFlow"]) result.encoderAllowOverUnderFlow = encoder["allowOverUnderFlow"].as<bool>();
+  const auto encoderBitPath = [&](const char *word, const YAML::Node &bit) {
+    if (!encoder[word]) throw std::runtime_error(std::string("Encoder bit requires ") + word);
+    const auto n = bit.as<unsigned>();
+    if (n >= 16) throw std::runtime_error("Encoder bit outside PDO width");
+    return encoder[word].as<std::string>() + "." + std::to_string(n);
+  };
+  if (encoder["latch"]) {
+    const auto node = encoder["latch"];
+    checkKeys(node, {"position", "timestamp", "control", "status", "armCmd", "armBits"});
+    EncoderLatchConfig latch;
+    latch.position = node["position"].as<std::string>();
+    latch.control = encoderBitPath("control", node["control"]);
+    latch.status = encoderBitPath("status", node["status"]);
+    if (node["timestamp"]) latch.timestamp = node["timestamp"].as<std::string>();
+    latch.armCmd = node["armCmd"].as<unsigned>();
+    latch.armBits = node["armBits"].as<unsigned>();
+    if (latch.armCmd > 65535 || latch.armBits > 65535)
+      throw std::runtime_error("Encoder latch arm configuration exceeds 16-bit word");
+    result.encoderLatch = latch;
+  }
+  if (encoder["reset"]) result.encoderReset = encoderBitPath("control", encoder["reset"]);
+  if (encoder["warning"]) result.encoderWarning = encoderBitPath("status", encoder["warning"]);
+  if (encoder["ready"]) result.encoderReady = encoderBitPath("status", encoder["ready"]);
+  if (encoder["error"]) {
+    const auto errors = encoder["error"];
+    if (!errors.IsSequence() || errors.size() > 3)
+      throw std::runtime_error("Expected at most three encoder error mappings");
+    for (const auto &bit : errors) {
+      const auto value = bit.as<std::string>();
+      if (!value.empty() && value.find_first_not_of("0123456789") == std::string::npos)
+        result.encoderErrors.push_back(encoderBitPath("status", bit));
+      else result.encoderErrors.push_back(value);
+    }
+  }
+  return result;
+}
 inline System loadYaml(const std::string &path) {
   const auto documents = YAML::LoadAllFromFile(path);
   if (documents.size() != 1) throw std::runtime_error("Expected one YAML document");
@@ -280,7 +364,6 @@ inline System loadYaml(const std::string &path) {
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
-      checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter", "delayComp", "latch"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
@@ -297,83 +380,10 @@ inline System loadYaml(const std::string &path) {
       readString(drive, "control", hardware.driveControl);
       readString(drive, "status", hardware.driveStatus);
       readString(drive, "setpoint", hardware.driveSetpoint);
-      readString(encoder, "position", hardware.encoderPosition);
       readBit(drive, "enable", hardware.enableBit);
       readBit(drive, "enabled", hardware.enabledBit);
       readBit(drive, "reduceTorque", hardware.reduceTorqueBit);
-      if (encoder["delayComp"]) {
-        const auto node = encoder["delayComp"];
-        checkKeys(node, {"enable", "time", "timeMs"});
-        EncoderDelayConfig delay;
-        if (node["enable"]) delay.enable = node["enable"].as<bool>();
-        if (node["time"]) delay.cycles = node["time"].as<double>();
-        if (node["timeMs"]) delay.ms = node["timeMs"].as<double>();
-        if (delay.cycles.has_value() == delay.ms.has_value())
-          throw std::runtime_error("Specify exactly one encoder delay time or timeMs");
-        const auto value = delay.cycles ? *delay.cycles : *delay.ms;
-        if (!std::isfinite(value) || value < 0)
-          throw std::runtime_error("Invalid encoder delay");
-        hardware.encoderDelay = delay;
-      }
-      if (encoder["filter"]) {
-        const auto filter = encoder["filter"];
-        checkKeys(filter, {"velocity", "position", "trajectory"});
-        const auto parseFilter = [](const YAML::Node &node, int fallback) {
-          checkKeys(node, {"enable", "size", "timeMs"});
-          EncoderFilterConfig result;
-          if (node["enable"]) result.enable = node["enable"].as<bool>();
-          if (node["size"]) result.size.cycles = node["size"].as<int>();
-          if (node["timeMs"]) result.size.ms = node["timeMs"].as<double>();
-          if (result.size.cycles && result.size.ms)
-            throw std::runtime_error("Specify only one encoder filter size or timeMs");
-          if (!result.size) result.size.cycles = fallback;
-          if (result.size.cycles && *result.size.cycles < 1)
-            throw std::runtime_error("Encoder filter size must be positive");
-          return result;
-        };
-        if (filter["velocity"]) hardware.encoderVelocityFilter = parseFilter(filter["velocity"], 100);
-        if (filter["trajectory"]) hardware.encoderPositionFilter = parseFilter(filter["trajectory"], 10);
-        if (filter["position"]) hardware.encoderPositionFilter = parseFilter(filter["position"], 10);
-      }
-      readBit(encoder, "bits", hardware.encoderBits);
-      readBit(encoder, "type", hardware.encoderType);
-      readBit(encoder, "absBits", hardware.encoderAbsBits);
-      if (encoder["absOffset"]) hardware.encoderOffset = encoder["absOffset"].as<double>();
-      if (encoder["allowOverUnderFlow"]) hardware.encoderAllowOverUnderFlow = encoder["allowOverUnderFlow"].as<bool>();
-      const auto encoderBitPath = [&](const char *word, const YAML::Node &bit) {
-        if (!encoder[word]) throw std::runtime_error(std::string("Encoder bit requires ") + word);
-        const auto n = bit.as<unsigned>();
-        if (n >= 16) throw std::runtime_error("Encoder bit outside PDO width");
-        return encoder[word].as<std::string>() + "." + std::to_string(n);
-      };
-      if (encoder["latch"]) {
-        const auto node = encoder["latch"];
-        checkKeys(node, {"position", "timestamp", "control", "status", "armCmd", "armBits"});
-        EncoderLatchConfig latch;
-        latch.position = node["position"].as<std::string>();
-        latch.control = encoderBitPath("control", node["control"]);
-        latch.status = encoderBitPath("status", node["status"]);
-        if (node["timestamp"]) latch.timestamp = node["timestamp"].as<std::string>();
-        latch.armCmd = node["armCmd"].as<unsigned>();
-        latch.armBits = node["armBits"].as<unsigned>();
-        if (latch.armCmd > 65535 || latch.armBits > 65535)
-          throw std::runtime_error("Encoder latch arm configuration exceeds 16-bit word");
-        hardware.encoderLatch = latch;
-      }
-      if (encoder["reset"]) hardware.encoderReset = encoderBitPath("control", encoder["reset"]);
-      if (encoder["warning"]) hardware.encoderWarning = encoderBitPath("status", encoder["warning"]);
-      if (encoder["ready"]) hardware.encoderReady = encoderBitPath("status", encoder["ready"]);
-      if (encoder["error"]) {
-        const auto errors = encoder["error"];
-        if (!errors.IsSequence() || errors.size() > 3)
-          throw std::runtime_error("Expected at most three encoder error mappings");
-        for (const auto &bit : errors) {
-          const auto value = bit.as<std::string>();
-          if (!value.empty() && value.find_first_not_of("0123456789") == std::string::npos)
-            hardware.encoderErrors.push_back(encoderBitPath("status", bit));
-          else hardware.encoderErrors.push_back(value);
-        }
-      }
+      static_cast<EncoderConfig &>(hardware) = parseEncoder(encoder);
       if (drive["reduceTorqueEnable"]) hardware.reduceTorqueEnable = drive["reduceTorqueEnable"].as<bool>();
       if (axis["input"]) {
         const auto input = axis["input"];
