@@ -420,6 +420,18 @@ axes: [{file: axis.yaml, device: drive}]
   try { expandAxisMacros("$(MISSING)", {}); }
   catch (const std::runtime_error &) { undefinedMacro = true; }
   CHECK(undefinedMacro);
+  // Embed the exact same legacy document without modifying its contents.
+  {
+    auto embedded = YAML::LoadFile((profileDir / "system.yaml").string());
+    auto item = YAML::LoadFile((profileDir / "axis.yaml").string());
+    item["device"] = "drive";
+    embedded["axes"][0] = item;
+    std::ofstream out(profileDir / "embedded.yaml");
+    out << embedded;
+  }
+  const auto embedded = loadYaml((profileDir / "embedded.yaml").string());
+  CHECK(embedded.axes.size() == 1);
+  CHECK(embedded.axes.front().physical().name == loadedAxis.name);
   std::filesystem::remove_all(profileDir);
   // Synthetic catalog uses short names for these two unused PDO fields.
   shared.encoderControl = "ec";
@@ -427,6 +439,8 @@ axes: [{file: axis.yaml, device: drive}]
   CHECK(planPhysicalAxisParameters(inherited, driveBus, axisHardware, {{"EL7041", shared}}) ==
         planPhysicalAxisParameters(physical, driveBus, axisHardware, profiles));
   const auto loadedPlan = planPhysicalAxisParameters(loadedAxis, loaded.topology, axisHardware, {{"EL7041", shared}});
+  CHECK(planPhysicalAxisParameters(embedded.axes.front().physical(), embedded.topology,
+    axisHardware, {{"EL7041", shared}}) == loadedPlan);
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.LinkEcEntryToObject(ec0.s0.dc.0,ax1.drv.control)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisEncScaleDenom(1,12800)") != loadedPlan.end());
   CHECK(std::find(loadedPlan.begin(), loadedPlan.end(), "Cfg.SetAxisJogVel(1,5)") != loadedPlan.end());
