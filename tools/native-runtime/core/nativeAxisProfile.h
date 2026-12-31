@@ -86,8 +86,7 @@ inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
   const auto status = pdo(profile.status, "input", "U16");
   return {control, status, pdo(profile.setpoint, "output", "S16"),
     pdo(profile.encoderPosition, "input", "U16"),
-    pdo(profile.encoderControl, "output", "U16"),
-    pdo(profile.encoderStatus, "input", "U16"),
+    "", "", // Optional encoder control/status are resolved only when linked.
     bit(control, profile.enableBit), bit(status, profile.enabledBit),
     bit(control, profile.reduceTorqueBit),
     bit(pdo(profile.forward.entry, "input", "U16"), profile.forward.bit),
