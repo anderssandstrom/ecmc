@@ -473,5 +473,23 @@ axes: [{file: axis.yaml, device: drive}]
   try { resolveStepperAxis(invalidAxis, driveBus, axisHardware, "drive"); }
   catch (const std::runtime_error &) { badAxis = true; }
   CHECK(badAxis);
+  // An explicit valid mapping must not require the unused profile default.
+  auto overrides = physical;
+  overrides.driveSetpoint = "ec0.s0.vel";
+  overrides.encoderPosition = "ec0.s0.pos";
+  overrides.forwardInput = "ec0.s0.ds.12";
+  invalidAxis.encoderPosition = "missingEncoder";
+  invalidAxis.forward.entry = "missingLimit";
+  const auto overridden = resolveStepperAxis(invalidAxis, driveBus, axisHardware,
+                                             "drive", &overrides);
+  CHECK(overridden.setpoint == "ec0.s0.vel");
+  CHECK(overridden.position == "ec0.s0.pos");
+  CHECK(overridden.forward == "ec0.s0.ds.12");
+  // Invalid explicit overrides must still be rejected.
+  overrides.driveSetpoint = "ec0.s0.dc";
+  bool badOverride = false;
+  try { resolveStepperAxis(invalidAxis, driveBus, axisHardware, "drive", &overrides); }
+  catch (const std::runtime_error &) { badOverride = true; }
+  CHECK(badOverride);
   return 0;
 }
