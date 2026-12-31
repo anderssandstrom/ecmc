@@ -3,6 +3,103 @@
 #include "nativeMotorProfile.h"
 
 namespace ecmcNativeConfig {
+// Separate link and parameter phases preserve the original command ordering.
+inline void appendEncoderLinks(std::vector<std::string> &commands,
+    const EncoderConfig &encoder, const std::string &id, const std::string &position,
+    const Topology &topology, const HardwareCatalog &hardware) {
+  const auto link = [&](const std::string &path, const std::string &object) {
+    commands.push_back("Cfg.LinkEcEntryToObject(" + path + ",ax" + id + "." + object + ")");
+  };
+  link(position, "enc.actpos");
+  if (encoder.encoderReset || encoder.encoderWarning || encoder.encoderReady || !encoder.encoderErrors.empty()) {
+    const auto index = indexPdos(topology, hardware);
+    if (encoder.encoderReset) {
+      const auto &path = *encoder.encoderReset;
+      const auto dot = path.rfind('.');
+      if (dot == std::string::npos) throw std::runtime_error("Invalid encoder reset bit");
+      const auto suffix = path.substr(dot+1);
+      if (suffix.empty() || suffix.size() > 2 || suffix.find_first_not_of("0123456789") != std::string::npos || std::stoi(suffix) >= 16)
+        throw std::runtime_error("Invalid encoder reset bit");
+      link(resolvePdoPath(index, path.substr(0,dot), "output", "U16") + "." + suffix, "enc.reset");
+    }
+    if (encoder.encoderWarning) link(resolveDigitalInput(index, *encoder.encoderWarning), "enc.warning");
+    if (encoder.encoderReady) link(resolveDigitalInput(index, *encoder.encoderReady), "enc.ready");
+    if (encoder.encoderErrors.size() > 3) throw std::runtime_error("Too many encoder error mappings");
+    for (size_t i = 0; i < encoder.encoderErrors.size(); ++i)
+      link(resolveDigitalInput(index, encoder.encoderErrors[i]), "enc.alarm" + std::to_string(i));
+  }
+  if (encoder.encoderLatch) {
+    const auto &latch = *encoder.encoderLatch;
+    const auto index = indexPdos(topology, hardware);
+    const auto integerInput = [&](const std::string &path) {
+      for (const auto &type : {"U16", "S16", "U32", "S32", "U64", "S64"}) {
+        try { return resolvePdoPath(index, path, "input", type); }
+        catch (const std::runtime_error &) {}
+      }
+      throw std::runtime_error("Invalid encoder latch input: " + path);
+    };
+    const auto dot = latch.control.rfind('.');
+    if (dot == std::string::npos) throw std::runtime_error("Invalid latch control bit");
+    const auto suffix = latch.control.substr(dot+1);
+    if (suffix.empty() || suffix.size() > 2 || suffix.find_first_not_of("0123456789") != std::string::npos || std::stoi(suffix) >= 16)
+      throw std::runtime_error("Invalid latch control bit");
+    if (latch.armCmd > 65535 || latch.armBits > 65535)
+      throw std::runtime_error("Invalid latch arm configuration");
+    link(integerInput(latch.position), "enc.latchpos");
+    if (latch.timestamp) link(integerInput(*latch.timestamp), "enc.latchtimestamp");
+    link(resolvePdoPath(index, latch.control.substr(0,dot), "output", "U16") + "." + suffix, "enc.latchcontrol");
+    link(resolveDigitalInput(index, latch.status), "enc.latchstatus");
+    commands.push_back("Cfg.SetAxisEncHomeLatchArmControlWord(" + id + "," +
+      std::to_string(latch.armCmd) + "," + std::to_string(latch.armBits) + ")");
+  }
+}
+inline void appendEncoderSettings(std::vector<std::string> &commands,
+    const EncoderConfig &encoder, const std::string &id, double encoderDenominator,
+    unsigned defaultBits, unsigned defaultType, unsigned defaultAbsBits, unsigned source) {
+  const auto set = [&](const std::string &command, double value) {
+    commands.push_back("Cfg." + command + "(" + id + "," + number(value) + ")");
+  };
+  set("SetAxisEncScaleNum", encoder.encoderNumerator);
+  set("SetAxisEncScaleDenom", encoderDenominator);
+  set("SetAxisEncBits", encoder.encoderBits.value_or(defaultBits));
+  const auto encType = encoder.encoderType.value_or(defaultType);
+  const auto encBits = encoder.encoderBits.value_or(defaultBits);
+  const auto absBits = encoder.encoderAbsBits.value_or(defaultAbsBits);
+  if (encType > 1 || absBits > encBits || (encType == 1 && absBits == 0))
+    throw std::runtime_error("Invalid encoder type or absolute bit count");
+  if (encoder.encoderOffset && !std::isfinite(*encoder.encoderOffset))
+    throw std::runtime_error("Invalid encoder offset");
+  set("SetAxisEncType", encType);
+  set("SetAxisEncSourceType", source);
+  set("SetAxisEncAbsBits", absBits);
+  if (encType == 1) set("SetAxisEncEnableRefAtHome", 0);
+  set("SetAxisEncOffset", encoder.encoderOffset.value_or(0));
+  const auto filter = [&](const std::optional<EncoderFilterConfig> &config,
+                          const std::string &kind, int fallback) {
+    if (!config) return;
+    auto size = config->size.value_or(fallback);
+    if (config->size.ms) size = std::max(1, size);
+    if (size < 1) throw std::runtime_error("Invalid encoder filter size");
+    set("SetAxisEnc" + kind + "FilterSize", size);
+    set("SetAxisEnc" + kind + "FilterEnable", config->enable);
+  };
+  filter(encoder.encoderVelocityFilter, "Vel", 100);
+  filter(encoder.encoderPositionFilter, "Pos", 10);
+  if (encoder.encoderDelay) {
+    const auto &delay = *encoder.encoderDelay;
+    if (delay.cycles.has_value() == delay.ms.has_value())
+      throw std::runtime_error("Specify exactly one encoder delay time or timeMs");
+    if (delay.ms && (!std::isfinite(mcuFrequency) || mcuFrequency <= 0))
+      throw std::runtime_error("Invalid sample rate for encoder delay");
+    const double cycles = delay.cycles ? *delay.cycles : *delay.ms * mcuFrequency / 1000.0;
+    if (!std::isfinite(cycles) || cycles < 0)
+      throw std::runtime_error("Invalid encoder delay cycles");
+    commands.push_back("Cfg.SetAxisEncDelayCyclesAndEnable(" + id + "," +
+      number(cycles) + "," + (delay.enable ? "1" : "0") + ")");
+  }
+  if (encoder.encoderAllowOverUnderFlow)
+    set("SetAxisEncAllowOverUnderFlow", *encoder.encoderAllowOverUnderFlow);
+}
 // Partial offline fragment only. Not executable as a complete physical axis:
 // home, interlocks, monitoring and motion limits require separate configuration.
 inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &axis,
@@ -74,48 +171,7 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   link(resolved.enabled, "drv.status");
   link(resolved.setpoint, "drv.velocity");
   link(resolved.reduceTorque, "drv.reducetorque");
-  link(resolved.position, "enc.actpos");
-  if (axis.encoderReset || axis.encoderWarning || axis.encoderReady || !axis.encoderErrors.empty()) {
-    const auto index = indexPdos(topology, hardware);
-    if (axis.encoderReset) {
-      const auto &path = *axis.encoderReset;
-      const auto dot = path.rfind('.');
-      if (dot == std::string::npos) throw std::runtime_error("Invalid encoder reset bit");
-      const auto suffix = path.substr(dot+1);
-      if (suffix.empty() || suffix.size() > 2 || suffix.find_first_not_of("0123456789") != std::string::npos || std::stoi(suffix) >= 16)
-        throw std::runtime_error("Invalid encoder reset bit");
-      link(resolvePdoPath(index, path.substr(0,dot), "output", "U16") + "." + suffix, "enc.reset");
-    }
-    if (axis.encoderWarning) link(resolveDigitalInput(index, *axis.encoderWarning), "enc.warning");
-    if (axis.encoderReady) link(resolveDigitalInput(index, *axis.encoderReady), "enc.ready");
-    if (axis.encoderErrors.size() > 3) throw std::runtime_error("Too many encoder error mappings");
-    for (size_t i = 0; i < axis.encoderErrors.size(); ++i)
-      link(resolveDigitalInput(index, axis.encoderErrors[i]), "enc.alarm" + std::to_string(i));
-  }
-  if (axis.encoderLatch) {
-    const auto &latch = *axis.encoderLatch;
-    const auto index = indexPdos(topology, hardware);
-    const auto integerInput = [&](const std::string &path) {
-      for (const auto &type : {"U16", "S16", "U32", "S32", "U64", "S64"}) {
-        try { return resolvePdoPath(index, path, "input", type); }
-        catch (const std::runtime_error &) {}
-      }
-      throw std::runtime_error("Invalid encoder latch input: " + path);
-    };
-    const auto dot = latch.control.rfind('.');
-    if (dot == std::string::npos) throw std::runtime_error("Invalid latch control bit");
-    const auto suffix = latch.control.substr(dot+1);
-    if (suffix.empty() || suffix.size() > 2 || suffix.find_first_not_of("0123456789") != std::string::npos || std::stoi(suffix) >= 16)
-      throw std::runtime_error("Invalid latch control bit");
-    if (latch.armCmd > 65535 || latch.armBits > 65535)
-      throw std::runtime_error("Invalid latch arm configuration");
-    link(integerInput(latch.position), "enc.latchpos");
-    if (latch.timestamp) link(integerInput(*latch.timestamp), "enc.latchtimestamp");
-    link(resolvePdoPath(index, latch.control.substr(0,dot), "output", "U16") + "." + suffix, "enc.latchcontrol");
-    link(resolveDigitalInput(index, latch.status), "enc.latchstatus");
-    commands.push_back("Cfg.SetAxisEncHomeLatchArmControlWord(" + id + "," +
-      std::to_string(latch.armCmd) + "," + std::to_string(latch.armBits) + ")");
-  }
+  appendEncoderLinks(commands, axis, id, resolved.position, topology, hardware);
   link(resolved.forward, "mon.highlim");
   link(resolved.backward, "mon.lowlim");
   set("SetAxisLimitSwitchFwdPLCOverride", 0);
@@ -134,46 +190,8 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   } else if (axis.interlockPolarity) throw std::runtime_error("Interlock polarity requires interlock input mapping");
   set("SetAxisDrvScaleNum", axis.driveNumerator);
   set("SetAxisDrvScaleDenom", driveDenominator);
-  set("SetAxisEncScaleNum", axis.encoderNumerator);
-  set("SetAxisEncScaleDenom", encoderDenominator);
-  set("SetAxisEncBits", axis.encoderBits.value_or(profile.encoderBits));
-  const auto encType = axis.encoderType.value_or(profile.encoderType);
-  const auto encBits = axis.encoderBits.value_or(profile.encoderBits);
-  const auto absBits = axis.encoderAbsBits.value_or(profile.encoderAbsBits);
-  if (encType > 1 || absBits > encBits || (encType == 1 && absBits == 0))
-    throw std::runtime_error("Invalid encoder type or absolute bit count");
-  if (axis.encoderOffset && !std::isfinite(*axis.encoderOffset))
-    throw std::runtime_error("Invalid encoder offset");
-  set("SetAxisEncType", encType);
-  set("SetAxisEncSourceType", profile.encoderSource);
-  set("SetAxisEncAbsBits", absBits);
-  if (encType == 1) set("SetAxisEncEnableRefAtHome", 0);
-  set("SetAxisEncOffset", axis.encoderOffset.value_or(0));
-  const auto filter = [&](const std::optional<EncoderFilterConfig> &config,
-                          const std::string &kind, int fallback) {
-    if (!config) return;
-    auto size = config->size.value_or(fallback);
-    if (config->size.ms) size = std::max(1, size);
-    if (size < 1) throw std::runtime_error("Invalid encoder filter size");
-    set("SetAxisEnc" + kind + "FilterSize", size);
-    set("SetAxisEnc" + kind + "FilterEnable", config->enable);
-  };
-  filter(axis.encoderVelocityFilter, "Vel", 100);
-  filter(axis.encoderPositionFilter, "Pos", 10);
-  if (axis.encoderDelay) {
-    const auto &delay = *axis.encoderDelay;
-    if (delay.cycles.has_value() == delay.ms.has_value())
-      throw std::runtime_error("Specify exactly one encoder delay time or timeMs");
-    if (delay.ms && (!std::isfinite(mcuFrequency) || mcuFrequency <= 0))
-      throw std::runtime_error("Invalid sample rate for encoder delay");
-    const double cycles = delay.cycles ? *delay.cycles : *delay.ms * mcuFrequency / 1000.0;
-    if (!std::isfinite(cycles) || cycles < 0)
-      throw std::runtime_error("Invalid encoder delay cycles");
-    commands.push_back("Cfg.SetAxisEncDelayCyclesAndEnable(" + id + "," +
-      number(cycles) + "," + (delay.enable ? "1" : "0") + ")");
-  }
-  if (axis.encoderAllowOverUnderFlow)
-    set("SetAxisEncAllowOverUnderFlow", *axis.encoderAllowOverUnderFlow);
+  appendEncoderSettings(commands, axis, id, encoderDenominator, profile.encoderBits,
+      profile.encoderType, profile.encoderAbsBits, profile.encoderSource);
   set("SetAxisDrvReduceTorqueEnable", axis.reduceTorqueEnable.value_or(profile.reduceTorqueEnable) ? 1 : 0);
   set("SetAxisCntrlKp", axis.kp);
   set("SetAxisCntrlKi", axis.ki);
