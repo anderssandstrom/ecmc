@@ -66,7 +66,8 @@ struct ResolvedStepperAxis {
   std::string home, interlock;
 };
 inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
-    const Topology &topology, const HardwareCatalog &catalog, const std::string &device) {
+    const Topology &topology, const HardwareCatalog &catalog, const std::string &device,
+    const PhysicalAxis *axis = nullptr) {
   const auto devices = indexDevices(topology);
   const auto address = resolveDevice(devices, device);
   const auto master = std::find_if(topology.begin(), topology.end(),
@@ -82,17 +83,31 @@ inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
     if (index >= 16) throw std::runtime_error("Axis bit outside PDO width");
     return path + "." + std::to_string(index);
   };
-  const auto control = pdo(profile.control, "output", "U16");
-  const auto status = pdo(profile.status, "input", "U16");
-  return {control, status, pdo(profile.setpoint, "output", "S16"),
-    pdo(profile.encoderPosition, "input", "U16"),
-    "", "", // Optional encoder control/status are resolved only when linked.
-    bit(control, profile.enableBit), bit(status, profile.enabledBit),
-    bit(control, profile.reduceTorqueBit),
-    bit(pdo(profile.forward.entry, "input", "U16"), profile.forward.bit),
-    bit(pdo(profile.backward.entry, "input", "U16"), profile.backward.bit),
-    profile.home ? bit(pdo(profile.home->entry, "input", "U16"), profile.home->bit) : "",
-    profile.interlock ? bit(pdo(profile.interlock->entry, "input", "U16"), profile.interlock->bit) : ""};
+  const auto mapped = [&](const std::optional<std::string> &overridePath,
+                          const std::string &name, const std::string &direction,
+                          const std::string &type) {
+    return overridePath ? resolvePdoPath(index, *overridePath, direction, type)
+                        : pdo(name, direction, type);
+  };
+  const PhysicalAxis defaults{};
+  const auto &cfg = axis ? *axis : defaults;
+  const auto control = mapped(cfg.driveControl, profile.control, "output", "U16");
+  const auto status = mapped(cfg.driveStatus, profile.status, "input", "U16");
+  const auto digital = [&](const std::optional<std::string> &overridePath,
+                           const std::optional<AxisBitMapping> &mapping) {
+    if (overridePath) return resolveDigitalInput(index, *overridePath);
+    return mapping ? bit(pdo(mapping->entry, "input", "U16"), mapping->bit) : std::string{};
+  };
+  return {control, status, mapped(cfg.driveSetpoint, profile.setpoint, "output", "S16"),
+    mapped(cfg.encoderPosition, profile.encoderPosition, "input", "U16"),
+    "", "",
+    bit(control, cfg.enableBit.value_or(profile.enableBit)),
+    bit(status, cfg.enabledBit.value_or(profile.enabledBit)),
+    bit(control, cfg.reduceTorqueBit.value_or(profile.reduceTorqueBit)),
+    digital(cfg.forwardInput, profile.forward),
+    digital(cfg.backwardInput, profile.backward),
+    digital(cfg.homeInput, profile.home),
+    digital(cfg.interlockInput, profile.interlock)};
 }
 // Adapt the existing ecmccfg profile fields to the currently supported EL7041
 // offline planner. PDO paths are validated again against the native catalog.
@@ -148,6 +163,6 @@ inline ResolvedStepperAxis resolvePhysicalAxis(const PhysicalAxis &axis,
   const auto profile = profiles.find(type);
   if (profile == profiles.end())
     throw std::runtime_error("No default axis mapping for " + type);
-  return resolveStepperAxis(profile->second, topology, hardware, axis.device);
+  return resolveStepperAxis(profile->second, topology, hardware, axis.device, &axis);
 }
 }
