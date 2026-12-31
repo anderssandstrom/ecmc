@@ -1,3 +1,12 @@
+## RC2 history merge — 2026-12-31
+
+- Merged complete `v11.2.5_RC2` history at `f0318220db18696ee0fb823fdc2a2669c5133362` into native head `2be920eb3726f9663041b4e44510eed6b434cf0d` with a two-parent Git merge (PR #9). No squash or cherry-pick.
+- Resolved five overlapping PLC vector files retaining backend-neutral types, native array marking/removal, static storage lifetime fixes and backend-independent registration errors. EPICS cleanup remains `invalidateDataBindings()`.
+- Retained RC2 PLC vector functionality, subscriber-gated refresh/access-list optimizations, all regression tests, live fixtures and benchmarks. Integrated all six asyn array-read element-count fixes unchanged from RC2. No new cyclic locks, allocations or copies introduced by conflict resolution.
+- `anderssandstrom/ecmccfg`: verified RC2 `6963436bbb94c6d9acf020b580b1fa12e1b39a63` is the merge base/ancestor of `control-system-independent` (`70085ff6eee3918b6be5ebb1a8d5ea3fa1360b4c`); behind count zero.
+- Validation at merge publication: local hardware-free regression running; production EPICS/native/OPC UA builds must be verified by the full-build workflow on this merge. Local shell cannot reach GitHub or the Podman socket, so publication uses the GitHub Git-data API with both original parents.
+- Feature development remains paused until merge CI passes. Do not treat older CI entries below as qualification of this merge.
+
 # Architecture decision — 2026-12-30 (takes precedence over earlier decisions)
 
 User requires unchanged existing ecmccfg axis YAML to work exactly as with EPICS, including defaults, hardware profile resolution, multiple encoders, homing, PLC/internal links and legacy syntax. Native system/topology YAML may differ; do not extend an independent axis dialect as the production path. Reuse existing ECB and canonical hardware profile processing; preserve Python/Jinja and IOCSH behavior. No new Python production dependency or RT overhead. Existing typed native axis parser is experimental until equivalence is demonstrated. Next: inventory existing ECB/native rendering and profile expansion, select unchanged physical and virtual axis fixtures, compare ordered core commands with EPICS, and qualify execution via generic C++ interpreter. Avoid adding individual schema keys before this review. Last verified green ecmc checkpoint e7b3d33; later homing and sensor commits through d783b04 not yet qualified. Physical startup remains guarded.

@@ -1,0 +1,29 @@
+name: Offline PLC refresh benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [plc_vectors]
+    paths:
+      - tests/benchmark_plc_refresh.py
+      - devEcmcSup/plc/ecmcPLCDataIF.cpp
+      - .github/workflows/plc-refresh-benchmark.yml
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          lscpu
+          c++ --version
+          set -o pipefail
+          python3 tests/benchmark_plc_refresh.py --baseline origin/v11.2.5_RC2 | tee plc-refresh.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plc-refresh-benchmark
+          path: plc-refresh.json

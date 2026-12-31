@@ -1122,8 +1122,12 @@ asynStatus ecmcAsynDataItem::writeFloat64(epicsFloat64 value) {
 asynStatus ecmcAsynDataItem::readInt8Array(epicsInt8 *value,
                                            size_t     nElements,
                                            size_t    *nIn) {
-  return readGeneric((uint8_t *)value, nElements * sizeof(epicsInt8),
-                     asynParamInt8Array, nIn);
+  if (!nIn) return asynError;
+  size_t bytesRead = 0;
+  const asynStatus status = readGeneric((uint8_t *)value,
+      nElements * sizeof(epicsInt8), asynParamInt8Array, &bytesRead);
+  *nIn = bytesRead / sizeof(epicsInt8);
+  return status;
 }
 
 asynStatus ecmcAsynDataItem::writeInt8Array(epicsInt8 *value,
@@ -1137,8 +1141,12 @@ asynStatus ecmcAsynDataItem::writeInt8Array(epicsInt8 *value,
 asynStatus ecmcAsynDataItem::readInt16Array(epicsInt16 *value,
                                             size_t      nElements,
                                             size_t     *nIn) {
-  return readGeneric((uint8_t *)value, nElements * sizeof(epicsInt16),
-                     asynParamInt16Array, nIn);
+  if (!nIn) return asynError;
+  size_t bytesRead = 0;
+  const asynStatus status = readGeneric((uint8_t *)value,
+      nElements * sizeof(epicsInt16), asynParamInt16Array, &bytesRead);
+  *nIn = bytesRead / sizeof(epicsInt16);
+  return status;
 }
 
 asynStatus ecmcAsynDataItem::writeInt16Array(epicsInt16 *value,
@@ -1152,8 +1160,12 @@ asynStatus ecmcAsynDataItem::writeInt16Array(epicsInt16 *value,
 asynStatus ecmcAsynDataItem::readInt32Array(epicsInt32 *value,
                                             size_t      nElements,
                                             size_t     *nIn) {
-  return readGeneric((uint8_t *)value, nElements * sizeof(epicsInt32),
-                     asynParamInt32Array, nIn);
+  if (!nIn) return asynError;
+  size_t bytesRead = 0;
+  const asynStatus status = readGeneric((uint8_t *)value,
+      nElements * sizeof(epicsInt32), asynParamInt32Array, &bytesRead);
+  *nIn = bytesRead / sizeof(epicsInt32);
+  return status;
 }
 
 asynStatus ecmcAsynDataItem::writeInt32Array(epicsInt32 *value,
@@ -1167,8 +1179,12 @@ asynStatus ecmcAsynDataItem::writeInt32Array(epicsInt32 *value,
 asynStatus ecmcAsynDataItem::readFloat32Array(epicsFloat32 *value,
                                               size_t        nElements,
                                               size_t       *nIn) {
-  return readGeneric((uint8_t *)value, nElements * sizeof(epicsFloat32),
-                     asynParamFloat32Array, nIn);
+  if (!nIn) return asynError;
+  size_t bytesRead = 0;
+  const asynStatus status = readGeneric((uint8_t *)value,
+      nElements * sizeof(epicsFloat32), asynParamFloat32Array, &bytesRead);
+  *nIn = bytesRead / sizeof(epicsFloat32);
+  return status;
 }
 
 asynStatus ecmcAsynDataItem::writeFloat32Array(epicsFloat32 *value,
@@ -1182,8 +1198,12 @@ asynStatus ecmcAsynDataItem::writeFloat32Array(epicsFloat32 *value,
 asynStatus ecmcAsynDataItem::readFloat64Array(epicsFloat64 *value,
                                               size_t        nElements,
                                               size_t       *nIn) {
-  return readGeneric((uint8_t *)value, nElements * sizeof(epicsFloat64),
-                     asynParamFloat64Array, nIn);
+  if (!nIn) return asynError;
+  size_t bytesRead = 0;
+  const asynStatus status = readGeneric((uint8_t *)value,
+      nElements * sizeof(epicsFloat64), asynParamFloat64Array, &bytesRead);
+  *nIn = bytesRead / sizeof(epicsFloat64);
+  return status;
 }
 
 asynStatus ecmcAsynDataItem::writeFloat64Array(epicsFloat64 *value,
@@ -1221,8 +1241,12 @@ asynStatus ecmcAsynDataItem::writeInt64Array(epicsInt64 *value,
 asynStatus ecmcAsynDataItem::readInt64Array(epicsInt64 *value,
                                             size_t      nElements,
                                             size_t     *nIn) {
-  return readGeneric((uint8_t *)value, nElements * sizeof(epicsInt64),
-                     asynParamInt64Array, nIn);
+  if (!nIn) return asynError;
+  size_t bytesRead = 0;
+  const asynStatus status = readGeneric((uint8_t *)value,
+      nElements * sizeof(epicsInt64), asynParamInt64Array, &bytesRead);
+  *nIn = bytesRead / sizeof(epicsInt64);
+  return status;
 }
 
 #endif //ECMC_ASYN_ASYNPARAMINT64
