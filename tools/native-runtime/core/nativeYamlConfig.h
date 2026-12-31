@@ -67,7 +67,11 @@ inline YAML::Node expandAxisYaml(const YAML::Node &node,
 }
 inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &systemPath,
     const Topology &topology) {
-  checkKeys(reference, {"file", "device", "macros"});
+  if (reference["file"])
+    checkKeys(reference, {"file", "device", "macros"});
+  else
+    checkKeys(reference, {"device", "macros", "axis", "epics", "drive", "encoder",
+      "controller", "trajectory", "input", "softlimits", "monitoring"});
   std::map<std::string, std::string> macros;
   if (reference["macros"]) {
     if (!reference["macros"].IsMap()) throw std::runtime_error("Expected axis macros mapping");
@@ -79,11 +83,19 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
     const auto address = resolveDevice(indexDevices(topology), reference["device"].as<std::string>());
     macros.emplace("DRV_SLAVE", std::to_string(address.position));
   }
-  const auto path = std::filesystem::path(systemPath).parent_path() /
-    reference["file"].as<std::string>();
-  const auto documents = YAML::LoadAllFromFile(path.string());
-  if (documents.size() != 1) throw std::runtime_error("Expected one axis YAML document");
-  const auto source = expandAxisYaml(documents.front(), macros);
+  YAML::Node document;
+  if (reference["file"]) {
+    const auto path = std::filesystem::path(systemPath).parent_path() /
+      reference["file"].as<std::string>();
+    const auto documents = YAML::LoadAllFromFile(path.string());
+    if (documents.size() != 1) throw std::runtime_error("Expected one axis YAML document");
+    document = documents.front();
+  } else {
+    document = YAML::Clone(reference);
+    document.remove("device");
+    document.remove("macros");
+  }
+  const auto source = expandAxisYaml(document, macros);
   checkKeys(source, {"axis", "epics", "drive", "encoder", "controller", "trajectory", "input", "softlimits", "monitoring"});
   const auto meta = source["axis"];
   checkKeys(meta, {"id", "type"});
@@ -243,7 +255,7 @@ inline System loadYaml(const std::string &path) {
     }
   }
   for (const auto &item : list) {
-    const auto axis = item["file"] ? loadAxisFile(item, path, system.topology) : YAML::Clone(item);
+    const auto axis = (item["file"] || item["axis"]) ? loadAxisFile(item, path, system.topology) : YAML::Clone(item);
     const auto type = axis["type"].as<std::string>();
     if (type != "virtual" && type != "physical")
       throw std::runtime_error("Only virtual axes or physical axes supported for unknown axis type");
