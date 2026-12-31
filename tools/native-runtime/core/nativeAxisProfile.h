@@ -89,8 +89,8 @@ inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
     return overridePath ? resolvePdoPath(index, *overridePath, direction, type)
                         : pdo(name, direction, type);
   };
-  const PhysicalAxis defaults{};
-  const auto &cfg = axis ? *axis : defaults;
+  const HardwareConfig defaults{};
+  const auto &cfg = axis ? static_cast<const HardwareConfig &>(*axis) : defaults;
   const auto control = mapped(cfg.driveControl, profile.control, "output", "U16");
   const auto status = mapped(cfg.driveStatus, profile.status, "input", "U16");
   const auto digital = [&](const std::optional<std::string> &overridePath,
