@@ -10,6 +10,59 @@ cfg=$(realpath "$3")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 templates="$cfg/scripts/jinja2/templates"
+# The native loader reads these original encoder files directly. Only the
+# surrounding test topology and base axis are synthetic.
+examples="$cfg/examples/test/multi_encoder/psi/cfg"
+cat > "$tmp/multi.yaml" <<EOF
+version: 1
+ethercat:
+  masters:
+    - id: 0
+      slaves: [{name: drive, type: EL7041}]
+axes:
+  - axis: {id: 1, type: joint}
+    epics: {name: test}
+    device: drive
+    macros: {DRV_ID: 0}
+    drive: {numerator: 3600}
+    encoder: {numerator: 360}
+    controller: {Kp: 10, Ki: 0.2, Kd: 0}
+    trajectory:
+      axis: {velocity: 500, acceleration: 2000, deceleration: 2000}
+    encoders:
+      - file: "$examples/enc3.yaml"
+      - file: "$examples/enc4.yaml"
+EOF
+"$runner" "$tmp/multi.yaml" --plan-axis-parameters \
+  "$cfg/hardware/native/beckhoff/EL7041.yaml" "$cfg/scripts" > "$tmp/multi.plan"
+# The original script also adds a legacy .enc file. Here the two YAML
+# documents follow the base encoder directly, so their indices are 2 and 3.
+awk '
+  /^Cfg\.AddAxisEnc\(/ { added++ }
+  /^Cfg\.SelectAxisEncConfig\(/ { selected=$0 }
+  /^Cfg\.SetAxisEncSourceType\(/ { sources++ }
+  added && /^Cfg\.(SelectAxisEnc(Config|Primary)|SetAxisEnc(ScaleNum|RefToOtherEncAtStartup|EnableRefAtHome|MaxDiffToPrimEnc)|SetAxisHome(Position|SeqId))\(/ { print }
+  END { if (added != 2 || sources != 1 || selected != "Cfg.SelectAxisEncConfig(1,1)") exit 1 }
+' "$tmp/multi.plan" > "$tmp/multi.actual"
+diff -u - "$tmp/multi.actual" <<'EOF'
+Cfg.SelectAxisEncConfig(1,2)
+Cfg.SetAxisEncScaleNum(1,361)
+Cfg.SetAxisEncEnableRefAtHome(1,0)
+Cfg.SetAxisEncRefToOtherEncAtStartup(1,1)
+Cfg.SetAxisEncEnableRefAtHome(1,1)
+Cfg.SetAxisEncMaxDiffToPrimEnc(1,0)
+Cfg.SelectAxisEncPrimary(1,2)
+Cfg.SelectAxisEncConfig(1,3)
+Cfg.SetAxisEncScaleNum(1,362)
+Cfg.SetAxisEncEnableRefAtHome(1,0)
+Cfg.SetAxisEncRefToOtherEncAtStartup(1,-1)
+Cfg.SetAxisEncEnableRefAtHome(1,1)
+Cfg.SetAxisEncMaxDiffToPrimEnc(1,0)
+Cfg.SelectAxisEncPrimary(1,3)
+Cfg.SetAxisHomePosition(1,-30)
+Cfg.SetAxisHomeSeqId(1,3)
+Cfg.SelectAxisEncConfig(1,1)
+EOF
 # Render the unchanged physical example as a reference for the new C++ loader.
 # EPICS uses conditional command prefixes, so raw command-line equality is
 # not a valid semantic parity assertion.

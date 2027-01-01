@@ -9,6 +9,8 @@
 #include "ecmcCmdParser.h"
 #include "ecmcPLC.h"
 #include "ecmcGlobalsExtern.h"
+#include "ecmcAxisBase.h"
+#include "ecmcEncoder.h"
 #include <cstring>
 #include <cstdio>
 
@@ -88,6 +90,30 @@ int main() {
   CHECK(ecmcNativeConfig::configure({{ecmcNativeConfig::VirtualAxis{1, 1, 2, 2}}}).empty());
   CHECK(!ecmcNativeConfig::configure({{ecmcNativeConfig::VirtualAxis{2, 1, 2, 2}, ecmcNativeConfig::VirtualAxis{1, 1, 2, 2}}}).empty());
   CHECK(!port.find("ax2.actpos"));
+  // Exercise the real parser and selected encoder without starting motion.
+  auto *originalEncoder = axes[1]->getConfigEnc();
+  CHECK(originalEncoder && originalEncoder == axes[1]->getPrimEnc());
+  const double originalScale = originalEncoder->getScaleNum();
+  CHECK(command("Cfg.AddAxisEnc(1)"));
+  CHECK(command("Cfg.SelectAxisEncConfig(1,2)"));
+  auto *extraEncoder = axes[1]->getConfigEnc();
+  CHECK(extraEncoder && extraEncoder != originalEncoder);
+  CHECK(command("Cfg.SetAxisEncScaleNum(1,361)"));
+  CHECK(command("Cfg.SetAxisEncRefToOtherEncAtStartup(1,1)"));
+  CHECK(command("Cfg.SetAxisEncEnableRefAtHome(1,1)"));
+  CHECK(command("Cfg.SetAxisEncMaxDiffToPrimEnc(1,0.25)"));
+  CHECK(command("Cfg.SetAxisHomeSeqId(1,3)"));
+  CHECK(command("Cfg.SelectAxisEncPrimary(1,2)"));
+  CHECK(command("Cfg.SelectAxisEncConfig(1,1)"));
+  CHECK(axes[1]->getConfigEnc() == originalEncoder);
+  CHECK(axes[1]->getPrimEnc() == extraEncoder);
+  CHECK(originalEncoder->getScaleNum() == originalScale);
+  CHECK(extraEncoder->getScaleNum() == 361);
+  CHECK(extraEncoder->getRefToOtherEncAtStartup() == 0); // zero-based internally
+  CHECK(extraEncoder->getRefAtHoming());
+  CHECK(extraEncoder->getMaxPosDiffToPrimEnc() == 0.25);
+  CHECK(extraEncoder->getHomeSeqId() == 3);
+  CHECK(command("Cfg.SelectAxisEncPrimary(1,1)"));
   CHECK(command("Cfg.CreatePLC(0)"));
   char expression[] = "static.counter:=static.counter+1;";
   CHECK(appendPLCExpr(0, expression) == 0);

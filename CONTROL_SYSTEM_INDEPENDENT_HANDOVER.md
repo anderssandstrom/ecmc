@@ -1,3 +1,9 @@
+## Encoder regression coverage — 2027-01-01
+
+Added offline CLI checks with unmodified PSI enc3.yaml and enc4.yaml from the pinned ecmccfg checkout. A synthetic EL7041 base axis replaces the original startup script and legacy .enc entry. Separate production core smoke checks selected encoder settings, primary selection and configuration restoration on a virtual axis without starting RT. No physical execution.
+
+c79b694 native (15/15), OPC UA and hardware-free passed. EPICS still running at last check (53124383917). New tests unverified in CI. Next verify these tests, CSP drive selection and hardware startup. Preserve existing EPICS, ECB and Python workflows.
+
 ## Flat additional encoder entries — 2027-01-01
 
 Under axes[].encoders[], settings such as numerator, primary and homing can now sit alongside device and channel. Existing file and encoder mappings remain supported. Use one form per entry. The shared C++ parser and profile resolver handle all three. No runtime or EPICS changes.
