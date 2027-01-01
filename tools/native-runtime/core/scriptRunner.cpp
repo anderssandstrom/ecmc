@@ -142,7 +142,7 @@ static int run(const char *path, bool opcua, bool readOnly, bool check, const ch
 int main(int argc, char **argv) {
   if ((argc == 5 || argc == 6) && std::string(argv[2]) == "--plan-axis-parameters" && isYaml(argv[1])) {
     try {
-      const auto system = ecmcNativeConfig::loadYaml(argv[1]);
+      const auto system = ecmcNativeConfig::loadYaml(argv[1], argv[4]);
       const auto hardware = ecmcNativeConfig::loadCatalog(argv[3]);
       ecmcNativeConfig::AxisProfileCatalog profiles;
       if (!std::filesystem::exists(std::filesystem::path(argv[4]) / "hwProfiles.index"))

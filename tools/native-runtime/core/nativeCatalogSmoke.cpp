@@ -457,27 +457,74 @@ encoder:
     encFile.close();
     auto system = YAML::LoadFile((profileDir / "system.yaml").string());
     system["axes"][0]["macros"]["ENC_ENTRY"] = "pos";
-    system["axes"][0]["encoders"] = YAML::Load(R"( - {file: encoder.yaml}
+    system["axes"][0]["encoders"] = YAML::Load(R"(- {file: encoder.yaml}
 - encoder: {numerator: 360, denominator: 12800, position: "ec0.s$(DRV_SLAVE).${ENC_ENTRY}", bits: 16, type: 0}
 )");
     std::ofstream out(profileDir / "mixed.yaml");
     out << system;
   }
-  const auto mixed = loadYaml((profileDir / "mixed.yaml").string());
-  const auto mixedAxis = mixed.axes.front().physical();
+  const auto encoderSystem = loadYaml((profileDir / "mixed.yaml").string());
+  const auto mixedAxis = encoderSystem.axes.front().physical();
   CHECK(mixedAxis.additionalEncoders.size() == 2);
   CHECK(mixedAxis.additionalEncoders[0].encoderPosition.value() == "ec0.s0.pos");
   CHECK(mixedAxis.additionalEncoders[1].encoderPosition.value() == "ec0.s0.pos");
   CHECK(mixedAxis.additionalEncoders[0].encoderHoming->type.value() == 3);
-  const auto mixedPlan = planPhysicalAxisParameters(mixedAxis, mixed.topology, axisHardware, {{"EL7041", shared}});
-  CHECK(std::find(mixedPlan.begin(), mixedPlan.end(), "Cfg.SetAxisHomeSeqId(1,3)") != mixedPlan.end());
-  CHECK(std::find(mixedPlan.begin(), mixedPlan.end(), "Cfg.SelectAxisEncPrimary(1,2)") != mixedPlan.end());
+  const auto encoderPlan = planPhysicalAxisParameters(mixedAxis, encoderSystem.topology, axisHardware, {{"EL7041", shared}});
+  CHECK(std::find(encoderPlan.begin(), encoderPlan.end(), "Cfg.SetAxisHomeSeqId(1,3)") != encoderPlan.end());
+  CHECK(std::find(encoderPlan.begin(), encoderPlan.end(), "Cfg.SelectAxisEncPrimary(1,2)") != encoderPlan.end());
   CHECK(expandAxisMacros("${MISSING=42}/$(MISSING=7)", {}) == "42/7");
   CHECK(expandAxisMacros("${X=42}/$(X=7)", {{"X", "9"}}) == "9/9");
   bool malformedMacro = false;
   try { expandAxisMacros("${X", {}); }
   catch (const std::runtime_error &) { malformedMacro = true; }
   CHECK(malformedMacro);
+  // A separate terminal supplies channel-specific defaults for both forms.
+  {
+    std::ofstream profileFile(profileDir / "hwProfileTestEncoder.profile");
+    profileFile << R"(channels=2
+[part=encoder]
+supported=1
+TYPE=0
+BITS=32
+DENOM=4096
+POSITION=@p@pos@channel@
+)";
+    std::ofstream extraFile(profileDir / "extra.yaml");
+    extraFile << "encoder: {numerator: 2}\n";
+    auto doc = YAML::LoadFile((profileDir / "system.yaml").string());
+    doc["ethercat"]["masters"][0]["slaves"].push_back(
+      YAML::Load("{name: feedback, type: TestEncoder}"));
+    doc["axes"][0]["encoders"] = YAML::Load(R"(
+- {file: extra.yaml, device: feedback, channel: 2}
+- device: feedback
+  encoder: {numerator: 1, denominator: 8192, position: ec0.s1.pos32}
+)");
+    std::ofstream out(profileDir / "named.yaml");
+    out << doc;
+  }
+  const auto namedSystem = loadYaml((profileDir / "named.yaml").string(), profileDir.string());
+  const auto namedAxis = namedSystem.axes.front().physical();
+  CHECK(namedAxis.additionalEncoders.at(0).encoderPosition == "ec0.s1.pos2");
+  CHECK(namedAxis.additionalEncoders.at(0).encoderDenominator == 4096);
+  CHECK(namedAxis.additionalEncoders.at(1).encoderDenominator == 8192);
+  auto namedCatalog = axisHardware;
+  namedCatalog.emplace("TestEncoder", axisHardware.at("EL7041"));
+  for (auto &entry : namedCatalog.at("TestEncoder").entries)
+    if (entry.name == "pos32") entry.extraAliases.push_back("pos2");
+  const auto namedPlan = planPhysicalAxisParameters(namedAxis, namedSystem.topology,
+    namedCatalog, {{"EL7041", shared}});
+  CHECK(std::count(namedPlan.begin(), namedPlan.end(),
+    "Cfg.LinkEcEntryToObject(ec0.s1.pos32,ax1.enc.actpos)") == 2);
+  for (const auto *invalid : {
+       "{device: missing, encoder: {numerator: 1}}",
+       "{device: feedback, channel: 3, encoder: {numerator: 1}}",
+       "{device: feedback, encoder: {numerator: 1, position: ec0.s0.pos}}",
+       "{channel: 1, encoder: {numerator: 1}}"}) {
+    bool rejected = false;
+    try { parseAdditionalEncoder(YAML::Load(invalid), namedSystem.topology, profileDir.string()); }
+    catch (const std::runtime_error &) { rejected = true; }
+    CHECK(rejected);
+  }
   std::filesystem::remove_all(profileDir);
   // Synthetic catalog uses short names for these two unused PDO fields.
   shared.encoderControl = "ec";

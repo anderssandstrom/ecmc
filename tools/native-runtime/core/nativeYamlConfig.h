@@ -1,5 +1,6 @@
 #pragma once
 #include "nativeSystemConfig.h"
+#include "sharedHardwareProfile.h"
 #include <yaml-cpp/yaml.h>
 #include <algorithm>
 #include <filesystem>
@@ -155,20 +156,32 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
     for (const auto &item : reference["encoders"]) {
       YAML::Node document;
       if (item["file"]) {
-        checkKeys(item, {"file"});
+        checkKeys(item, {"file", "device", "channel"});
         const auto file = std::filesystem::path(systemPath).parent_path() /
           item["file"].as<std::string>();
         const auto documents = YAML::LoadAllFromFile(file.string());
         if (documents.size() != 1) throw std::runtime_error("Expected one encoder YAML document");
         document = documents.front();
-      } else document = YAML::Clone(item);
+      } else {
+        checkKeys(item, {"encoder", "var", "device", "channel"});
+        document = YAML::Clone(item);
+        document.remove("device");
+        document.remove("channel");
+      }
       checkKeys(document, {"encoder", "var"});
       auto encoderMacros = macros;
       if (document["var"]) {
         addAxisVariables(document["var"], encoderMacros);
         document.remove("var");
       }
-      encoders.push_back(expandAxisYaml(document, encoderMacros));
+      if (item["device"]) {
+        const auto address = resolveDevice(indexDevices(topology), item["device"].as<std::string>());
+        encoderMacros.emplace("ENC_SLAVE", std::to_string(address.position));
+      }
+      auto normalized = expandAxisYaml(document, encoderMacros);
+      for (const auto *key : {"device", "channel"})
+        if (item[key]) normalized[key] = YAML::Clone(item[key]);
+      encoders.push_back(normalized);
     }
     axis["encoders"] = encoders;
   }
@@ -292,7 +305,48 @@ inline EncoderConfig parseEncoder(const YAML::Node &encoder) {
   }
   return result;
 }
-inline System loadYaml(const std::string &path) {
+// Bind the system-level selector without changing the legacy encoder document.
+inline EncoderConfig parseAdditionalEncoder(const YAML::Node &item,
+    const Topology &topology, const std::string &directory) {
+  checkKeys(item, {"encoder", "device", "channel"});
+  if (!item["device"]) {
+    if (item["channel"]) throw std::runtime_error("Encoder channel requires device");
+    return parseEncoder(item["encoder"]);
+  }
+  const auto device = item["device"].as<std::string>();
+  const auto address = resolveDevice(indexDevices(topology), device);
+  const auto master = std::find_if(topology.begin(), topology.end(),
+    [&](const Master &m) { return m.id == address.master; });
+  const auto &type = master->slaves.at(address.position).profile;
+  const int channel = item["channel"] ? item["channel"].as<int>() : 1;
+  const auto fields = hwProfile::resolve(directory, type, type, address.master,
+    address.position, channel, "encoder", "CSV", "openloop", false, {});
+  auto encoder = YAML::Clone(item["encoder"]);
+  if (!encoder.IsMap()) throw std::runtime_error("Expected encoder mapping");
+  const auto apply = [&](const char *key, const char *field) {
+    if (!encoder[key] && fields.count(field)) encoder[key] = fields.at(field);
+  };
+  apply("position", "POSITION");
+  apply("denominator", "DENOM");
+  apply("bits", "BITS");
+  apply("type", "TYPE");
+  apply("absBits", "ABS_BITS");
+  apply("status", "STATUS");
+  apply("control", "CONTROL");
+  apply("ready", "READY");
+  apply("warning", "WARNING");
+  apply("reset", "RESET");
+  if (!encoder["error"]) {
+    for (const auto *key : {"ERROR0", "ERROR1", "ERROR2"})
+      if (fields.count(key)) encoder["error"].push_back(fields.at(key));
+  }
+  const auto prefix = "ec" + std::to_string(address.master) + ".s" +
+    std::to_string(address.position) + ".";
+  if (!encoder["position"] || encoder["position"].as<std::string>().find(prefix) != 0)
+    throw std::runtime_error("Encoder position does not match device: " + device);
+  return parseEncoder(encoder);
+}
+inline System loadYaml(const std::string &path, const std::string &profileDirectory = {}) {
   const auto documents = YAML::LoadAllFromFile(path);
   if (documents.size() != 1) throw std::runtime_error("Expected one YAML document");
   const auto root = documents.front();
@@ -467,8 +521,7 @@ inline System loadYaml(const std::string &path) {
       if (axis["encoders"]) {
         if (!axis["encoders"].IsSequence()) throw std::runtime_error("Expected encoders sequence");
         for (const auto &item : axis["encoders"]) {
-          checkKeys(item, {"encoder"});
-          hardware.additionalEncoders.push_back(parseEncoder(item["encoder"]));
+          hardware.additionalEncoders.push_back(parseAdditionalEncoder(item, system.topology, profileDirectory));
         }
       }
       if (drive["reduceTorqueEnable"]) hardware.reduceTorqueEnable = drive["reduceTorqueEnable"].as<bool>();
