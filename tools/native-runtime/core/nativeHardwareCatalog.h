@@ -4,6 +4,7 @@
 #include <map>
 #include <filesystem>
 #include <algorithm>
+#include <utility>
 
 namespace ecmcNativeConfig {
 struct PdoEntry {
@@ -15,6 +16,18 @@ struct PdoEntry {
   std::vector<std::string> extraAliases;
   bool updateInRealtime = true;
 };
+struct StartupSdo {
+  unsigned index, subindex, bytes;
+  // Empty value requests the configured cycle period in nanoseconds.
+  std::optional<uint32_t> value;
+};
+struct StartupConfig {
+  bool resetRequired = false;
+  std::optional<unsigned> dcAssignActivate;
+  std::optional<std::pair<unsigned, unsigned>> watchdog;
+  unsigned delaySeconds = 0;
+  std::vector<StartupSdo> immediateSdo, queuedSdo;
+};
 struct HardwareProfile {
   uint32_t vendor, product;
   bool portWiringCheck = false;
@@ -22,6 +35,7 @@ struct HardwareProfile {
   std::string direction;
   unsigned syncManager = 0;
   std::vector<PdoEntry> entries;
+  std::optional<StartupConfig> startup;
 };
 inline bool supportedPdoType(const std::string &type) {
   return type == "B1" || type == "U16" || type == "S16" ||
@@ -69,14 +83,60 @@ inline HardwareCatalog parseCatalog(const YAML::Node &root) {
   }
   return catalog;
 }
+inline StartupConfig parseStartup(const YAML::Node &node) {
+  checkKeys(node, {"resetRequired", "immediateSdo", "queuedSdo", "dc", "watchdog", "delaySeconds"});
+  StartupConfig result;
+  if (node["resetRequired"]) result.resetRequired = node["resetRequired"].as<bool>();
+  if (node["delaySeconds"]) result.delaySeconds = bounded(node["delaySeconds"], 3600);
+  if (node["dc"]) {
+    checkKeys(node["dc"], {"assignActivate"});
+    result.dcAssignActivate = bounded(node["dc"]["assignActivate"], 65535);
+    if (!*result.dcAssignActivate) throw std::runtime_error("Invalid DC activation");
+  }
+  if (node["watchdog"]) {
+    const auto w = node["watchdog"];
+    checkKeys(w, {"divider", "intervals"});
+    const auto divider = bounded(w["divider"], 65535), intervals = bounded(w["intervals"], 65535);
+    if (!intervals) throw std::runtime_error("Invalid watchdog intervals");
+    result.watchdog = std::make_pair(divider, intervals);
+  }
+  const auto readSdos = [](const YAML::Node &list, bool allowCycle) {
+    std::vector<StartupSdo> entries;
+    if (!list) return entries;
+    if (!list.IsSequence()) throw std::runtime_error("Expected startup SDO sequence");
+    std::set<std::pair<unsigned, unsigned>> addresses;
+    for (const auto &entry : list) {
+      checkKeys(entry, {"index", "subindex", "type", "value"});
+      const auto type = entry["type"].as<std::string>();
+      const unsigned bytes = type == "U8" ? 1 : type == "U16" ? 2 : type == "U32" ? 4 : 0;
+      if (!bytes) throw std::runtime_error("Unsupported startup SDO type");
+      StartupSdo sdo{bounded(entry["index"], 65535), bounded(entry["subindex"], 255), bytes, std::nullopt};
+      // Reset must be explicitly permitted by topology, not hidden in a data SDO.
+      if (!sdo.index || sdo.index == 0x1011 || !addresses.emplace(sdo.index, sdo.subindex).second)
+        throw std::runtime_error("Invalid or duplicate startup SDO address");
+      if (entry["value"].as<std::string>() == "cycleNs") {
+        if (!allowCycle || bytes != 4) throw std::runtime_error("Invalid cycle time SDO");
+      } else {
+        const auto max = bytes == 1 ? 255u : bytes == 2 ? 65535u : std::numeric_limits<uint32_t>::max();
+        sdo.value = bounded(entry["value"], max);
+      }
+      entries.push_back(sdo);
+    }
+    return entries;
+  };
+  result.immediateSdo = readSdos(node["immediateSdo"], false);
+  result.queuedSdo = readSdos(node["queuedSdo"], true);
+  return result;
+}
 inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
-  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "requiresSdoSettings", "syncManagers"});
+  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "requiresSdoSettings", "startup", "syncManagers"});
   if (root["version"].as<int>() != 1) throw std::runtime_error("Unsupported catalog version");
   const auto name = root["type"].as<std::string>();
   if (name.empty()) throw std::runtime_error("Empty hardware type");
   HardwareProfile profile{root["vendor"].as<uint32_t>(), root["product"].as<uint32_t>()};
   if (root["portWiringCheck"]) profile.portWiringCheck = root["portWiringCheck"].as<bool>();
   if (root["requiresSdoSettings"]) profile.requiresSdoSettings = root["requiresSdoSettings"].as<bool>();
+  if (root["startup"]) profile.startup = parseStartup(root["startup"]);
   const auto groups = root["syncManagers"];
   if (!groups.IsSequence()) throw std::runtime_error("Expected syncManagers sequence");
   std::set<unsigned> managers;

@@ -384,8 +384,13 @@ inline System loadYaml(const std::string &path, const std::string &profileDirect
     const auto masters = bus["masters"];
     if (!masters.IsSequence()) throw std::runtime_error("Expected masters sequence");
     for (const auto &master : masters) {
-      checkKeys(master, {"id", "slaves"});
+      checkKeys(master, {"id", "slaves", "sampleRateHz"});
       Master model{master["id"].as<int>(), {}};
+      if (master["sampleRateHz"]) {
+        const auto rate = master["sampleRateHz"].as<unsigned>();
+        if (!rate || rate > 1000000000u) throw std::runtime_error("Invalid EtherCAT sample rate");
+        model.sampleRateHz = rate;
+      }
       const auto slaves = master["slaves"];
       if (!slaves.IsSequence()) throw std::runtime_error("Expected slaves sequence");
       for (const auto &slave : slaves) {

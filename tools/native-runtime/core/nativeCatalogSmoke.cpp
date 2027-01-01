@@ -266,6 +266,90 @@ sdo: [{index: 0x8010, subindex: 1, type: U16, value: 2000}]
   try { requireExecutableBus(driveBus, driveCatalog); }
   catch (const std::runtime_error &) { blocked = true; }
   CHECK(blocked);
+  // Canonical CSP startup, with a minimal PDO mapping; published catalog is tested separately.
+  const auto servoCatalog = parseIndividualHardware(YAML::Load(R"(
+version: 1
+type: EL7211-9014_CSP_ALL
+vendor: 2
+product: 0x1c2b3052
+requiresSdoSettings: true
+startup:
+  resetRequired: true
+  immediateSdo:
+    - {index: 0x8008, subindex: 1, type: U8, value: 1}
+    - {index: 0x8008, subindex: 2, type: U8, value: 1}
+    - {index: 0x8008, subindex: 3, type: U8, value: 1}
+    - {index: 0x8010, subindex: 0x39, type: U8, value: 2}
+    - {index: 0x8010, subindex: 0x3a, type: U8, value: 4}
+    - {index: 0x8010, subindex: 0x14, type: U32, value: 50}
+    - {index: 0x8010, subindex: 0x15, type: U32, value: 50}
+  dc: {assignActivate: 0x700}
+  watchdog: {divider: 2498, intervals: 2000}
+  queuedSdo:
+    - {index: 0x8011, subindex: 0x11, type: U32, value: 1000}
+    - {index: 0x1c32, subindex: 2, type: U32, value: cycleNs}
+    - {index: 0x1c33, subindex: 2, type: U32, value: cycleNs}
+    - {index: 0x7010, subindex: 3, type: U8, value: 8}
+  delaySeconds: 10
+syncManagers:
+  - id: 2
+    direction: output
+    entries: [{name: driveControl01, pdo: 0x1600, index: 0x7010, subindex: 1, type: U16}]
+)"));
+  Topology servoBus{{0, {{"servo", "EL7211-9014_CSP_ALL", "", true}}, 1000}};
+  const std::vector<std::string> expectedServo{
+    "Cfg.SetSampleRate(1000)", "Cfg.EcSetMaster(0)", "Cfg.EcSlaveVerify(0,0,0x2,0x1c2b3052)",
+    "Cfg.EcWriteSdo(0,0x1011,0x1,1684107116,4)",
+    "Cfg.EcWriteSdo(0,0x8008,0x1,1,1)",
+    "Cfg.EcWriteSdo(0,0x8008,0x2,1,1)",
+    "Cfg.EcWriteSdo(0,0x8008,0x3,1,1)",
+    "Cfg.EcWriteSdo(0,0x8010,0x39,2,1)",
+    "Cfg.EcWriteSdo(0,0x8010,0x3a,4,1)",
+    "Cfg.EcWriteSdo(0,0x8010,0x14,50,4)",
+    "Cfg.EcWriteSdo(0,0x8010,0x15,50,4)",
+    "Cfg.EcAddEntryDT(0,0x2,0x1c2b3052,1,2,0x1600,0x7010,0x1,U16,driveControl01)",
+    "Cfg.EcSetSlaveNeedSDOSettings(0,1,1)",
+    "Cfg.EcSlaveConfigDC(0,0x700,1000000,500000,0,0)",
+    "Cfg.EcSlaveConfigWatchDog(0,2498,2000)",
+    "Cfg.EcAddSdo(0,0x8011,0x11,1000,4)",
+    "Cfg.EcAddSdo(0,0x1c32,0x2,1000000,4)",
+    "Cfg.EcAddSdo(0,0x1c33,0x2,1000000,4)",
+    "Cfg.EcAddSdo(0,0x7010,0x3,8,1)",
+    "Cfg.EcSetDelayECOkAtStartup(10000)", "Cfg.EcApplyConfig(1)"};
+  CHECK(planBus(servoBus, servoCatalog) == expectedServo);
+  servoBus.front().sampleRateHz = 2000;
+  const auto fastServoPlan = planBus(servoBus, servoCatalog);
+  for (const auto *command : {"Cfg.SetSampleRate(2000)", "Cfg.EcSlaveConfigDC(0,0x700,500000,250000,0,0)",
+      "Cfg.EcAddSdo(0,0x1c32,0x2,500000,4)", "Cfg.EcAddSdo(0,0x1c33,0x2,500000,4)",
+      "Cfg.EcSlaveConfigWatchDog(0,2498,2000)", "Cfg.EcSetDelayECOkAtStartup(20000)"})
+    CHECK(std::find(fastServoPlan.begin(), fastServoPlan.end(), command) != fastServoPlan.end());
+  servoBus.front().sampleRateHz.reset();
+  bool servoGuarded = false;
+  try { requireExecutableBus(servoBus, servoCatalog); }
+  catch (const std::runtime_error &) { servoGuarded = true; }
+  CHECK(servoGuarded);
+  servoBus.front().sampleRateHz = 3000;
+  bool badRate = false;
+  try { planBus(servoBus, servoCatalog); }
+  catch (const std::runtime_error &) { badRate = true; }
+  CHECK(badRate);
+  servoBus.front().sampleRateHz = 1000;
+  servoBus.front().slaves.front().reset = false;
+  bool resetRequired = false;
+  try { planBus(servoBus, servoCatalog); }
+  catch (const std::runtime_error &) { resetRequired = true; }
+  CHECK(resetRequired);
+  for (const auto *badStartup : {
+      "immediateSdo: [{index: 0x1011, subindex: 1, type: U32, value: 1684107116}]",
+      "immediateSdo: [{index: 0x8008, subindex: 1, type: U8, value: 256}]",
+      "immediateSdo: [{index: 0x8008, subindex: 1, type: U32, value: cycleNs}]",
+      "queuedSdo: [{index: 0x1c32, subindex: 2, type: U16, value: cycleNs}]",
+      "watchdog: {divider: 2498, intervals: 0}"}) {
+    bool invalid = false;
+    try { parseStartup(YAML::Load(badStartup)); }
+    catch (const std::exception &) { invalid = true; }
+    CHECK(invalid);
+  }
   const auto axisProfile = parseStepperAxisProfile(YAML::Load(R"(
 version: 1
 name: EL7041-stepper

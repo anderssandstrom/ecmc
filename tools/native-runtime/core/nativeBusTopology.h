@@ -1,5 +1,6 @@
 #pragma once
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@ struct Slave {
 struct Master {
   int id;
   std::vector<Slave> slaves;
+  std::optional<unsigned> sampleRateHz;
 };
 struct SlaveAddress {
   int master;
