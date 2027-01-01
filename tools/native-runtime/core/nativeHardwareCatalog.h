@@ -21,12 +21,39 @@ struct StartupSdo {
   // Empty value requests the configured cycle period in nanoseconds.
   std::optional<uint32_t> value;
 };
+// A typed time value, not an arbitrary expression or hardware-specific formula.
+enum class TimingBase { Constant, Cycle, HalfCycle };
+struct TimingNs {
+  TimingBase base = TimingBase::Constant;
+  int32_t offsetNs = 0;
+};
+struct EndpointTimingOverride {
+  int32_t cycleOffset;
+  TimingNs eventOffsetNs;
+  unsigned uncertaintyNs;
+};
+struct EndpointTiming {
+  std::optional<unsigned> source;
+  std::optional<EndpointTimingOverride> overrideTiming;
+  std::optional<unsigned> updateDivisor;
+};
+using SdoAddress = std::pair<unsigned, unsigned>;
+struct StartupU32SumCheck {
+  SdoAddress first, second;
+  unsigned maxEach, maxSum;
+};
 struct StartupConfig {
   bool resetRequired = false;
   std::optional<unsigned> dcAssignActivate;
   std::optional<std::pair<unsigned, unsigned>> watchdog;
   unsigned delaySeconds = 0;
   std::vector<StartupSdo> immediateSdo, queuedSdo;
+  // Version-1 default preserves existing cycle / half-cycle DC plans.
+  // sync1Cycle follows the shared EcSlaveConfigDC argument (EtherLab SYNC1 offset).
+  TimingNs sync0Cycle{TimingBase::Cycle, 0}, sync0Shift{TimingBase::HalfCycle, 0};
+  TimingNs sync1Cycle{}, sync1Shift{};
+  std::map<unsigned, EndpointTiming> timing;
+  std::vector<StartupU32SumCheck> u32SumChecks;
 };
 struct MotorSdoRule {
   unsigned index, subindex, bytes;
@@ -155,15 +182,111 @@ inline MotorSettings parseMotorSettings(const YAML::Node &node) {
   }
   return result;
 }
+inline int32_t signedTimingField(const YAML::Node &node) {
+  const auto value = node.as<int64_t>();
+  if (value < std::numeric_limits<int32_t>::min() || value > std::numeric_limits<int32_t>::max())
+    throw std::runtime_error("Timing field outside signed command range");
+  return static_cast<int32_t>(value);
+}
+inline TimingBase timingBase(const std::string &name) {
+  if (name == "cycleNs") return TimingBase::Cycle;
+  if (name == "halfCycleNs") return TimingBase::HalfCycle;
+  throw std::runtime_error("Unsupported timing base: " + name);
+}
+inline TimingNs parseTimingNs(const YAML::Node &node) {
+  if (node.IsMap()) {
+    checkKeys(node, {"base", "offsetNs"});
+    return {timingBase(node["base"].as<std::string>()),
+            node["offsetNs"] ? signedTimingField(node["offsetNs"]) : 0};
+  }
+  const auto scalar = node.as<std::string>();
+  if (scalar == "cycleNs" || scalar == "halfCycleNs") return {timingBase(scalar), 0};
+  return {TimingBase::Constant, signedTimingField(node)};
+}
+inline int32_t resolveTimingNs(const TimingNs &timing, unsigned period, bool nonnegative = false) {
+  int64_t value = timing.offsetNs;
+  if (timing.base == TimingBase::Cycle) value += period;
+  if (timing.base == TimingBase::HalfCycle) {
+    if (period % 2) throw std::runtime_error("DC half-cycle must be an integral number of nanoseconds");
+    value += period / 2;
+  }
+  if ((nonnegative && value < 0) || value < std::numeric_limits<int32_t>::min() ||
+      value > std::numeric_limits<int32_t>::max())
+    throw std::runtime_error("Resolved timing outside command range");
+  return static_cast<int32_t>(value);
+}
 inline StartupConfig parseStartup(const YAML::Node &node) {
-  checkKeys(node, {"resetRequired", "immediateSdo", "queuedSdo", "dc", "watchdog", "delaySeconds"});
+  checkKeys(node, {"resetRequired", "immediateSdo", "queuedSdo", "dc", "watchdog", "delaySeconds", "timing", "u32SumChecks"});
   StartupConfig result;
   if (node["resetRequired"]) result.resetRequired = node["resetRequired"].as<bool>();
   if (node["delaySeconds"]) result.delaySeconds = bounded(node["delaySeconds"], 3600);
   if (node["dc"]) {
-    checkKeys(node["dc"], {"assignActivate"});
-    result.dcAssignActivate = bounded(node["dc"]["assignActivate"], 65535);
+    const auto dc = node["dc"];
+    checkKeys(dc, {"assignActivate", "sync0CycleNs", "sync0ShiftNs", "sync1CycleNs", "sync1ShiftNs"});
+    result.dcAssignActivate = bounded(dc["assignActivate"], 65535);
     if (!*result.dcAssignActivate) throw std::runtime_error("Invalid DC activation");
+    if (dc["sync0CycleNs"]) result.sync0Cycle = parseTimingNs(dc["sync0CycleNs"]);
+    if (dc["sync0ShiftNs"]) result.sync0Shift = parseTimingNs(dc["sync0ShiftNs"]);
+    if (dc["sync1CycleNs"]) result.sync1Cycle = parseTimingNs(dc["sync1CycleNs"]);
+    if (dc["sync1ShiftNs"]) result.sync1Shift = parseTimingNs(dc["sync1ShiftNs"]);
+  }
+  if (node["timing"]) {
+    if (!node["timing"].IsMap() || !node["timing"].size())
+      throw std::runtime_error("Expected endpoint timing mapping");
+    constexpr unsigned maxCommandInt = std::numeric_limits<int32_t>::max();
+    for (const auto &entry : node["timing"]) {
+      const auto direction = entry.first.as<std::string>();
+      const unsigned id = direction == "output" ? 1 : direction == "input" ? 2 : 0;
+      const auto endpoint = entry.second;
+      checkKeys(endpoint, {"source", "override", "updateDivisor"});
+      EndpointTiming timing;
+      if (endpoint["source"]) {
+        const auto source = endpoint["source"].as<std::string>();
+        if (source == "cycleOnly") timing.source = 0;
+        else if (source == "sync0") timing.source = 1;
+        else if (source == "sync1") timing.source = 2;
+        else throw std::runtime_error("Unsupported endpoint timing source");
+        if (*timing.source && !result.dcAssignActivate)
+          throw std::runtime_error("SYNC timing source requires DC configuration");
+      }
+      if (endpoint["override"]) {
+        const auto overrideNode = endpoint["override"];
+        checkKeys(overrideNode, {"cycleOffset", "eventOffsetNs", "uncertaintyNs"});
+        timing.overrideTiming = EndpointTimingOverride{
+          signedTimingField(overrideNode["cycleOffset"]),
+          parseTimingNs(overrideNode["eventOffsetNs"]),
+          bounded(overrideNode["uncertaintyNs"], maxCommandInt)};
+      }
+      if (endpoint["updateDivisor"]) {
+        timing.updateDivisor = bounded(endpoint["updateDivisor"], maxCommandInt);
+        if (!*timing.updateDivisor) throw std::runtime_error("Invalid timing update divisor");
+      }
+      if (!id || (!timing.source && !timing.overrideTiming && !timing.updateDivisor) ||
+          !result.timing.emplace(id, timing).second)
+        throw std::runtime_error("Invalid or duplicate endpoint timing");
+    }
+  }
+  if (node["u32SumChecks"]) {
+    const auto checks = node["u32SumChecks"];
+    if (!checks.IsSequence() || !checks.size()) throw std::runtime_error("Expected U32 sum checks");
+    constexpr unsigned maxCommandInt = std::numeric_limits<int32_t>::max();
+    std::set<std::pair<SdoAddress, SdoAddress>> seen;
+    const auto address = [](const YAML::Node &item) -> SdoAddress {
+      checkKeys(item, {"index", "subindex"});
+      const auto index = bounded(item["index"], 65535);
+      if (!index || index == 0x1011) throw std::runtime_error("Invalid U32 sum-check address");
+      return {index, bounded(item["subindex"], 255)};
+    };
+    for (const auto &entry : checks) {
+      checkKeys(entry, {"first", "second", "maxEach", "maxSum"});
+      StartupU32SumCheck rule{address(entry["first"]), address(entry["second"]),
+                              bounded(entry["maxEach"], maxCommandInt),
+                              bounded(entry["maxSum"], maxCommandInt)};
+      if (rule.first == rule.second || !rule.maxEach || rule.maxSum < rule.maxEach ||
+          !seen.emplace(std::min(rule.first, rule.second), std::max(rule.first, rule.second)).second)
+        throw std::runtime_error("Invalid or duplicate U32 sum check");
+      result.u32SumChecks.push_back(rule);
+    }
   }
   if (node["watchdog"]) {
     const auto w = node["watchdog"];

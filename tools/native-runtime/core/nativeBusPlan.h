@@ -48,8 +48,8 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
   const auto rate = master.sampleRateHz.value_or(1000);
   if (!rate || rate > 1000000000u) throw std::runtime_error("Invalid EtherCAT sample rate");
   const auto period = 1000000000u / rate;
-  if (hasStartup && (1000000000u % rate || period % 2))
-    throw std::runtime_error("Startup DC requires an integral nanosecond period and half-period");
+  if (hasStartup && 1000000000u % rate)
+    throw std::runtime_error("Startup timing requires an integral nanosecond period");
   std::vector<std::string> plan;
   if (hasStartup || master.sampleRateHz)
     plan.push_back("Cfg.SetSampleRate(" + std::to_string(rate) + ")");
@@ -77,8 +77,12 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
         throw std::runtime_error("Reset requires a supported motor profile: " + slave.name);
       plan.push_back("Cfg.EcWriteSdo(" + pos + ",0x1011,0x1,1684107116,4)");
     }
+    // Track effective queued values for an additional offline check. Missing
+    // values are still checked by the existing core's hardware readback at activation.
+    std::map<SdoAddress, std::pair<unsigned, uint32_t>> queuedValues;
     const auto appendSdo = [&](const StartupSdo &sdo, bool immediate) {
       const auto value = sdo.value.value_or(period);
+      if (!immediate) queuedValues[{sdo.index, sdo.subindex}] = {sdo.bytes, value};
       const auto formatted = value > static_cast<uint32_t>(std::numeric_limits<int>::max())
         ? hexField(value) : std::to_string(value);
       plan.push_back(std::string(immediate ? "Cfg.EcWriteSdo(" : "Cfg.EcAddSdo(") + pos + "," +
@@ -110,9 +114,26 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
       plan.push_back("Cfg.EcSetSlaveNeedSDOSettings(" + pos + "," + std::to_string(channel) + ",1)");
     if (profile.startup) {
       const auto &startup = *profile.startup;
+      const auto timingNs = [&](const TimingNs &value, bool nonnegative = false) {
+        return std::to_string(resolveTimingNs(value, period, nonnegative));
+      };
       if (startup.dcAssignActivate)
         plan.push_back("Cfg.EcSlaveConfigDC(" + pos + "," + hexField(*startup.dcAssignActivate) + "," +
-          std::to_string(period) + "," + std::to_string(period / 2) + ",0,0)");
+          timingNs(startup.sync0Cycle, true) + "," + timingNs(startup.sync0Shift) + "," +
+          timingNs(startup.sync1Cycle, true) + "," + timingNs(startup.sync1Shift) + ")");
+      for (const auto &endpoint : startup.timing) {
+        const auto arguments = pos + "," + std::to_string(endpoint.first) + ",";
+        const auto &timing = endpoint.second;
+        if (timing.source)
+          plan.push_back("Cfg.EcSetSlaveTimingSource(" + arguments + std::to_string(*timing.source) + ")");
+        if (timing.overrideTiming) {
+          const auto &value = *timing.overrideTiming;
+          plan.push_back("Cfg.EcSetSlaveTimingOverride(" + arguments + std::to_string(value.cycleOffset) +
+                         "," + timingNs(value.eventOffsetNs) + "," + std::to_string(value.uncertaintyNs) + ")");
+        }
+        if (timing.updateDivisor)
+          plan.push_back("Cfg.EcSetSlaveTimingUpdateDivisor(" + arguments + std::to_string(*timing.updateDivisor) + ")");
+      }
       if (startup.watchdog)
         plan.push_back("Cfg.EcSlaveConfigWatchDog(" + pos + "," +
           std::to_string(startup.watchdog->first) + "," + std::to_string(startup.watchdog->second) + ")");
@@ -142,6 +163,22 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
       }
       plan.push_back("Cfg.EcSetSlaveSDOSettingsDone(" + pos + "," + std::to_string(channel) + ",1)");
     }
+    if (profile.startup)
+      for (const auto &check : profile.startup->u32SumChecks) {
+        uint64_t knownSum = 0;
+        for (const auto &address : {check.first, check.second}) {
+          const auto found = queuedValues.find(address);
+          if (found == queuedValues.end()) continue;
+          if (found->second.first != 4 || found->second.second > check.maxEach)
+            throw std::runtime_error("Queued SDO violates U32 startup sum check");
+          knownSum += found->second.second;
+        }
+        if (knownSum > check.maxSum) throw std::runtime_error("Queued SDO sum exceeds startup limit");
+        plan.push_back("Cfg.EcAddStartupSdoU32SumCheck(" + pos + "," +
+          hexField(check.first.first) + "," + hexField(check.first.second) + "," +
+          hexField(check.second.first) + "," + hexField(check.second.second) + "," +
+          std::to_string(check.maxEach) + "," + std::to_string(check.maxSum) + ")");
+      }
   }
   if (delaySeconds) {
     const uint64_t cycles = uint64_t(delaySeconds) * rate;

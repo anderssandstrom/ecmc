@@ -524,6 +524,95 @@ syncManagers:
     catch (const std::exception &) { invalid = true; }
     CHECK(invalid);
   }
+  // Multi-rate DC and timing data are declarative, not terminal-specific.
+  const auto timingCatalog = parseIndividualHardware(YAML::Load(R"(
+version: 1
+type: TimingDrive
+vendor: 2
+product: 5
+offlineOnly: true
+startup:
+  dc:
+    assignActivate: 0x700
+    sync0CycleNs: 62500
+    sync0ShiftNs: -100
+    sync1CycleNs: {base: cycleNs, offsetNs: -62500}
+    sync1ShiftNs: 0
+  timing:
+    input:
+      source: cycleOnly
+      override: {cycleOffset: -1, eventOffsetNs: -45100, uncertaintyNs: 31250}
+    output:
+      source: sync0
+      updateDivisor: 2
+  queuedSdo:
+    - {index: 0x8011, subindex: 0x34, type: U32, value: 3000}
+    - {index: 0x8111, subindex: 0x34, type: U32, value: 3000}
+  u32SumChecks:
+    - {first: {index: 0x8011, subindex: 0x34}, second: {index: 0x8111, subindex: 0x34}, maxEach: 5000, maxSum: 6000}
+syncManagers: []
+)"));
+  Topology timingBus{{0, {{"timed", "TimingDrive"}}, 1000}};
+  const std::vector<std::string> expectedTiming{
+    "Cfg.SetSampleRate(1000)", "Cfg.EcSetMaster(0)", "Cfg.EcSlaveVerify(0,0,0x2,0x5)",
+    "Cfg.EcAddSlave(0,0,0x2,0x5)", "Cfg.EcSlaveConfigDC(0,0x700,62500,-100,937500,0)",
+    "Cfg.EcSetSlaveTimingSource(0,1,1)", "Cfg.EcSetSlaveTimingUpdateDivisor(0,1,2)",
+    "Cfg.EcSetSlaveTimingSource(0,2,0)", "Cfg.EcSetSlaveTimingOverride(0,2,-1,-45100,31250)",
+    "Cfg.EcAddSdo(0,0x8011,0x34,3000,4)", "Cfg.EcAddSdo(0,0x8111,0x34,3000,4)",
+    "Cfg.EcAddStartupSdoU32SumCheck(0,0x8011,0x34,0x8111,0x34,5000,6000)", "Cfg.EcApplyConfig(1)"};
+  CHECK(planBus(timingBus, timingCatalog) == expectedTiming);
+  timingBus.front().sampleRateHz = 2000;
+  auto expectedFaster = expectedTiming;
+  expectedFaster[0] = "Cfg.SetSampleRate(2000)";
+  expectedFaster[4] = "Cfg.EcSlaveConfigDC(0,0x700,62500,-100,437500,0)";
+  CHECK(planBus(timingBus, timingCatalog) == expectedFaster);
+  timingBus.front().sampleRateHz = 512; // Integral but odd period; no half-cycle expression.
+  auto expectedOdd = expectedTiming;
+  expectedOdd[0] = "Cfg.SetSampleRate(512)";
+  expectedOdd[4] = "Cfg.EcSlaveConfigDC(0,0x700,62500,-100,1890625,0)";
+  CHECK(planBus(timingBus, timingCatalog) == expectedOdd);
+  const auto invalidTimingPlan = [&](const Topology &bus, const HardwareCatalog &catalog) {
+    try { planBus(bus, catalog); }
+    catch (const std::runtime_error &) { return true; }
+    return false;
+  };
+  timingBus.front().sampleRateHz = 50000; // Negative sync1 result must reject.
+  CHECK(invalidTimingPlan(timingBus, timingCatalog));
+  timingBus.front().sampleRateHz = 1000;
+  auto overCurrent = timingCatalog;
+  overCurrent.at("TimingDrive").startup->queuedSdo.at(1).value = 3500;
+  CHECK(invalidTimingPlan(timingBus, overCurrent));
+  overCurrent.at("TimingDrive").startup->queuedSdo.at(1).value = 6000;
+  CHECK(invalidTimingPlan(timingBus, overCurrent));
+  auto wrongWidth = timingCatalog;
+  wrongWidth.at("TimingDrive").startup->queuedSdo.at(1).bytes = 2;
+  CHECK(invalidTimingPlan(timingBus, wrongWidth));
+  auto partialCurrent = timingCatalog;
+  partialCurrent.at("TimingDrive").startup->queuedSdo.pop_back();
+  auto partialTiming = planBus(timingBus, partialCurrent);
+  CHECK(std::find(partialTiming.begin(), partialTiming.end(), expectedTiming[11]) != partialTiming.end());
+  bool timingGuarded = false;
+  timingBus.front().sampleRateHz.reset();
+  try { requireExecutableBus(timingBus, timingCatalog); }
+  catch (const std::runtime_error &) { timingGuarded = true; }
+  CHECK(timingGuarded);
+  for (const auto *invalid : {
+      "dc: {assignActivate: 0x700, sync0CycleNs: {base: arbitrary, offsetNs: 1}}",
+      "dc: {assignActivate: 0x700, sync0ShiftNs: 2147483648}",
+      "timing: {input: {source: sync1}}",
+      "timing: {input: {updateDivisor: 0}}",
+      "timing: {invalid: {source: cycleOnly}}",
+      "timing: {input: {override: {cycleOffset: 0, eventOffsetNs: -1, uncertaintyNs: -1}}}",
+      "u32SumChecks: [{first: {index: 0x8000, subindex: 1}, second: {index: 0x8000, subindex: 1}, maxEach: 5, maxSum: 6}]",
+      "u32SumChecks: [{first: {index: 0x8000, subindex: 1}, second: {index: 0x8100, subindex: 1}, maxEach: 6, maxSum: 5}]"
+    }) {
+    bool rejectedTiming = false;
+    try { parseStartup(YAML::Load(invalid)); }
+    catch (const std::exception &) { rejectedTiming = true; }
+    CHECK(rejectedTiming);
+  }
+  CHECK(resolveTimingNs(parseTimingNs(YAML::Load("{base: halfCycleNs, offsetNs: -10}")), 1000000) == 499990);
+  // Existing sample-rate-derived CSP plan remains identical.
   const auto axisProfile = parseStepperAxisProfile(YAML::Load(R"(
 version: 1
 name: EL7041-stepper
