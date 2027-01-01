@@ -63,6 +63,23 @@ inline std::string resolvePdoPath(const PdoIndex &index, const std::string &path
   }
   throw std::runtime_error("Invalid PDO mapping: " + path);
 }
+inline unsigned integerPdoWidth(const std::string &type) {
+  if (type == "U8" || type == "S8") return 8;
+  if (type == "U16" || type == "S16") return 16;
+  if (type == "U32" || type == "S32") return 32;
+  if (type == "U64" || type == "S64") return 64;
+  return 0;
+}
+inline ResolvedPdo resolveEncoderPosition(const PdoIndex &index, const std::string &path) {
+  for (const auto &item : index) {
+    const auto &pdo = item.second;
+    const auto alias = "ec" + std::to_string(pdo.address.master) + ".s" +
+      std::to_string(pdo.address.position) + "." + item.first.second;
+    if (path == alias && pdo.direction == "input" && integerPdoWidth(pdo.entry.type))
+      return pdo;
+  }
+  throw std::runtime_error("Invalid encoder position PDO: " + path);
+}
 inline std::string resolveDigitalInput(const PdoIndex &index, const std::string &path) {
   for (const auto &item : index) {
     const auto &pdo = item.second;

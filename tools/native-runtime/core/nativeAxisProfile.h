@@ -98,8 +98,14 @@ inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
     if (overridePath) return resolveDigitalInput(index, *overridePath);
     return mapping ? bit(pdo(mapping->entry, "input", "U16"), mapping->bit) : std::string{};
   };
+  const auto position = resolveEncoderPosition(index, cfg.encoderPosition.value_or(
+    "ec" + std::to_string(address.master) + ".s" +
+    std::to_string(address.position) + "." + profile.encoderPosition));
+  const auto bits = cfg.encoderBits.value_or(profile.encoderBits);
+  if (!bits || bits > integerPdoWidth(position.entry.type))
+    throw std::runtime_error("Encoder bits outside PDO width");
   return {control, status, mapped(cfg.driveSetpoint, profile.setpoint, "output", "S16"),
-    mapped(cfg.encoderPosition, profile.encoderPosition, "input", "U16"),
+    position.path(),
     "", "",
     bit(control, cfg.enableBit.value_or(profile.enableBit)),
     bit(status, cfg.enabledBit.value_or(profile.enabledBit)),

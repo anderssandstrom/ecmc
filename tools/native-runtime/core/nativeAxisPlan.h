@@ -116,8 +116,6 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
     [&address](const Master &m) { return m.id == address.master; });
   const auto &profile = profiles.at(master->slaves.at(address.position).profile);
   const auto &slave = master->slaves.at(address.position);
-  if (axis.encoderBits && (*axis.encoderBits == 0 || *axis.encoderBits > 16))
-    throw std::runtime_error("Encoder bits outside PDO width");
   const MotorProfile *motor = nullptr;
   if (!slave.motorProfile.empty() && !motors.empty()) {
     const auto found = motors.find(slave.motorProfile);
