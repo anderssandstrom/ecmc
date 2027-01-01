@@ -68,10 +68,10 @@ inline YAML::Node expandAxisYaml(const YAML::Node &node,
 inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &systemPath,
     const Topology &topology) {
   if (reference["file"])
-    checkKeys(reference, {"file", "device", "macros"});
+    checkKeys(reference, {"file", "device", "macros", "encoders"});
   else
     checkKeys(reference, {"device", "macros", "axis", "epics", "drive", "encoder",
-      "controller", "trajectory", "input", "softlimits", "monitoring"});
+      "controller", "trajectory", "input", "softlimits", "monitoring", "encoders"});
   std::map<std::string, std::string> macros;
   if (reference["macros"]) {
     if (!reference["macros"].IsMap()) throw std::runtime_error("Expected axis macros mapping");
@@ -94,6 +94,7 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
     document = YAML::Clone(reference);
     document.remove("device");
     document.remove("macros");
+    document.remove("encoders");
   }
   const auto source = expandAxisYaml(document, macros);
   checkKeys(source, {"axis", "epics", "drive", "encoder", "controller", "trajectory", "input", "softlimits", "monitoring"});
@@ -120,6 +121,25 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
   }
   for (const auto *key : {"drive", "encoder", "controller", "input", "softlimits", "monitoring"})
     if (source[key]) axis[key] = YAML::Clone(source[key]);
+  if (reference["encoders"]) {
+    if (kind != "joint" || !reference["encoders"].IsSequence())
+      throw std::runtime_error("Additional encoders require a physical axis and a sequence");
+    YAML::Node encoders(YAML::NodeType::Sequence);
+    for (const auto &item : reference["encoders"]) {
+      YAML::Node document;
+      if (item["file"]) {
+        checkKeys(item, {"file"});
+        const auto file = std::filesystem::path(systemPath).parent_path() /
+          item["file"].as<std::string>();
+        const auto documents = YAML::LoadAllFromFile(file.string());
+        if (documents.size() != 1) throw std::runtime_error("Expected one encoder YAML document");
+        document = documents.front();
+      } else document = YAML::Clone(item);
+      checkKeys(document, {"encoder"});
+      encoders.push_back(expandAxisYaml(document, macros));
+    }
+    axis["encoders"] = encoders;
+  }
   return axis;
 }
 inline EncoderConfig parseEncoder(const YAML::Node &encoder) {
@@ -372,7 +392,7 @@ inline System loadYaml(const std::string &path) {
       common.homing = model;
     }
     if (type == "physical") {
-      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller", "input"});
+      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller", "input", "encoders"});
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
       checkKeys(drive, {"numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
@@ -396,6 +416,15 @@ inline System loadYaml(const std::string &path) {
       readBit(drive, "enabled", hardware.enabledBit);
       readBit(drive, "reduceTorque", hardware.reduceTorqueBit);
       static_cast<EncoderConfig &>(hardware) = parseEncoder(encoder);
+      if (axis["encoders"]) {
+        if (!axis["encoders"].IsSequence()) throw std::runtime_error("Expected encoders sequence");
+        for (const auto &item : axis["encoders"]) {
+          checkKeys(item, {"encoder"});
+          if (item["encoder"]["homing"])
+            throw std::runtime_error("Additional encoder homing is not yet supported");
+          hardware.additionalEncoders.push_back(parseEncoder(item["encoder"]));
+        }
+      }
       if (drive["reduceTorqueEnable"]) hardware.reduceTorqueEnable = drive["reduceTorqueEnable"].as<bool>();
       if (axis["input"]) {
         const auto input = axis["input"];
