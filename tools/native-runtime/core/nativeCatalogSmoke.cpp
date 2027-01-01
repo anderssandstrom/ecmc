@@ -616,6 +616,18 @@ POSITION=@p@pos@channel@
   wide.encoderPosition = "ec0.s0.pos64";
   wide.encoderBits = 64;
   CHECK(resolvePhysicalAxis(wide, driveBus, axisHardware, profiles).position == "ec0.s0.pos64");
+  const auto rejectedPlan = [&](const PhysicalAxis &candidate) {
+    try { planPhysicalAxisParameters(candidate, driveBus, axisHardware, profiles); }
+    catch (const std::runtime_error &) { return true; }
+    return false;
+  };
+  CHECK(rejectedPlan(wide));
+  wide.encoderBits = 54;
+  CHECK(rejectedPlan(wide));
+  wide.encoderBits = 53;
+  const auto widePlan = planPhysicalAxisParameters(wide, driveBus, axisHardware, profiles);
+  CHECK(std::find(widePlan.begin(), widePlan.end(), "Cfg.SetAxisEncBits(1,53)") != widePlan.end());
+  wide.encoderBits = 64;
   wide.encoderPosition = "ec0.s0.pos32";
   bool badWidth = false;
   try { resolvePhysicalAxis(wide, driveBus, axisHardware, profiles); }
@@ -649,6 +661,28 @@ POSITION=@p@pos@channel@
        "Cfg.SetAxisEncRefToOtherEncAtStartup(1,1)", "Cfg.SetAxisEncEnableRefAtHome(1,1)",
        "Cfg.SetAxisEncMaxDiffToPrimEnc(1,0.25)"})
     CHECK(std::find(optionsPlan.begin(), optionsPlan.end(), command) != optionsPlan.end());
+  auto invalidMulti = multi;
+  invalidMulti.encoderRefAtStartup = 2;  // 1 -> 2 -> 1
+  CHECK(rejectedPlan(invalidMulti));
+  invalidMulti = multi;
+  auto &other = invalidMulti.additionalEncoders.front();
+  other.encoderRefAtStartup = 3;
+  CHECK(rejectedPlan(invalidMulti));
+  other.encoderRefAtStartup = -1;
+  other.encoderMaxDiff = -0.01;
+  CHECK(rejectedPlan(invalidMulti));
+  other.encoderMaxDiff = 0;
+  other.encoderRefAtHome = 2;
+  CHECK(rejectedPlan(invalidMulti));
+  other.encoderRefAtHome = 0;
+  other.encoderDenominator = 0;
+  CHECK(rejectedPlan(invalidMulti));
+  other.encoderDenominator = 10000;
+  other.encoderPosition = "ec0.s0.pos64";
+  other.encoderBits = 54;
+  CHECK(rejectedPlan(invalidMulti));
+  other.encoderBits = 53;
+  CHECK(!rejectedPlan(invalidMulti));
   multi.additionalEncoders[0].encoderRefAtStartup = 2;
   bool badReference = false;
   try { planPhysicalAxisParameters(multi, driveBus, axisHardware, profiles); }

@@ -157,6 +157,25 @@ int main() {
   CHECK(ecmcNativeVisitPVTResult(1, visitor, const_cast<void *>(static_cast<const void *>(identity))) == 0);
   CHECK(!pvtCtrl_->asynReserved());
   CHECK(ecmcNativeVisitPVTResult(2, visitor, nullptr) != 0 && !pvtCtrl_->asynReserved());
+  // CSP selection is only valid on a real-axis object before RT. Create
+  // the object without linking hardware, validating the drive or enabling it.
+  CHECK(command("Cfg.CreateAxis(2,1,0,0)"));
+  auto *driveAxis = axes[2];
+  CHECK(driveAxis && driveAxis->getCSPEnc() == driveAxis->getPrimEnc());
+  auto *first = driveAxis->getPrimEnc();
+  CHECK(command("Cfg.AddAxisEnc(2)"));
+  auto *second = driveAxis->getConfigEnc();
+  CHECK(second && second != first);
+  CHECK(command("Cfg.SetAxisEncBits(2,53)"));
+  CHECK(second->getBits() == 53);
+  CHECK(second->getRawMask() == (uint64_t{1} << 53) - 1);
+  CHECK(command("Cfg.SelectAxisEncCSPDrv(2,2)"));
+  CHECK(command("Cfg.SelectAxisEncConfig(2,1)"));
+  CHECK(driveAxis->getCSPEnc() == second);
+  CHECK(driveAxis->getPrimEnc() == first && driveAxis->getConfigEnc() == first);
+  CHECK(command("Cfg.SelectAxisEncCSPDrv(2,1)"));
+  CHECK(driveAxis->getCSPEnc() == first);
+  delete axes[2]; axes[2] = nullptr;
   // Native teardown removes registry entries before their owners disappear.
   auto descriptor = port.find("ax1.actpos")->getArrayAccess();
   CHECK(descriptor && descriptor->valid());

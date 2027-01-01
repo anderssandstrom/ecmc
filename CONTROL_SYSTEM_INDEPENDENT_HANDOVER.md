@@ -1,3 +1,9 @@
+## CSP and encoder validation — 2027-01-01
+
+b101ba9 passed full builds 53125459318 (EPICS, native, OPC UA) and hardware-free 53125459354. Companion ecmccfg 4c0a39c passed all three workflows. This increment awaits CI.
+
+Test CSP selection on a real-axis object before RT without activating hardware. Native planning now rejects cyclic startup references and encoder widths above 53 because the core builds the mask in double. 64-bit PDOs remain usable with narrower encoders. No EPICS or RT changes. Local isolated C++ checks covered 216 three-encoder reference combinations and widths 1–64. Next verify CI, review core wide-mask handling separately and qualify drive binding and physical startup. No hardware qualification claimed.
+
 ## Encoder regression coverage — 2027-01-01
 
 Added offline CLI checks with unmodified PSI enc3.yaml and enc4.yaml from the pinned ecmccfg checkout. A synthetic EL7041 base axis replaces the original startup script and legacy .enc entry. Separate production core smoke checks selected encoder settings, primary selection and configuration restoration on a virtual axis without starting RT. No physical execution.

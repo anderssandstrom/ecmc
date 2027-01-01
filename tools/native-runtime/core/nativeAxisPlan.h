@@ -62,10 +62,15 @@ inline void appendEncoderSettings(std::vector<std::string> &commands,
   };
   set("SetAxisEncScaleNum", encoder.encoderNumerator);
   set("SetAxisEncScaleDenom", encoderDenominator);
-  set("SetAxisEncBits", encoder.encoderBits.value_or(defaultBits));
+
   const auto encType = encoder.encoderType.value_or(defaultType);
   const auto encBits = encoder.encoderBits.value_or(defaultBits);
   const auto absBits = encoder.encoderAbsBits.value_or(defaultAbsBits);
+  // setBits builds the raw mask as pow(2, bits) - 1 in double.
+  // A wide PDO can still carry a narrower, exactly representable encoder.
+  if (encBits > std::numeric_limits<double>::digits)
+    throw std::runtime_error("Encoder width exceeds exact core mask precision");
+  set("SetAxisEncBits", encBits);
   if (encType > 1 || absBits > encBits || (encType == 1 && absBits == 0))
     throw std::runtime_error("Invalid encoder type or absolute bit count");
   if (encoder.encoderOffset && !std::isfinite(*encoder.encoderOffset))
@@ -183,14 +188,25 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   commands.insert(commands.end(), homing.begin(), homing.end());
   if (axis.additionalEncoders.size() >= ECMC_MAX_ENCODERS)
     throw std::runtime_error("Too many encoders");
-  const auto encoderOptions = [&](const EncoderConfig &encoder, unsigned encoderIndex) {
-    const auto count = axis.additionalEncoders.size() + 1;
-    if (encoder.encoderRefAtStartup) {
-      const auto ref = *encoder.encoderRefAtStartup;
-      if (ref != -1 && (ref < 1 || static_cast<size_t>(ref) > count || static_cast<unsigned>(ref) == encoderIndex))
+  // initEncoders copies positions once in index order. A reference cycle
+  // has no independent source, even if every individual index is valid.
+  const auto count = axis.additionalEncoders.size() + 1;
+  for (size_t start = 1; start <= count; ++start) {
+    size_t index = start;
+    for (size_t hops = 0; ; ++hops) {
+      if (hops >= count) throw std::runtime_error("Cyclic encoder startup reference");
+      const auto &encoder = index == 1 ? static_cast<const EncoderConfig &>(axis)
+                                       : axis.additionalEncoders.at(index - 2);
+      const int ref = encoder.encoderRefAtStartup.value_or(-1);
+      if (ref == -1) break;
+      if (ref < 1 || static_cast<size_t>(ref) > count)
         throw std::runtime_error("Invalid encoder startup reference");
-      set("SetAxisEncRefToOtherEncAtStartup", ref);
+      index = static_cast<size_t>(ref);
     }
+  }
+  const auto encoderOptions = [&](const EncoderConfig &encoder, unsigned encoderIndex) {
+    if (encoder.encoderRefAtStartup)
+      set("SetAxisEncRefToOtherEncAtStartup", *encoder.encoderRefAtStartup);
     if (encoder.encoderRefAtHome) {
       if (*encoder.encoderRefAtHome < -1 || *encoder.encoderRefAtHome > 1)
         throw std::runtime_error("Invalid encoder homing reference enable");
