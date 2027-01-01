@@ -223,6 +223,12 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
       appendEncoderSettings(commands, encoder, id, *encoder.encoderDenominator,
         *encoder.encoderBits, *encoder.encoderType, 0, 0, false);
       encoderOptions(encoder, encoderIndex);
+      if (encoder.encoderHoming) {
+        AxisConfig homingAxis = axis;
+        homingAxis.homing = encoder.encoderHoming;
+        const auto homing = planHoming(homingAxis);
+        commands.insert(commands.end(), homing.begin(), homing.end());
+      }
     }
     set("SelectAxisEncConfig", 1);
   }

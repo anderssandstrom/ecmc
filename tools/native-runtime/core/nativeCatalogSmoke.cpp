@@ -444,6 +444,15 @@ encoder:
   position: ec0.s${drive}.pos
   bits: 16
   type: 0
+  primary: 1
+  useAsCSPDrvEnc: 1
+  homing:
+    type: 3
+    position: -30
+    velocity: {to: 10, from: 5}
+    refToEncIDAtStartup: 1
+    refAtHome: 1
+    tolToPrim: 0.25
 )";
     encFile.close();
     auto system = YAML::LoadFile((profileDir / "system.yaml").string());
@@ -459,6 +468,10 @@ encoder:
   CHECK(mixedAxis.additionalEncoders.size() == 2);
   CHECK(mixedAxis.additionalEncoders[0].encoderPosition.value() == "ec0.s0.pos");
   CHECK(mixedAxis.additionalEncoders[1].encoderPosition.value() == "ec0.s0.pos");
+  CHECK(mixedAxis.additionalEncoders[0].encoderHoming->type.value() == 3);
+  const auto mixedPlan = planPhysicalAxisParameters(mixedAxis, mixed.topology, axisHardware, {{"EL7041", shared}});
+  CHECK(std::find(mixedPlan.begin(), mixedPlan.end(), "Cfg.SetAxisHomeSeqId(1,3)") != mixedPlan.end());
+  CHECK(std::find(mixedPlan.begin(), mixedPlan.end(), "Cfg.SelectAxisEncPrimary(1,2)") != mixedPlan.end());
   CHECK(expandAxisMacros("${MISSING=42}/$(MISSING=7)", {}) == "42/7");
   CHECK(expandAxisMacros("${X=42}/$(X=7)", {{"X", "9"}}) == "9/9");
   bool malformedMacro = false;

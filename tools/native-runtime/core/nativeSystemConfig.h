@@ -106,6 +106,7 @@ struct EncoderConfig {
   std::optional<EncoderFilterConfig> encoderVelocityFilter, encoderPositionFilter;
   std::optional<EncoderDelayConfig> encoderDelay;
   std::optional<EncoderLatchConfig> encoderLatch;
+  std::optional<HomingConfig> encoderHoming;
   std::optional<bool> encoderPrimary, encoderCspDrive;
   std::optional<int> encoderRefAtStartup, encoderRefAtHome;
   std::optional<double> encoderMaxDiff;

@@ -174,6 +174,25 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
   }
   return axis;
 }
+inline HomingConfig parseEncoderHoming(const YAML::Node &h) {
+  checkKeys(h, {"type", "position", "velocity", "acceleration", "deceleration", "timeout", "latchCount", "postMoveEnable", "postMovePosition", "refToEncIDAtStartup", "refAtHome", "tolToPrim"});
+  HomingConfig model;
+  if (h["type"]) model.type = h["type"].as<int>();
+  if (h["latchCount"]) model.latchCount = h["latchCount"].as<int>();
+  if (h["position"]) model.position = h["position"].as<double>();
+  if (h["acceleration"]) model.acceleration = h["acceleration"].as<double>();
+  if (h["deceleration"]) model.deceleration = h["deceleration"].as<double>();
+  if (h["timeout"]) model.timeout = h["timeout"].as<double>();
+  if (h["postMoveEnable"]) model.postMoveEnable = h["postMoveEnable"].as<bool>();
+  if (h["postMovePosition"]) model.postMovePosition = h["postMovePosition"].as<double>();
+  if (h["velocity"]) {
+    const auto v = h["velocity"];
+    checkKeys(v, {"to", "from"});
+    if (v["to"]) model.velocityTo = v["to"].as<double>();
+    if (v["from"]) model.velocityFrom = v["from"].as<double>();
+  }
+  return model;
+}
 inline EncoderConfig parseEncoder(const YAML::Node &encoder) {
   checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter", "delayComp", "latch", "primary", "useAsCSPDrvEnc"});
   EncoderConfig result;
@@ -189,6 +208,7 @@ inline EncoderConfig parseEncoder(const YAML::Node &encoder) {
   if (encoder["useAsCSPDrvEnc"]) result.encoderCspDrive = flag(encoder["useAsCSPDrvEnc"]);
   if (encoder["homing"]) {
     const auto h = encoder["homing"];
+    result.encoderHoming = parseEncoderHoming(h);
     if (h["refToEncIDAtStartup"]) result.encoderRefAtStartup = h["refToEncIDAtStartup"].as<int>();
     if (h["refAtHome"]) result.encoderRefAtHome = h["refAtHome"].as<int>();
     if (h["tolToPrim"]) result.encoderMaxDiff = h["tolToPrim"].as<double>();
@@ -417,26 +437,8 @@ inline System loadYaml(const std::string &path) {
         common.monitoring->slaveControlDeadband = deadband;
       }
     }
-    if (axis["encoder"] && axis["encoder"]["homing"]) {
-      const auto h = axis["encoder"]["homing"];
-      checkKeys(h, {"type", "position", "velocity", "acceleration", "deceleration", "timeout", "latchCount", "postMoveEnable", "postMovePosition", "refToEncIDAtStartup", "refAtHome", "tolToPrim"});
-      HomingConfig model;
-      if (h["type"]) model.type = h["type"].as<int>();
-      if (h["latchCount"]) model.latchCount = h["latchCount"].as<int>();
-      if (h["position"]) model.position = h["position"].as<double>();
-      if (h["acceleration"]) model.acceleration = h["acceleration"].as<double>();
-      if (h["deceleration"]) model.deceleration = h["deceleration"].as<double>();
-      if (h["timeout"]) model.timeout = h["timeout"].as<double>();
-      if (h["postMoveEnable"]) model.postMoveEnable = h["postMoveEnable"].as<bool>();
-      if (h["postMovePosition"]) model.postMovePosition = h["postMovePosition"].as<double>();
-      if (h["velocity"]) {
-        const auto v = h["velocity"];
-        checkKeys(v, {"to", "from"});
-        if (v["to"]) model.velocityTo = v["to"].as<double>();
-        if (v["from"]) model.velocityFrom = v["from"].as<double>();
-      }
-      common.homing = model;
-    }
+    if (axis["encoder"] && axis["encoder"]["homing"])
+      common.homing = parseEncoderHoming(axis["encoder"]["homing"]);
     if (type == "physical") {
       checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller", "input", "encoders"});
       const auto drive = axis["drive"],
@@ -466,8 +468,6 @@ inline System loadYaml(const std::string &path) {
         if (!axis["encoders"].IsSequence()) throw std::runtime_error("Expected encoders sequence");
         for (const auto &item : axis["encoders"]) {
           checkKeys(item, {"encoder"});
-          if (item["encoder"]["homing"])
-            checkKeys(item["encoder"]["homing"], {"refToEncIDAtStartup", "refAtHome", "tolToPrim"});
           hardware.additionalEncoders.push_back(parseEncoder(item["encoder"]));
         }
       }

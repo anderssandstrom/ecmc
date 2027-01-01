@@ -1,3 +1,9 @@
+## Additional encoder homing — 2027-01-01
+
+- Added shared parsing and command planning for additional encoder homing, using the existing selected-encoder commands. Reference and selection options remain supported. Added a mixed YAML homing fixture.
+- Previous c224c55 CI was in progress when checked (full builds 53123061474, hardware-free 53123061470). This increment is unverified.
+- Remaining work includes profile defaults, unchanged legacy multi_encoder fixture parity, runtime regression, physical startup and hardware qualification. No RT changes.
+
 ## Multiple encoder checkpoint — 2027-01-01
 
 - bfca53f: hardware-free CI 53121424383 passed. Full builds 53121424355: EPICS passed, native and OPC UA failed in native_hardware_catalog with "Unsupported native PDO type".
