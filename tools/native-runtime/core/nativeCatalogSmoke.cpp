@@ -511,5 +511,17 @@ axes: [{file: axis.yaml, device: drive}]
   try { resolvePhysicalAxis(wide, driveBus, axisHardware, profiles); }
   catch (const std::runtime_error &) { badDirection = true; }
   CHECK(badDirection);
+  auto multi = physical;
+  EncoderConfig extra;
+  extra.encoderPosition = "ec0.s0.pos32";
+  extra.encoderBits = 32;
+  extra.encoderType = 0;
+  extra.encoderDenominator = 10000;
+  multi.additionalEncoders.push_back(extra);
+  const auto multiPlan = planPhysicalAxisParameters(multi, driveBus, axisHardware, profiles);
+  CHECK(std::equal(physicalPlan.begin(), physicalPlan.end(), multiPlan.begin()));
+  CHECK(multiPlan.at(physicalPlan.size()) == "Cfg.AddAxisEnc(1)");
+  CHECK(multiPlan.at(physicalPlan.size()+1) == "Cfg.SelectAxisEncConfig(1,2)");
+  CHECK(multiPlan.back() == "Cfg.SelectAxisEncConfig(1,1)");
   return 0;
 }

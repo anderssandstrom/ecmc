@@ -55,7 +55,8 @@ inline void appendEncoderLinks(std::vector<std::string> &commands,
 }
 inline void appendEncoderSettings(std::vector<std::string> &commands,
     const EncoderConfig &encoder, const std::string &id, double encoderDenominator,
-    unsigned defaultBits, unsigned defaultType, unsigned defaultAbsBits, unsigned source) {
+    unsigned defaultBits, unsigned defaultType, unsigned defaultAbsBits, unsigned source,
+    bool configureSource = true) {
   const auto set = [&](const std::string &command, double value) {
     commands.push_back("Cfg." + command + "(" + id + "," + number(value) + ")");
   };
@@ -70,7 +71,7 @@ inline void appendEncoderSettings(std::vector<std::string> &commands,
   if (encoder.encoderOffset && !std::isfinite(*encoder.encoderOffset))
     throw std::runtime_error("Invalid encoder offset");
   set("SetAxisEncType", encType);
-  set("SetAxisEncSourceType", source);
+  if (configureSource) set("SetAxisEncSourceType", source);
   set("SetAxisEncAbsBits", absBits);
   if (encType == 1) set("SetAxisEncEnableRefAtHome", 0);
   set("SetAxisEncOffset", encoder.encoderOffset.value_or(0));
@@ -180,6 +181,26 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   commands.insert(commands.end(), monitoring.begin(), monitoring.end());
   const auto homing = planHoming(axis);
   commands.insert(commands.end(), homing.begin(), homing.end());
+  if (!axis.additionalEncoders.empty()) {
+    const auto index = indexPdos(topology, hardware);
+    unsigned encoderIndex = 1;
+    for (const auto &encoder : axis.additionalEncoders) {
+      if (!encoder.encoderPosition || !encoder.encoderDenominator ||
+          !encoder.encoderBits || !encoder.encoderType ||
+          !std::isfinite(*encoder.encoderDenominator) || *encoder.encoderDenominator == 0 ||
+          !std::isfinite(encoder.encoderNumerator) || encoder.encoderNumerator == 0)
+        throw std::runtime_error("Additional encoder requires position, scaling, bits and type");
+      const auto position = resolveEncoderPosition(index, *encoder.encoderPosition);
+      if (!*encoder.encoderBits || *encoder.encoderBits > integerPdoWidth(position.entry.type))
+        throw std::runtime_error("Additional encoder bits outside PDO width");
+      commands.push_back("Cfg.AddAxisEnc(" + id + ")");
+      set("SelectAxisEncConfig", ++encoderIndex);
+      appendEncoderLinks(commands, encoder, id, position.path(), topology, hardware);
+      appendEncoderSettings(commands, encoder, id, *encoder.encoderDenominator,
+        *encoder.encoderBits, *encoder.encoderType, 0, 0, false);
+    }
+    set("SelectAxisEncConfig", 1);
+  }
   return commands;
 }
 }

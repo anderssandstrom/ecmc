@@ -107,6 +107,7 @@ struct EncoderConfig {
   std::optional<EncoderLatchConfig> encoderLatch;
 };
 struct HardwareConfig : EncoderConfig {
+  std::vector<EncoderConfig> additionalEncoders;
   std::string device;
   double driveNumerator = 1;
   std::optional<double> driveDenominator;
