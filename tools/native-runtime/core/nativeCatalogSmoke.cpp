@@ -434,6 +434,37 @@ axes: [{file: axis.yaml, device: drive}]
   const auto embedded = loadYaml((profileDir / "embedded.yaml").string());
   CHECK(embedded.axes.size() == 1);
   CHECK(embedded.axes.front().physical().name == loadedAxis.name);
+  // Legacy encoder files may contain a var mapping and use either macro spelling.
+  {
+    std::ofstream encFile(profileDir / "encoder.yaml");
+    encFile << R"(var: {drive: 0}
+encoder:
+  numerator: 360
+  denominator: 12800
+  position: ec0.s${drive}.pos
+  bits: 16
+  type: 0
+)";
+    encFile.close();
+    auto system = YAML::LoadFile((profileDir / "system.yaml").string());
+    system["axes"][0]["macros"]["ENC_ENTRY"] = "pos";
+    system["axes"][0]["encoders"] = YAML::Load(R"( - {file: encoder.yaml}
+- encoder: {numerator: 360, denominator: 12800, position: "ec0.s$(DRV_SLAVE).${ENC_ENTRY}", bits: 16, type: 0}
+)");
+    std::ofstream out(profileDir / "mixed.yaml");
+    out << system;
+  }
+  const auto mixed = loadYaml((profileDir / "mixed.yaml").string());
+  const auto mixedAxis = mixed.axes.front().physical();
+  CHECK(mixedAxis.additionalEncoders.size() == 2);
+  CHECK(mixedAxis.additionalEncoders[0].encoderPosition.value() == "ec0.s0.pos");
+  CHECK(mixedAxis.additionalEncoders[1].encoderPosition.value() == "ec0.s0.pos");
+  CHECK(expandAxisMacros("${MISSING=42}/$(MISSING=7)", {}) == "42/7");
+  CHECK(expandAxisMacros("${X=42}/$(X=7)", {{"X", "9"}}) == "9/9");
+  bool malformedMacro = false;
+  try { expandAxisMacros("${X", {}); }
+  catch (const std::runtime_error &) { malformedMacro = true; }
+  CHECK(malformedMacro);
   std::filesystem::remove_all(profileDir);
   // Synthetic catalog uses short names for these two unused PDO fields.
   shared.encoderControl = "ec";
@@ -523,5 +554,25 @@ axes: [{file: axis.yaml, device: drive}]
   CHECK(multiPlan.at(physicalPlan.size()) == "Cfg.AddAxisEnc(1)");
   CHECK(multiPlan.at(physicalPlan.size()+1) == "Cfg.SelectAxisEncConfig(1,2)");
   CHECK(multiPlan.back() == "Cfg.SelectAxisEncConfig(1,1)");
+  multi.additionalEncoders[0].encoderPrimary = true;
+  multi.additionalEncoders[0].encoderCspDrive = true;
+  multi.additionalEncoders[0].encoderRefAtStartup = 1;
+  multi.additionalEncoders[0].encoderRefAtHome = 1;
+  multi.additionalEncoders[0].encoderMaxDiff = 0.25;
+  const auto optionsPlan = planPhysicalAxisParameters(multi, driveBus, axisHardware, profiles);
+  for (const auto &command : {"Cfg.SelectAxisEncPrimary(1,2)", "Cfg.SelectAxisEncCSPDrv(1,2)",
+       "Cfg.SetAxisEncRefToOtherEncAtStartup(1,1)", "Cfg.SetAxisEncEnableRefAtHome(1,1)",
+       "Cfg.SetAxisEncMaxDiffToPrimEnc(1,0.25)"})
+    CHECK(std::find(optionsPlan.begin(), optionsPlan.end(), command) != optionsPlan.end());
+  multi.additionalEncoders[0].encoderRefAtStartup = 2;
+  bool badReference = false;
+  try { planPhysicalAxisParameters(multi, driveBus, axisHardware, profiles); }
+  catch (const std::runtime_error &) { badReference = true; }
+  CHECK(badReference);
+  multi.additionalEncoders.resize(ECMC_MAX_ENCODERS);
+  bool tooMany = false;
+  try { planPhysicalAxisParameters(multi, driveBus, axisHardware, profiles); }
+  catch (const std::runtime_error &) { tooMany = true; }
+  CHECK(tooMany);
   return 0;
 }

@@ -181,6 +181,30 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   commands.insert(commands.end(), monitoring.begin(), monitoring.end());
   const auto homing = planHoming(axis);
   commands.insert(commands.end(), homing.begin(), homing.end());
+  if (axis.additionalEncoders.size() >= ECMC_MAX_ENCODERS)
+    throw std::runtime_error("Too many encoders");
+  const auto encoderOptions = [&](const EncoderConfig &encoder, unsigned encoderIndex) {
+    const auto count = axis.additionalEncoders.size() + 1;
+    if (encoder.encoderRefAtStartup) {
+      const auto ref = *encoder.encoderRefAtStartup;
+      if (ref != -1 && (ref < 1 || static_cast<size_t>(ref) > count || static_cast<unsigned>(ref) == encoderIndex))
+        throw std::runtime_error("Invalid encoder startup reference");
+      set("SetAxisEncRefToOtherEncAtStartup", ref);
+    }
+    if (encoder.encoderRefAtHome) {
+      if (*encoder.encoderRefAtHome < -1 || *encoder.encoderRefAtHome > 1)
+        throw std::runtime_error("Invalid encoder homing reference enable");
+      set("SetAxisEncEnableRefAtHome", *encoder.encoderRefAtHome);
+    }
+    if (encoder.encoderMaxDiff) {
+      if (!std::isfinite(*encoder.encoderMaxDiff) || *encoder.encoderMaxDiff < 0)
+        throw std::runtime_error("Invalid maximum encoder difference");
+      set("SetAxisEncMaxDiffToPrimEnc", *encoder.encoderMaxDiff);
+    }
+    if (encoder.encoderPrimary.value_or(false)) set("SelectAxisEncPrimary", encoderIndex);
+    if (encoder.encoderCspDrive.value_or(false)) set("SelectAxisEncCSPDrv", encoderIndex);
+  };
+  encoderOptions(axis, 1);
   if (!axis.additionalEncoders.empty()) {
     const auto index = indexPdos(topology, hardware);
     unsigned encoderIndex = 1;
@@ -198,6 +222,7 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
       appendEncoderLinks(commands, encoder, id, position.path(), topology, hardware);
       appendEncoderSettings(commands, encoder, id, *encoder.encoderDenominator,
         *encoder.encoderBits, *encoder.encoderType, 0, 0, false);
+      encoderOptions(encoder, encoderIndex);
     }
     set("SelectAxisEncConfig", 1);
   }

@@ -2,6 +2,7 @@
 #include "ecmcConfigExecution.h"
 #include "nativeBusTopology.h"
 #include "ecmcGlobalsExtern.h"
+#include "ecmcDefinitions.h"
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -105,6 +106,9 @@ struct EncoderConfig {
   std::optional<EncoderFilterConfig> encoderVelocityFilter, encoderPositionFilter;
   std::optional<EncoderDelayConfig> encoderDelay;
   std::optional<EncoderLatchConfig> encoderLatch;
+  std::optional<bool> encoderPrimary, encoderCspDrive;
+  std::optional<int> encoderRefAtStartup, encoderRefAtHome;
+  std::optional<double> encoderMaxDiff;
 };
 struct HardwareConfig : EncoderConfig {
   std::vector<EncoderConfig> additionalEncoders;

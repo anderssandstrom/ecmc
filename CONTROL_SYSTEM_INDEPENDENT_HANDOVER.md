@@ -1,3 +1,10 @@
+## Multiple encoder checkpoint — 2027-01-01
+
+- bfca53f: hardware-free CI 53121424383 passed. Full builds 53121424355: EPICS passed, native and OPC UA failed in native_hardware_catalog with "Unsupported native PDO type".
+- This change accepts core 32/64-bit PDO types in the catalog, adds scoped var and both macro spellings, and covers mixed encoder YAML, primary/CSP selection and encoder references. Checks the core encoder count limit. New CI is unverified.
+- 64-bit EtherCAT access depends on platform macros. Physical startup and hardware qualification remain guarded. Additional encoder homing beyond reference settings, profile defaults and runtime tests remain open. No RT changes.
+- Preserve existing EPICS, Python/Jinja and ECB paths. Next verify CI and compare unchanged multi_encoder examples against legacy output.
+
 ## Current checkpoint — 2026-12-31
 
 - ECMC two-parent RC2 merge ab50c7d: EPICS, native, OPC UA and hardware-free regression CI all passed. Both repositories are zero commits behind their respective RC2 branches.

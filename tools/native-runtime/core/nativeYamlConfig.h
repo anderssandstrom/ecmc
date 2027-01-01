@@ -27,20 +27,43 @@ inline std::string expandAxisMacros(const std::string &value,
   std::string result;
   size_t start = 0;
   while (start < value.size()) {
-    const auto open = value.find("$(", start);
+    const auto open = value.find('$', start);
     if (open == std::string::npos) { result += value.substr(start); break; }
     result += value.substr(start, open-start);
-    const auto close = value.find(')', open+2);
+    if (open+1 == value.size() || (value[open+1] != '(' && value[open+1] != '{')) {
+      result += '$';
+      start = open+1;
+      continue;
+    }
+    const char delimiter = value[open+1] == '(' ? ')' : '}';
+    const auto close = value.find(delimiter, open+2);
     if (close == std::string::npos) throw std::runtime_error("Unterminated axis macro");
-    const auto key = value.substr(open+2, close-open-2);
+    const auto expression = value.substr(open+2, close-open-2);
+    const auto equals = expression.find('=');
+    const auto key = expression.substr(0, equals);
+    if (key.empty()) throw std::runtime_error("Empty axis macro");
     const auto found = macros.find(key);
-    if (found == macros.end()) throw std::runtime_error("Undefined axis macro: " + key);
-    if (found->second.find("$(") != std::string::npos)
+    if (found == macros.end() && equals == std::string::npos)
+      throw std::runtime_error("Undefined axis macro: " + key);
+    const auto replacement = found != macros.end() ? found->second : expression.substr(equals+1);
+    if (replacement.find("$(") != std::string::npos || replacement.find("${") != std::string::npos)
       throw std::runtime_error("Nested axis macro values not supported: " + key);
-    result += found->second;
+    result += replacement;
     start = close+1;
   }
   return result;
+}
+inline void addAxisVariables(const YAML::Node &variables,
+    std::map<std::string, std::string> &macros) {
+  if (!variables.IsMap()) throw std::runtime_error("Expected axis var mapping");
+  std::set<std::string> seen;
+  for (const auto &entry : variables) {
+    const auto key = entry.first.as<std::string>();
+    if (!seen.insert(key).second || !entry.second.IsScalar())
+      throw std::runtime_error("Invalid axis variable: " + key);
+    // Explicit system macros take precedence over document defaults.
+    macros.emplace(key, entry.second.as<std::string>());
+  }
 }
 inline YAML::Node expandAxisYaml(const YAML::Node &node,
     const std::map<std::string, std::string> &macros, unsigned depth = 0) {
@@ -71,7 +94,7 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
     checkKeys(reference, {"file", "device", "macros", "encoders"});
   else
     checkKeys(reference, {"device", "macros", "axis", "epics", "drive", "encoder",
-      "controller", "trajectory", "input", "softlimits", "monitoring", "encoders"});
+      "controller", "trajectory", "input", "softlimits", "monitoring", "encoders", "var"});
   std::map<std::string, std::string> macros;
   if (reference["macros"]) {
     if (!reference["macros"].IsMap()) throw std::runtime_error("Expected axis macros mapping");
@@ -95,6 +118,10 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
     document.remove("device");
     document.remove("macros");
     document.remove("encoders");
+  }
+  if (document["var"]) {
+    addAxisVariables(document["var"], macros);
+    document.remove("var");
   }
   const auto source = expandAxisYaml(document, macros);
   checkKeys(source, {"axis", "epics", "drive", "encoder", "controller", "trajectory", "input", "softlimits", "monitoring"});
@@ -135,18 +162,37 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
         if (documents.size() != 1) throw std::runtime_error("Expected one encoder YAML document");
         document = documents.front();
       } else document = YAML::Clone(item);
-      checkKeys(document, {"encoder"});
-      encoders.push_back(expandAxisYaml(document, macros));
+      checkKeys(document, {"encoder", "var"});
+      auto encoderMacros = macros;
+      if (document["var"]) {
+        addAxisVariables(document["var"], encoderMacros);
+        document.remove("var");
+      }
+      encoders.push_back(expandAxisYaml(document, encoderMacros));
     }
     axis["encoders"] = encoders;
   }
   return axis;
 }
 inline EncoderConfig parseEncoder(const YAML::Node &encoder) {
-  checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter", "delayComp", "latch"});
+  checkKeys(encoder, {"numerator", "denominator", "homing", "position", "bits", "control", "status", "absOffset", "type", "absBits", "allowOverUnderFlow", "unit", "desc", "reset", "warning", "ready", "error", "filter", "delayComp", "latch", "primary", "useAsCSPDrvEnc"});
   EncoderConfig result;
   result.encoderNumerator = encoder["numerator"].as<double>();
   if (encoder["denominator"]) result.encoderDenominator = encoder["denominator"].as<double>();
+  const auto flag = [](const YAML::Node &node) {
+    const auto value = node.as<std::string>();
+    if (value == "1" || value == "true" || value == "yes" || value == "on") return true;
+    if (value == "0" || value == "false" || value == "no" || value == "off") return false;
+    throw std::runtime_error("Invalid encoder flag: " + value);
+  };
+  if (encoder["primary"]) result.encoderPrimary = flag(encoder["primary"]);
+  if (encoder["useAsCSPDrvEnc"]) result.encoderCspDrive = flag(encoder["useAsCSPDrvEnc"]);
+  if (encoder["homing"]) {
+    const auto h = encoder["homing"];
+    if (h["refToEncIDAtStartup"]) result.encoderRefAtStartup = h["refToEncIDAtStartup"].as<int>();
+    if (h["refAtHome"]) result.encoderRefAtHome = h["refAtHome"].as<int>();
+    if (h["tolToPrim"]) result.encoderMaxDiff = h["tolToPrim"].as<double>();
+  }
   if (encoder["position"]) result.encoderPosition = encoder["position"].as<std::string>();
   const auto readBit = [](const YAML::Node &n, const char *key, std::optional<unsigned> &value) {
     if (n[key]) value = n[key].as<unsigned>();
@@ -373,7 +419,7 @@ inline System loadYaml(const std::string &path) {
     }
     if (axis["encoder"] && axis["encoder"]["homing"]) {
       const auto h = axis["encoder"]["homing"];
-      checkKeys(h, {"type", "position", "velocity", "acceleration", "deceleration", "timeout", "latchCount", "postMoveEnable", "postMovePosition"});
+      checkKeys(h, {"type", "position", "velocity", "acceleration", "deceleration", "timeout", "latchCount", "postMoveEnable", "postMovePosition", "refToEncIDAtStartup", "refAtHome", "tolToPrim"});
       HomingConfig model;
       if (h["type"]) model.type = h["type"].as<int>();
       if (h["latchCount"]) model.latchCount = h["latchCount"].as<int>();
@@ -421,7 +467,7 @@ inline System loadYaml(const std::string &path) {
         for (const auto &item : axis["encoders"]) {
           checkKeys(item, {"encoder"});
           if (item["encoder"]["homing"])
-            throw std::runtime_error("Additional encoder homing is not yet supported");
+            checkKeys(item["encoder"]["homing"], {"refToEncIDAtStartup", "refAtHome", "tolToPrim"});
           hardware.additionalEncoders.push_back(parseEncoder(item["encoder"]));
         }
       }

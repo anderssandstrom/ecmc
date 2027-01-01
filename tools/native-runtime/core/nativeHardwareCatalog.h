@@ -24,7 +24,8 @@ struct HardwareProfile {
   std::vector<PdoEntry> entries;
 };
 inline bool supportedPdoType(const std::string &type) {
-  return type == "B1" || type == "U16" || type == "S16";
+  return type == "B1" || type == "U16" || type == "S16" ||
+    type == "U32" || type == "S32" || type == "U64" || type == "S64";
 }
 using HardwareCatalog = std::map<std::string, HardwareProfile>;
 inline unsigned bounded(const YAML::Node &node, unsigned max) {
