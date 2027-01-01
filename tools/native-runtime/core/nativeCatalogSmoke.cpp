@@ -292,6 +292,8 @@ syncManagers:
       - {name: ds, pdo: 0x1a00, index: 0x6000, subindex: 1, type: U16}
       - {name: pos, pdo: 0x1a01, index: 0x6000, subindex: 2, type: U16}
       - {name: es, pdo: 0x1a02, index: 0x6000, subindex: 3, type: U16}
+      - {name: pos32, pdo: 0x1a03, index: 0x6000, subindex: 4, type: S32}
+      - {name: pos64, pdo: 0x1a04, index: 0x6000, subindex: 5, type: U64}
 )"));
   const auto resolved = resolveStepperAxis(axisProfile, driveBus, axisHardware, "drive");
   CHECK(resolved.enable == "ec0.s0.dc.0");
@@ -480,16 +482,34 @@ axes: [{file: axis.yaml, device: drive}]
   overrides.forwardInput = "ec0.s0.ds.12";
   invalidAxis.encoderPosition = "missingEncoder";
   invalidAxis.forward.entry = "missingLimit";
-  const auto overridden = resolveStepperAxis(invalidAxis, driveBus, axisHardware,
+  const auto overriddenMapping = resolveStepperAxis(invalidAxis, driveBus, axisHardware,
                                              "drive", &overrides);
-  CHECK(overridden.setpoint == "ec0.s0.vel");
-  CHECK(overridden.position == "ec0.s0.pos");
-  CHECK(overridden.forward == "ec0.s0.ds.12");
+  CHECK(overriddenMapping.setpoint == "ec0.s0.vel");
+  CHECK(overriddenMapping.position == "ec0.s0.pos");
+  CHECK(overriddenMapping.forward == "ec0.s0.ds.12");
   // Invalid explicit overrides must still be rejected.
   overrides.driveSetpoint = "ec0.s0.dc";
   bool badOverride = false;
   try { resolveStepperAxis(invalidAxis, driveBus, axisHardware, "drive", &overrides); }
   catch (const std::runtime_error &) { badOverride = true; }
   CHECK(badOverride);
+  auto wide = physical;
+  wide.encoderPosition = "ec0.s0.pos32";
+  wide.encoderBits = 32;
+  CHECK(resolvePhysicalAxis(wide, driveBus, axisHardware, profiles).position == "ec0.s0.pos32");
+  wide.encoderPosition = "ec0.s0.pos64";
+  wide.encoderBits = 64;
+  CHECK(resolvePhysicalAxis(wide, driveBus, axisHardware, profiles).position == "ec0.s0.pos64");
+  wide.encoderPosition = "ec0.s0.pos32";
+  bool badWidth = false;
+  try { resolvePhysicalAxis(wide, driveBus, axisHardware, profiles); }
+  catch (const std::runtime_error &) { badWidth = true; }
+  CHECK(badWidth);
+  wide.encoderPosition = "ec0.s0.vel";
+  wide.encoderBits = 16;
+  bool badDirection = false;
+  try { resolvePhysicalAxis(wide, driveBus, axisHardware, profiles); }
+  catch (const std::runtime_error &) { badDirection = true; }
+  CHECK(badDirection);
   return 0;
 }
