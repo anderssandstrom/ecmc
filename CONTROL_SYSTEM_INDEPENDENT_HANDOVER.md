@@ -1,3 +1,7 @@
+## Published CSP integration — 2027-01-01
+
+ECMC 7494643 passed full builds 53145975014 and hardware-free 53145975021. ecmccfg d3140f2 passed Jinja 53149007910, hardware-free 53149007982 and offline native configuration 53149007958. The shared hardware profile headers are identical. This increment pins d3140f2 and replaces the synthetic positive CSP fixture with the published catalog and example; the derived negative tests remain. New ECMC CI pending. No runtime or EPICS changes; no physical startup qualification. Next qualify mandatory SDOs, distributed clocks, watchdog, reset handling and startup delay against canonical EL7211-9014 scripts, then continue physical validation.
+
 ## Offline CSP planning — 2027-01-01
 
 EL7211-9014_CSP_ALL uses axis.mode CSP, drive.type 1, whole DS402 control/status words and S32 position output. Shared EL72xx profile provides encoder and drive defaults. Explicit limit inputs required. Tests use synthetic PDOs with the pinned shared profile. The companion hardware catalog and deployment example are still unpublished. Physical execution remains guarded.

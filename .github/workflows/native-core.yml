@@ -120,7 +120,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: anderssandstrom/ecmccfg
-          ref: 795c3dd5e6e20a67193c9e41609ce8aa8d740017
+          ref: d3140f20b64a2c579568093f4d17f3ea4f91e108
           path: .ci-deps/ecmccfg
           persist-credentials: false
       - name: Verify native planner against actual ecmccfg profiles
