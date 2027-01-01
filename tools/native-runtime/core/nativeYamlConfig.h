@@ -89,6 +89,26 @@ inline YAML::Node expandAxisYaml(const YAML::Node &node,
   }
   return YAML::Clone(node);
 }
+// Keep system selectors outside the legacy encoder mapping. All motion keys
+// still go through parseEncoder, including unknown-key and nested validation.
+inline YAML::Node normalizeEncoderEntry(const YAML::Node &entry) {
+  if (!entry.IsMap()) throw std::runtime_error("Expected encoder entry mapping");
+  if (entry["file"] || entry["encoder"]) return entry;
+  YAML::Node result(YAML::NodeType::Map);
+  YAML::Node settings(YAML::NodeType::Map);
+  std::set<std::string> seen;
+  for (const auto &field : entry) {
+    const auto key = field.first.as<std::string>();
+    if (!seen.insert(key).second) throw std::runtime_error("Duplicate encoder key: " + key);
+    if (key == "device" || key == "channel" || key == "var")
+      result[key] = field.second;
+    else
+      settings[key] = field.second;
+  }
+  if (!settings.size()) throw std::runtime_error("Missing inline encoder settings");
+  result["encoder"] = settings;
+  return result;
+}
 inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &systemPath,
     const Topology &topology) {
   if (reference["file"])
@@ -153,7 +173,8 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
     if (kind != "joint" || !reference["encoders"].IsSequence())
       throw std::runtime_error("Additional encoders require a physical axis and a sequence");
     YAML::Node encoders(YAML::NodeType::Sequence);
-    for (const auto &item : reference["encoders"]) {
+    for (const auto &entry : reference["encoders"]) {
+      const auto item = normalizeEncoderEntry(entry);
       YAML::Node document;
       if (item["file"]) {
         checkKeys(item, {"file", "device", "channel"});
@@ -306,8 +327,9 @@ inline EncoderConfig parseEncoder(const YAML::Node &encoder) {
   return result;
 }
 // Bind the system-level selector without changing the legacy encoder document.
-inline EncoderConfig parseAdditionalEncoder(const YAML::Node &item,
+inline EncoderConfig parseAdditionalEncoder(const YAML::Node &entry,
     const Topology &topology, const std::string &directory) {
+  const auto item = normalizeEncoderEntry(entry);
   checkKeys(item, {"encoder", "device", "channel"});
   if (!item["device"]) {
     if (item["channel"]) throw std::runtime_error("Encoder channel requires device");

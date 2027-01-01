@@ -1,3 +1,9 @@
+## Flat additional encoder entries — 2027-01-01
+
+Under axes[].encoders[], settings such as numerator, primary and homing can now sit alongside device and channel. Existing file and encoder mappings remain supported. Use one form per entry. The shared C++ parser and profile resolver handle all three. No runtime or EPICS changes.
+
+Added command parity and invalid input tests. Local YAML fixture equivalence passed. Prior 01f118a full builds 53124021774 still running at last check. New C++ CI unverified. Next check native catalog, OPC UA and EPICS, then qualify unchanged legacy examples and runtime behavior. Physical startup remains guarded.
+
 ## Named additional encoders — 2027-01-01
 
 Native --plan-axis-parameters accepts device and optional one-based channel on embedded or external additional encoder entries. The C++ loader uses the shared encoder profile and preserves explicit YAML fields. Supply denominator when absent from the profile. Position must belong to the selected terminal. This is offline planning only. No IOCSH or RT changes.

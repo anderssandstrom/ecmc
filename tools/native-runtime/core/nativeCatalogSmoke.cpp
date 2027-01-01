@@ -490,7 +490,7 @@ DENOM=4096
 POSITION=@p@pos@channel@
 )";
     std::ofstream extraFile(profileDir / "extra.yaml");
-    extraFile << "encoder: {numerator: 2}\n";
+    extraFile << "encoder: {numerator: 2, primary: true, homing: {refAtHome: 1, tolToPrim: 0.1}}\n";
     auto doc = YAML::LoadFile((profileDir / "system.yaml").string());
     doc["ethercat"]["masters"][0]["slaves"].push_back(
       YAML::Load("{name: feedback, type: TestEncoder}"));
@@ -515,7 +515,32 @@ POSITION=@p@pos@channel@
     namedCatalog, {{"EL7041", shared}});
   CHECK(std::count(namedPlan.begin(), namedPlan.end(),
     "Cfg.LinkEcEntryToObject(ec0.s1.pos32,ax1.enc.actpos)") == 2);
+  // Replace both the file and wrapped entry with flat keys. Compare every
+  // command, including ordering, profile defaults and nested homing settings.
+  {
+    auto doc = YAML::LoadFile((profileDir / "named.yaml").string());
+    doc["axes"][0]["encoders"] = YAML::Load(R"(
+- device: feedback
+  channel: 2
+  numerator: 2
+  primary: true
+  homing: {refAtHome: 1, tolToPrim: 0.1}
+- device: feedback
+  numerator: 1
+  denominator: 8192
+  position: ec0.s1.pos32
+)");
+    std::ofstream out(profileDir / "flat.yaml");
+    out << doc;
+  }
+  const auto flatSystem = loadYaml((profileDir / "flat.yaml").string(), profileDir.string());
+  CHECK(planPhysicalAxisParameters(flatSystem.axes.front().physical(), flatSystem.topology,
+    namedCatalog, {{"EL7041", shared}}) == namedPlan);
   for (const auto *invalid : {
+       "{device: feedback, numerator: 1, numerator: 2}",
+       "{device: feedback, numerator: 1, unknown: 2}",
+       "{encoder: {numerator: 1}, numerator: 2}",
+       "{file: extra.yaml, numerator: 2}",
        "{device: missing, encoder: {numerator: 1}}",
        "{device: feedback, channel: 3, encoder: {numerator: 1}}",
        "{device: feedback, encoder: {numerator: 1, position: ec0.s0.pos}}",
