@@ -13,6 +13,33 @@ templates="$cfg/scripts/jinja2/templates"
 # Offline DS402 planning with the published ecmccfg deployment example and PDO catalog.
 servo="$cfg/hardware/native/examples/EL7211-9014-CSP-system.yaml"
 servo_catalog="$cfg/hardware/native/beckhoff/EL7211-9014_CSP_ALL.yaml"
+# Validate complete terminal startup planning using the generated catalog,
+# while deliberately leaving motor completion and hardware execution guarded.
+"$runner" "$servo" --plan-bus "$servo_catalog" > "$tmp/csp-bus.plan"
+while IFS= read -r expected; do
+  grep -Fx "$expected" "$tmp/csp-bus.plan"
+done <<'EOF'
+Cfg.SetSampleRate(1000)
+Cfg.EcSlaveVerify(0,0,0x2,0x1c2b3052)
+Cfg.EcWriteSdo(0,0x1011,0x1,1684107116,4)
+Cfg.EcWriteSdo(0,0x8008,0x1,1,1)
+Cfg.EcWriteSdo(0,0x8008,0x2,1,1)
+Cfg.EcWriteSdo(0,0x8008,0x3,1,1)
+Cfg.EcWriteSdo(0,0x8010,0x39,2,1)
+Cfg.EcWriteSdo(0,0x8010,0x3a,4,1)
+Cfg.EcWriteSdo(0,0x8010,0x14,50,4)
+Cfg.EcWriteSdo(0,0x8010,0x15,50,4)
+Cfg.EcSlaveConfigDC(0,0x700,1000000,500000,0,0)
+Cfg.EcSlaveConfigWatchDog(0,2498,2000)
+Cfg.EcAddSdo(0,0x8011,0x11,1000,4)
+Cfg.EcAddSdo(0,0x1c32,0x2,1000000,4)
+Cfg.EcAddSdo(0,0x1c33,0x2,1000000,4)
+Cfg.EcAddSdo(0,0x7010,0x3,8,1)
+Cfg.EcSetDelayECOkAtStartup(10000)
+EOF
+if grep -F 'Cfg.EcSetSlaveSDOSettingsDone(' "$tmp/csp-bus.plan"; then
+  exit 1
+fi
 plan_servo() {
   "$runner" "$1" --plan-axis-parameters "$servo_catalog" "$cfg/scripts"
 }

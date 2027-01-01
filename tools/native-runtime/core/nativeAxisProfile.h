@@ -130,8 +130,8 @@ inline StepperAxisProfile resolveSharedAxisProfile(const std::string &directory,
   const auto drive = hwProfile::resolve(directory,type,type,0,0,1,"drive",mode,"openloop",false,caps);
   const auto encoder = hwProfile::resolve(directory,type,type,0,0,1,"encoder",mode,"openloop",false,caps);
   const bool ds402 = drive.at("TYPE") == "1";
-  if (ds402 ? type != "EL7211-9014_CSP_ALL" || !csp :
-              type != "EL7041" || csp || drive.at("TYPE") != "0")
+  // Qualify supported drive classes/modes, not a list of terminal part numbers.
+  if (ds402 ? !csp : csp || drive.at("TYPE") != "0")
     throw std::runtime_error("Unsupported native drive profile: " + type);
   hwProfile::Fields input;
   if (!ds402) input = hwProfile::resolve(directory,type,type,0,0,1,"input",mode,"openloop",false,caps);

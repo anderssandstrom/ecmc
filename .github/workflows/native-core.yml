@@ -120,7 +120,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: anderssandstrom/ecmccfg
-          ref: d3140f20b64a2c579568093f4d17f3ea4f91e108
+          ref: 02be12c290f7272e54b1ac8a4a024a379e63973b
           path: .ci-deps/ecmccfg
           persist-credentials: false
       - name: Verify native planner against actual ecmccfg profiles
@@ -135,6 +135,11 @@ jobs:
             grep -Fx "Cfg.SetAxisDrvScaleDenom($axis,32768)" build-logs/shared-profile-plan.log
             grep -Fx "Cfg.SetAxisEncScaleDenom($axis,12800)" build-logs/shared-profile-plan.log
             grep -Fx "Cfg.SetAxisEncBits($axis,16)" build-logs/shared-profile-plan.log
+          done
+          "$runner" "$system" --plan-bus "$cfg/hardware/native/beckhoff" "$cfg/hardware/native/motors" > build-logs/shared-motor-plan.log
+          for slave in 1 2; do
+            grep -Fx "Cfg.EcAddSdo($slave,0x8010,0x1,2000,2)" build-logs/shared-motor-plan.log
+            grep -Fx "Cfg.EcSetSlaveSDOSettingsDone($slave,1,1)" build-logs/shared-motor-plan.log
           done
       - name: Build standalone ECB for native configuration integration
         if: matrix.backend != 'epics'

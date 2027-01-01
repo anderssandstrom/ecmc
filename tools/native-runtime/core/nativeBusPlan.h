@@ -54,13 +54,11 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
     const auto pos = std::to_string(position++);
     const auto identity = pos + "," + hexField(profile.vendor) + "," + hexField(profile.product);
     plan.push_back("Cfg.EcSlaveVerify(0," + identity + ")");
-    if (slave.profile == "EL7211-9014_CSP_ALL" && !profile.startup)
-      throw std::runtime_error("Missing EL7211-9014 startup catalog");
     if (profile.startup && profile.startup->resetRequired && !slave.reset)
       throw std::runtime_error("Explicit reset opt-in required: " + slave.name);
     if (slave.reset) {
       if (!(profile.startup && profile.startup->resetRequired) &&
-          (slave.profile != "EL7041" || slave.motorProfile.empty()))
+          !(profile.motorSettings && profile.motorSettings->allowReset && !slave.motorProfile.empty()))
         throw std::runtime_error("Reset requires a supported motor profile: " + slave.name);
       plan.push_back("Cfg.EcWriteSdo(" + pos + ",0x1011,0x1,1684107116,4)");
     }
@@ -108,27 +106,11 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
     }
     if (!slave.motorProfile.empty()) {
       const auto &motor = motors.at(slave.motorProfile);
-      if (slave.profile == "EL7041") {
-        for (unsigned sub : {1u, 2u, 3u, 4u, 6u}) {
-          const auto found = std::find_if(motor.sdo.begin(), motor.sdo.end(),
-            [sub](const MotorSdo &s) { return s.index == 0x8010 && s.subindex == sub; });
-          if (found == motor.sdo.end())
-            throw std::runtime_error("Missing mandatory EL7041 motor SDO");
-        }
-      } else {
-        throw std::runtime_error("Motor SDO planning not supported for " + slave.profile);
-      }
-      const auto setting = [&motor](unsigned sub) {
-        return std::find_if(motor.sdo.begin(), motor.sdo.end(),
-          [sub](const MotorSdo &s) { return s.index == 0x8010 && s.subindex == sub; })->value;
-      };
-      const auto runCurrent = setting(1), reducedCurrent = setting(2);
-      if (!runCurrent || reducedCurrent > runCurrent || !setting(3) ||
-          !setting(4) || !setting(6))
-        throw std::runtime_error("Invalid EL7041 motor electrical parameters");
+      if (!profile.requiresSdoSettings || !profile.motorSettings)
+        throw std::runtime_error("Missing terminal motor configuration policy: " + slave.name);
+      validateMotorSettings(motor, *profile.motorSettings);
       for (const auto &sdo : motor.sdo)
-        plan.push_back("Cfg.EcAddSdo(" + pos + "," + hexField(sdo.index) + "," +
-          hexField(sdo.subindex) + "," + std::to_string(sdo.value) + ",2)");
+        appendSdo(StartupSdo{sdo.index, sdo.subindex, sdo.bytes, sdo.value}, false);
       plan.push_back("Cfg.EcSetSlaveSDOSettingsDone(" + pos + ",1,1)");
     }
   }

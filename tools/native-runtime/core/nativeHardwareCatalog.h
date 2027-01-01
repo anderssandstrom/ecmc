@@ -28,6 +28,15 @@ struct StartupConfig {
   unsigned delaySeconds = 0;
   std::vector<StartupSdo> immediateSdo, queuedSdo;
 };
+struct MotorSdoRule {
+  unsigned index, subindex, bytes;
+  uint32_t minimum = 0;
+  std::optional<std::pair<unsigned, unsigned>> maxFrom;
+};
+struct MotorSettings {
+  bool allowReset = false;
+  std::vector<MotorSdoRule> requiredSdo;
+};
 struct HardwareProfile {
   uint32_t vendor, product;
   bool portWiringCheck = false;
@@ -36,6 +45,7 @@ struct HardwareProfile {
   unsigned syncManager = 0;
   std::vector<PdoEntry> entries;
   std::optional<StartupConfig> startup;
+  std::optional<MotorSettings> motorSettings;
 };
 inline bool supportedPdoType(const std::string &type) {
   return type == "B1" || type == "U16" || type == "S16" ||
@@ -83,6 +93,45 @@ inline HardwareCatalog parseCatalog(const YAML::Node &root) {
   }
   return catalog;
 }
+inline unsigned unsignedSdoBytes(const std::string &type) {
+  const unsigned bytes = type == "U8" ? 1 : type == "U16" ? 2 : type == "U32" ? 4 : 0;
+  if (!bytes) throw std::runtime_error("Unsupported unsigned SDO type");
+  return bytes;
+}
+inline uint32_t unsignedSdoMax(unsigned bytes) {
+  if (bytes == 1) return 255u;
+  if (bytes == 2) return 65535u;
+  if (bytes == 4) return std::numeric_limits<uint32_t>::max();
+  throw std::runtime_error("Unsupported SDO width");
+}
+inline MotorSettings parseMotorSettings(const YAML::Node &node) {
+  checkKeys(node, {"allowReset", "requiredSdo"});
+  MotorSettings result;
+  if (node["allowReset"]) result.allowReset = node["allowReset"].as<bool>();
+  const auto entries = node["requiredSdo"];
+  if (!entries.IsSequence() || !entries.size()) throw std::runtime_error("Missing required motor SDO rules");
+  std::set<std::pair<unsigned, unsigned>> addresses;
+  for (const auto &entry : entries) {
+    checkKeys(entry, {"index", "subindex", "type", "min", "maxFrom"});
+    MotorSdoRule rule{bounded(entry["index"], 65535), bounded(entry["subindex"], 255),
+                      unsignedSdoBytes(entry["type"].as<std::string>())};
+    if (!rule.index || rule.index == 0x1011 || !addresses.emplace(rule.index, rule.subindex).second)
+      throw std::runtime_error("Invalid or duplicate motor SDO rule");
+    if (entry["min"]) rule.minimum = bounded(entry["min"], unsignedSdoMax(rule.bytes));
+    if (entry["maxFrom"]) {
+      const auto ref = entry["maxFrom"];
+      checkKeys(ref, {"index", "subindex"});
+      rule.maxFrom = std::make_pair(bounded(ref["index"], 65535), bounded(ref["subindex"], 255));
+    }
+    result.requiredSdo.push_back(rule);
+  }
+  for (const auto &rule : result.requiredSdo) {
+    if (rule.maxFrom && (!addresses.count(*rule.maxFrom) ||
+        *rule.maxFrom == std::make_pair(rule.index, rule.subindex)))
+      throw std::runtime_error("Invalid motor SDO comparison reference");
+  }
+  return result;
+}
 inline StartupConfig parseStartup(const YAML::Node &node) {
   checkKeys(node, {"resetRequired", "immediateSdo", "queuedSdo", "dc", "watchdog", "delaySeconds"});
   StartupConfig result;
@@ -107,9 +156,7 @@ inline StartupConfig parseStartup(const YAML::Node &node) {
     std::set<std::pair<unsigned, unsigned>> addresses;
     for (const auto &entry : list) {
       checkKeys(entry, {"index", "subindex", "type", "value"});
-      const auto type = entry["type"].as<std::string>();
-      const unsigned bytes = type == "U8" ? 1 : type == "U16" ? 2 : type == "U32" ? 4 : 0;
-      if (!bytes) throw std::runtime_error("Unsupported startup SDO type");
+      const unsigned bytes = unsignedSdoBytes(entry["type"].as<std::string>());
       StartupSdo sdo{bounded(entry["index"], 65535), bounded(entry["subindex"], 255), bytes, std::nullopt};
       // Reset must be explicitly permitted by topology, not hidden in a data SDO.
       if (!sdo.index || sdo.index == 0x1011 || !addresses.emplace(sdo.index, sdo.subindex).second)
@@ -117,8 +164,7 @@ inline StartupConfig parseStartup(const YAML::Node &node) {
       if (entry["value"].as<std::string>() == "cycleNs") {
         if (!allowCycle || bytes != 4) throw std::runtime_error("Invalid cycle time SDO");
       } else {
-        const auto max = bytes == 1 ? 255u : bytes == 2 ? 65535u : std::numeric_limits<uint32_t>::max();
-        sdo.value = bounded(entry["value"], max);
+        sdo.value = bounded(entry["value"], unsignedSdoMax(bytes));
       }
       entries.push_back(sdo);
     }
@@ -129,7 +175,7 @@ inline StartupConfig parseStartup(const YAML::Node &node) {
   return result;
 }
 inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
-  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "requiresSdoSettings", "startup", "syncManagers"});
+  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "requiresSdoSettings", "startup", "motorSettings", "syncManagers"});
   if (root["version"].as<int>() != 1) throw std::runtime_error("Unsupported catalog version");
   const auto name = root["type"].as<std::string>();
   if (name.empty()) throw std::runtime_error("Empty hardware type");
@@ -137,6 +183,10 @@ inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
   if (root["portWiringCheck"]) profile.portWiringCheck = root["portWiringCheck"].as<bool>();
   if (root["requiresSdoSettings"]) profile.requiresSdoSettings = root["requiresSdoSettings"].as<bool>();
   if (root["startup"]) profile.startup = parseStartup(root["startup"]);
+  if (root["motorSettings"]) {
+    if (!profile.requiresSdoSettings) throw std::runtime_error("Motor settings require SDO completion guard");
+    profile.motorSettings = parseMotorSettings(root["motorSettings"]);
+  }
   const auto groups = root["syncManagers"];
   if (!groups.IsSequence()) throw std::runtime_error("Expected syncManagers sequence");
   std::set<unsigned> managers;

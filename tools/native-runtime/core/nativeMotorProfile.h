@@ -6,6 +6,7 @@
 namespace ecmcNativeConfig {
 struct MotorSdo {
   unsigned index, subindex, value;
+  unsigned bytes = 2;
 };
 struct MotorProfile {
   std::string name, hardwareType;
@@ -34,11 +35,10 @@ inline MotorProfile parseMotorProfile(const YAML::Node &root) {
   std::set<std::pair<unsigned, unsigned>> addresses;
   for (const auto &entry : entries) {
     checkKeys(entry, {"index", "subindex", "type", "value"});
-    if (entry["type"].as<std::string>() != "U16")
-      throw std::runtime_error("Unsupported motor SDO type");
+    const auto bytes = unsignedSdoBytes(entry["type"].as<std::string>());
     MotorSdo sdo{bounded(entry["index"], 65535), bounded(entry["subindex"], 255),
-                 bounded(entry["value"], 65535)};
-    if (!sdo.index || !addresses.emplace(sdo.index, sdo.subindex).second)
+                 bounded(entry["value"], unsignedSdoMax(bytes)), bytes};
+    if (!sdo.index || sdo.index == 0x1011 || !addresses.emplace(sdo.index, sdo.subindex).second)
       throw std::runtime_error("Invalid or duplicate motor SDO address");
     profile.sdo.push_back(sdo);
   }
@@ -52,6 +52,28 @@ inline MotorProfile loadMotorProfile(const std::string &path) {
 inline void validateMotorCompatibility(const MotorProfile &profile, const Slave &slave) {
   if (profile.hardwareType != slave.profile)
     throw std::runtime_error("Motor profile hardware mismatch: " + slave.name);
+}
+// Terminal-specific mandatory addresses and value comparisons are declared in its catalog.
+inline void validateMotorSettings(const MotorProfile &motor, const MotorSettings &settings) {
+  std::map<std::pair<unsigned, unsigned>, const MotorSdo *> entries;
+  for (const auto &sdo : motor.sdo) {
+    if (!sdo.index || sdo.index == 0x1011 || sdo.index > 65535 || sdo.subindex > 255 ||
+        sdo.value > unsignedSdoMax(sdo.bytes) ||
+        !entries.emplace(std::make_pair(sdo.index, sdo.subindex), &sdo).second)
+      throw std::runtime_error("Invalid motor SDO");
+  }
+  if (settings.requiredSdo.empty()) throw std::runtime_error("Missing motor policy");
+  const auto lookup = [&](const std::pair<unsigned, unsigned> &address) -> const MotorSdo & {
+    const auto found = entries.find(address);
+    if (found == entries.end()) throw std::runtime_error("Missing mandatory motor SDO");
+    return *found->second;
+  };
+  for (const auto &rule : settings.requiredSdo) {
+    const auto &sdo = lookup({rule.index, rule.subindex});
+    if (sdo.bytes != rule.bytes || sdo.value < rule.minimum ||
+        (rule.maxFrom && sdo.value > lookup(*rule.maxFrom).value))
+      throw std::runtime_error("Motor SDO violates terminal policy");
+  }
 }
 using MotorCatalog = std::map<std::string, MotorProfile>;
 inline MotorCatalog loadMotorCatalog(const std::string &path) {

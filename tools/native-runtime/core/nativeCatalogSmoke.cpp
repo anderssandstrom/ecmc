@@ -221,8 +221,22 @@ sdo: [{index: 0x8010, subindex: 1, type: U16, value: 2000}]
     catch (const std::exception &) { invalid = true; }
     CHECK(invalid);
   }
-  const auto driveCatalog = parseIndividualHardware(YAML::Load(
-    "version: 1\ntype: EL7041\nvendor: 2\nproduct: 3\nrequiresSdoSettings: true\nsyncManagers: []"));
+  const auto driveCatalog = parseIndividualHardware(YAML::Load(R"(
+version: 1
+type: EL7041
+vendor: 2
+product: 3
+requiresSdoSettings: true
+motorSettings:
+  allowReset: true
+  requiredSdo:
+    - {index: 0x8010, subindex: 1, type: U16, min: 1}
+    - {index: 0x8010, subindex: 2, type: U16, maxFrom: {index: 0x8010, subindex: 1}}
+    - {index: 0x8010, subindex: 3, type: U16, min: 1}
+    - {index: 0x8010, subindex: 4, type: U16, min: 1}
+    - {index: 0x8010, subindex: 6, type: U16, min: 1}
+syncManagers: []
+)"));
   auto completeMotor = motor;
   completeMotor.sdo = {{0x8010,1,2000},{0x8010,2,500},{0x8010,3,48000},
                        {0x8010,4,160},{0x8010,6,200}};
@@ -266,6 +280,45 @@ sdo: [{index: 0x8010, subindex: 1, type: U16, value: 2000}]
   try { requireExecutableBus(driveBus, driveCatalog); }
   catch (const std::runtime_error &) { blocked = true; }
   CHECK(blocked);
+  // No terminal-specific C++ mapping is needed for an arbitrary hardware name.
+  const auto genericCatalog = parseIndividualHardware(YAML::Load(R"(
+version: 1
+type: NewDrive
+vendor: 2
+product: 4
+requiresSdoSettings: true
+motorSettings:
+  requiredSdo:
+    - {index: 0x9000, subindex: 1, type: U32, min: 1}
+    - {index: 0x9000, subindex: 2, type: U8, maxFrom: {index: 0x9000, subindex: 1}}
+syncManagers: []
+)"));
+  const auto genericMotor = parseMotorProfile(YAML::Load(R"(
+version: 1
+name: genericMotor
+hardwareType: NewDrive
+sdo:
+  - {index: 0x9000, subindex: 1, type: U32, value: 100000}
+  - {index: 0x9000, subindex: 2, type: U8, value: 8}
+)"));
+  const Topology genericBus{{0, {{"newDrive", "NewDrive", "genericMotor"}}}};
+  const auto genericPlan = planBus(genericBus, genericCatalog, {{"genericMotor", genericMotor}});
+  for (const auto *command : {"Cfg.EcAddSdo(0,0x9000,0x1,100000,4)",
+      "Cfg.EcAddSdo(0,0x9000,0x2,8,1)", "Cfg.EcSetSlaveSDOSettingsDone(0,1,1)"})
+    CHECK(std::find(genericPlan.begin(), genericPlan.end(), command) != genericPlan.end());
+  auto wrongMotor = genericMotor;
+  wrongMotor.sdo.front().bytes = 2;
+  wrongMotor.sdo.front().value = 100;
+  bool wrongMotorType = false;
+  try { planBus(genericBus, genericCatalog, {{"genericMotor", wrongMotor}}); }
+  catch (const std::runtime_error &) { wrongMotorType = true; }
+  CHECK(wrongMotorType);
+  auto noPolicy = genericCatalog;
+  noPolicy.at("NewDrive").motorSettings.reset();
+  bool missingPolicy = false;
+  try { planBus(genericBus, noPolicy, {{"genericMotor", genericMotor}}); }
+  catch (const std::runtime_error &) { missingPolicy = true; }
+  CHECK(missingPolicy);
   // Canonical CSP startup, with a minimal PDO mapping; published catalog is tested separately.
   const auto servoCatalog = parseIndividualHardware(YAML::Load(R"(
 version: 1
@@ -422,7 +475,7 @@ syncManagers:
   std::filesystem::create_directory(profileDir);
   {
     std::ofstream indexFile(profileDir / "hwProfiles.index");
-    indexFile << "EL7041 EL70xx\n";
+    indexFile << "EL7041 EL70xx\nNewDrive EL70xx\n";
     std::ofstream profileFile(profileDir / "hwProfileEL70xx.profile");
     profileFile << R"(channels=1
 [part=drive mode=CSV]
@@ -448,6 +501,10 @@ BACKWARD=@p@ds.11
 )";
   }
   auto shared = resolveSharedAxisProfile(profileDir.string(), "EL7041");
+  const auto genericShared = resolveSharedAxisProfile(profileDir.string(), "NewDrive");
+  CHECK(genericShared.hardwareType == "NewDrive");
+  CHECK(genericShared.setpoint == shared.setpoint);
+  CHECK(genericShared.encoderDenominator == shared.encoderDenominator);
   // Exercise the new native loader directly, without ECB or IOCSH.
   {
     std::ofstream axisFile(profileDir / "axis.yaml");
