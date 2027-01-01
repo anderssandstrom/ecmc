@@ -157,7 +157,7 @@ int main(int argc, char **argv) {
             [&address](const auto &m) { return m.id == address.master; });
           const auto &type = master->slaves.at(address.position).profile;
           if (!profiles.count(type))
-            profiles.emplace(type, ecmcNativeConfig::resolveLegacyStepperProfile(argv[4], type));
+            profiles.emplace(type, ecmcNativeConfig::resolveSharedAxisProfile(argv[4], type, axis.csp));
         }
       }
       const auto motors = argc == 6 ? ecmcNativeConfig::loadMotorCatalog(argv[5]) : ecmcNativeConfig::MotorCatalog{};

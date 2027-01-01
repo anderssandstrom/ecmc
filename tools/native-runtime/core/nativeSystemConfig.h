@@ -113,6 +113,8 @@ struct EncoderConfig {
 };
 struct HardwareConfig : EncoderConfig {
   std::vector<EncoderConfig> additionalEncoders;
+  bool csp = false;
+  std::optional<unsigned> driveType;
   std::string device;
   double driveNumerator = 1;
   std::optional<double> driveDenominator;
@@ -386,9 +388,10 @@ inline std::vector<std::string> planHoming(const AxisConfig &axis) {
   if (h.type) set("SetAxisHomeSeqId", *h.type);
   return commands;
 }
-inline std::string planAxisCreation(const AxisConfig &axis, bool physical) {
+inline std::string planAxisCreation(const AxisConfig &axis, bool physical, unsigned driveType = 0) {
   return "Cfg.CreateAxis(" + std::to_string(axis.id) +
-    (physical ? ",1,0," : ",2,0,") + std::to_string(axis.trajectoryType) + ")";
+    (physical ? ",1," : ",2,") + std::to_string(driveType) + "," +
+    std::to_string(axis.trajectoryType) + ")";
 }
 inline std::string configure(const System &system) {
   auto error = validate(system);

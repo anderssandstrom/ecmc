@@ -139,8 +139,7 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   const auto encoderDenominator = denominator(axis.encoderDenominator,
     motor ? motor->encoderDenominator : std::nullopt, profile.encoderDenominator);
   const auto id = std::to_string(axis.id);
-  // Physical joint, stepper drive, trapezoidal trajectory (existing ECMC enum values).
-  std::vector<std::string> commands{planAxisCreation(axis, true)};
+  std::vector<std::string> commands{planAxisCreation(axis, true, profile.ds402 ? 1 : 0)};
   const auto link = [&](const std::string &path, const std::string &object) {
     commands.push_back("Cfg.LinkEcEntryToObject(" + path + ",ax" + id + "." + object + ")");
   };
@@ -149,8 +148,8 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   };
   link(resolved.enable, "drv.control");
   link(resolved.enabled, "drv.status");
-  link(resolved.setpoint, "drv.velocity");
-  link(resolved.reduceTorque, "drv.reducetorque");
+  link(resolved.setpoint, profile.csp ? "drv.position" : "drv.velocity");
+  if (!profile.ds402) link(resolved.reduceTorque, "drv.reducetorque");
   appendEncoderLinks(commands, axis, id, resolved.position, topology, hardware);
   link(resolved.forward, "mon.highlim");
   link(resolved.backward, "mon.lowlim");
@@ -172,7 +171,7 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   set("SetAxisDrvScaleDenom", driveDenominator);
   appendEncoderSettings(commands, axis, id, encoderDenominator, profile.encoderBits,
       profile.encoderType, profile.encoderAbsBits, profile.encoderSource);
-  set("SetAxisDrvReduceTorqueEnable", axis.reduceTorqueEnable.value_or(profile.reduceTorqueEnable) ? 1 : 0);
+  if (!profile.ds402) set("SetAxisDrvReduceTorqueEnable", axis.reduceTorqueEnable.value_or(profile.reduceTorqueEnable) ? 1 : 0);
   set("SetAxisCntrlKp", axis.kp);
   set("SetAxisCntrlKi", axis.ki);
   set("SetAxisCntrlKd", axis.kd);

@@ -10,6 +10,79 @@ cfg=$(realpath "$3")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 templates="$cfg/scripts/jinja2/templates"
+# Offline DS402 planning with the canonical CSP profile and mapped PDOs.
+# Synthetic catalog with only the signals needed by this test.
+servo="$tmp/servo.yaml"
+cat > "$tmp/servo-pdos.yaml" <<'EOF'
+version: 1
+type: EL7211-9014_CSP_ALL
+vendor: 2
+product: 1
+requiresSdoSettings: true
+syncManagers:
+  - id: 2
+    direction: output
+    entries:
+      - {name: driveControl01, pdo: 0x1600, index: 0x7000, subindex: 1, type: U16}
+      - {name: positionSetpoint01, pdo: 0x1601, index: 0x7000, subindex: 2, type: S32}
+  - id: 3
+    direction: input
+    entries:
+      - {name: driveStatus01, pdo: 0x1a00, index: 0x6000, subindex: 1, type: U16}
+      - {name: positionActual01, pdo: 0x1a01, index: 0x6000, subindex: 2, type: U32}
+      - {name: inputs, pdo: 0x1a02, index: 0x6000, subindex: 3, type: U16}
+EOF
+cat > "$servo" <<'EOF'
+version: 1
+ethercat:
+  masters:
+    - id: 0
+      slaves: [{name: servo, type: EL7211-9014_CSP_ALL}]
+axes:
+  - device: servo
+    axis: {id: 1, type: joint, mode: CSP}
+    epics: {name: test}
+    drive: {type: 1, numerator: 1}
+    encoder: {numerator: 1, useAsCSPDrvEnc: true}
+    controller: {Kp: 0, Ki: 0, Kd: 0}
+    trajectory: {axis: {velocity: 10, acceleration: 20, deceleration: 20}}
+    input:
+      limit:
+        forward: ec0.s0.inputs.15
+        backward: ec0.s0.inputs.7
+EOF
+plan_servo() {
+  "$runner" "$1" --plan-axis-parameters "$tmp/servo-pdos.yaml" "$cfg/scripts"
+}
+plan_servo "$servo" > "$tmp/csp.plan"
+while IFS= read -r expected; do
+  grep -Fx "$expected" "$tmp/csp.plan"
+done <<'EOF'
+Cfg.CreateAxis(1,1,1,0)
+Cfg.LinkEcEntryToObject(ec0.s0.driveControl01,ax1.drv.control)
+Cfg.LinkEcEntryToObject(ec0.s0.driveStatus01,ax1.drv.status)
+Cfg.LinkEcEntryToObject(ec0.s0.positionSetpoint01,ax1.drv.position)
+Cfg.LinkEcEntryToObject(ec0.s0.positionActual01,ax1.enc.actpos)
+Cfg.LinkEcEntryToObject(ec0.s0.inputs.15,ax1.mon.highlim)
+Cfg.LinkEcEntryToObject(ec0.s0.inputs.7,ax1.mon.lowlim)
+Cfg.SetAxisDrvScaleDenom(1,1048576)
+Cfg.SetAxisEncScaleDenom(1,1048576)
+Cfg.SetAxisEncBits(1,32)
+Cfg.SetAxisEncAbsBits(1,32)
+Cfg.SelectAxisEncCSPDrv(1,1)
+EOF
+if grep -E 'drv\.(velocity|reducetorque)|SetAxisDrvReduceTorqueEnable' "$tmp/csp.plan"; then
+  exit 1
+fi
+for change in 's/mode: CSP/mode: CSV/' 's/type: 1,/type: 0,/' '/forward:/d' \
+              's/type: 1,/type: 1, setpoint: ec0.s0.positionActual01,/'; do
+  sed "$change" "$servo" > "$tmp/invalid-csp.yaml"
+  if plan_servo "$tmp/invalid-csp.yaml" > "$tmp/rejected.plan"; then
+    echo "Unexpected CSP acceptance for $change" >&2
+    exit 1
+  fi
+  test ! -s "$tmp/rejected.plan"
+done
 # The native loader reads these original encoder files directly. Only the
 # surrounding test topology and base axis are synthetic.
 examples="$cfg/examples/test/multi_encoder/psi/cfg"

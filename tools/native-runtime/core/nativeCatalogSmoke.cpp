@@ -363,7 +363,7 @@ FORWARD=@p@ds.12
 BACKWARD=@p@ds.11
 )";
   }
-  auto shared = resolveLegacyStepperProfile(profileDir.string(), "EL7041");
+  auto shared = resolveSharedAxisProfile(profileDir.string(), "EL7041");
   // Exercise the new native loader directly, without ECB or IOCSH.
   {
     std::ofstream axisFile(profileDir / "axis.yaml");

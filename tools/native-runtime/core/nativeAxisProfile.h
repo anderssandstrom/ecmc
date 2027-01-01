@@ -18,6 +18,7 @@ struct StepperAxisProfile {
   unsigned encoderType = 0, encoderSource = 0, encoderAbsBits = 0;
   bool reduceTorqueEnable = false;
   std::optional<AxisBitMapping> home, interlock;
+  bool ds402 = false, csp = false;
 };
 inline StepperAxisProfile parseStepperAxisProfile(const YAML::Node &root) {
   checkKeys(root, {"version", "name", "hardwareType", "drive", "encoder", "limits"});
@@ -91,6 +92,12 @@ inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
   };
   const HardwareConfig defaults{};
   const auto &cfg = axis ? static_cast<const HardwareConfig &>(*axis) : defaults;
+  if (cfg.csp != profile.csp || (cfg.driveType && *cfg.driveType != unsigned(profile.ds402)))
+    throw std::runtime_error("Axis mode or drive type conflicts with hardware profile");
+  if (profile.ds402 && (cfg.enableBit || cfg.enabledBit || cfg.reduceTorqueBit || cfg.reduceTorqueEnable))
+    throw std::runtime_error("Stepper bit settings unsupported on DS402 drive");
+  if (profile.ds402 && (!cfg.forwardInput || !cfg.backwardInput))
+    throw std::runtime_error("Explicit forward and backward limits required for this DS402 profile");
   const auto control = mapped(cfg.driveControl, profile.control, "output", "U16");
   const auto status = mapped(cfg.driveStatus, profile.status, "input", "U16");
   const auto digital = [&](const std::optional<std::string> &overridePath,
@@ -104,25 +111,30 @@ inline ResolvedStepperAxis resolveStepperAxis(const StepperAxisProfile &profile,
   const auto bits = cfg.encoderBits.value_or(profile.encoderBits);
   if (!bits || bits > integerPdoWidth(position.entry.type))
     throw std::runtime_error("Encoder bits outside PDO width");
-  return {control, status, mapped(cfg.driveSetpoint, profile.setpoint, "output", "S16"),
+  return {control, status, mapped(cfg.driveSetpoint, profile.setpoint, "output", profile.ds402 ? "S32" : "S16"),
     position.path(),
     "", "",
-    bit(control, cfg.enableBit.value_or(profile.enableBit)),
-    bit(status, cfg.enabledBit.value_or(profile.enabledBit)),
-    bit(control, cfg.reduceTorqueBit.value_or(profile.reduceTorqueBit)),
+    profile.ds402 ? control : bit(control, cfg.enableBit.value_or(profile.enableBit)),
+    profile.ds402 ? status : bit(status, cfg.enabledBit.value_or(profile.enabledBit)),
+    profile.ds402 ? std::string{} : bit(control, cfg.reduceTorqueBit.value_or(profile.reduceTorqueBit)),
     digital(cfg.forwardInput, profile.forward),
     digital(cfg.backwardInput, profile.backward),
     digital(cfg.homeInput, profile.home),
     digital(cfg.interlockInput, profile.interlock)};
 }
-// Adapt the existing ecmccfg profile fields to the currently supported EL7041
-// offline planner. PDO paths are validated again against the native catalog.
-inline StepperAxisProfile resolveLegacyStepperProfile(const std::string &directory,
-    const std::string &type) {
+// The hardware script determines the mode. The axis must agree with it.
+inline StepperAxisProfile resolveSharedAxisProfile(const std::string &directory,
+    const std::string &type, bool csp = false) {
   const hwProfile::Fields caps{};
-  const auto drive = hwProfile::resolve(directory,type,type,0,0,1,"drive","CSV","openloop",false,caps);
-  const auto encoder = hwProfile::resolve(directory,type,type,0,0,1,"encoder","CSV","openloop",false,caps);
-  const auto input = hwProfile::resolve(directory,type,type,0,0,1,"input","CSV","openloop",false,caps);
+  const auto mode = csp ? "CSP" : "CSV";
+  const auto drive = hwProfile::resolve(directory,type,type,0,0,1,"drive",mode,"openloop",false,caps);
+  const auto encoder = hwProfile::resolve(directory,type,type,0,0,1,"encoder",mode,"openloop",false,caps);
+  const bool ds402 = drive.at("TYPE") == "1";
+  if (ds402 ? type != "EL7211-9014_CSP_ALL" || !csp :
+              type != "EL7041" || csp || drive.at("TYPE") != "0")
+    throw std::runtime_error("Unsupported native drive profile: " + type);
+  hwProfile::Fields input;
+  if (!ds402) input = hwProfile::resolve(directory,type,type,0,0,1,"input",mode,"openloop",false,caps);
   const auto entry = [](const std::string &path) {
     const std::string prefix = "ec0.s0.";
     if (path.compare(0,prefix.size(),prefix) != 0)
@@ -135,15 +147,22 @@ inline StepperAxisProfile resolveLegacyStepperProfile(const std::string &directo
     if (dot == std::string::npos) throw std::runtime_error("Missing limit bit");
     return AxisBitMapping{value.substr(0,dot),static_cast<unsigned>(std::stoul(value.substr(dot+1)))};
   };
-  if (type != "EL7041" || drive.at("TYPE") != "0" || encoder.at("TYPE") != "0")
-    throw std::runtime_error("Shared profile adapter currently supports EL7041 CSV only");
-  StepperAxisProfile result{type,type,entry(drive.at("CONTROL")),entry(drive.at("STATUS")),
-    entry(drive.at("SETPOINT")),static_cast<unsigned>(std::stoul(drive.at("ENABLE"))),
-    static_cast<unsigned>(std::stoul(drive.at("ENABLED"))),
-    static_cast<unsigned>(std::stoul(drive.at("REDUCE_TORQUE"))),
-    entry(encoder.at("POSITION")),"encoderControl01","encoderStatus01",
-    static_cast<unsigned>(std::stoul(encoder.at("BITS"))),
-    limit(input.at("FORWARD")),limit(input.at("BACKWARD"))};
+  StepperAxisProfile result{};
+  result.name = result.hardwareType = type;
+  result.ds402 = ds402;
+  result.csp = csp;
+  result.control = entry(drive.at("CONTROL"));
+  result.status = entry(drive.at("STATUS"));
+  result.setpoint = entry(drive.at("SETPOINT"));
+  result.encoderPosition = entry(encoder.at("POSITION"));
+  result.encoderBits = std::stoul(encoder.at("BITS"));
+  if (!ds402) {
+    result.enableBit = std::stoul(drive.at("ENABLE"));
+    result.enabledBit = std::stoul(drive.at("ENABLED"));
+    result.reduceTorqueBit = std::stoul(drive.at("REDUCE_TORQUE"));
+    result.forward = limit(input.at("FORWARD"));
+    result.backward = limit(input.at("BACKWARD"));
+  }
   const auto optionalUnsigned = [](const hwProfile::Fields &fields, const std::string &key) {
     const auto found = fields.find(key);
     return found == fields.end() ? 0u : static_cast<unsigned>(std::stoul(found->second));

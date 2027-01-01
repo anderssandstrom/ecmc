@@ -147,12 +147,13 @@ inline YAML::Node loadAxisFile(const YAML::Node &reference, const std::string &s
   const auto source = expandAxisYaml(document, macros);
   checkKeys(source, {"axis", "epics", "drive", "encoder", "controller", "trajectory", "input", "softlimits", "monitoring"});
   const auto meta = source["axis"];
-  checkKeys(meta, {"id", "type"});
+  checkKeys(meta, {"id", "type", "mode"});
   const auto kind = meta["type"].as<std::string>();
   if (kind != "joint" && kind != "virtual")
     throw std::runtime_error("Unsupported legacy axis type: " + kind);
   YAML::Node axis(YAML::NodeType::Map);
   axis["id"] = meta["id"];
+  if (meta["mode"]) axis["mode"] = meta["mode"];
   axis["type"] = kind == "joint" ? "physical" : "virtual";
   if (reference["device"]) axis["device"] = reference["device"];
   if (source["epics"] && source["epics"]["name"])
@@ -516,10 +517,10 @@ inline System loadYaml(const std::string &path, const std::string &profileDirect
     if (axis["encoder"] && axis["encoder"]["homing"])
       common.homing = parseEncoderHoming(axis["encoder"]["homing"]);
     if (type == "physical") {
-      checkKeys(axis, {"id", "type", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller", "input", "encoders"});
+      checkKeys(axis, {"id", "type", "mode", "name", "device", "trajectory", "softlimits", "monitoring", "drive", "encoder", "controller", "input", "encoders"});
       const auto drive = axis["drive"],
                  encoder = axis["encoder"], controller = axis["controller"];
-      checkKeys(drive, {"numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
+      checkKeys(drive, {"type", "numerator", "denominator", "control", "status", "setpoint", "enable", "enabled", "reduceTorque", "reduceTorqueEnable"});
       checkKeys(controller, {"Kp", "Ki", "Kd"});
       system.axes.emplace_back(PhysicalAxis{
         common.id, axis["name"].as<std::string>(),
@@ -531,6 +532,10 @@ inline System loadYaml(const std::string &path, const std::string &profileDirect
       auto &entry = system.axes.back();
       entry.common = common;
       auto &hardware = *entry.hardware;
+      const auto mode = axis["mode"] ? axis["mode"].as<std::string>() : "CSV";
+      if (mode != "CSV" && mode != "CSP") throw std::runtime_error("Expected CSV or CSP axis mode");
+      hardware.csp = mode == "CSP";
+      if (drive["type"]) hardware.driveType = drive["type"].as<unsigned>();
       const auto readString = [](const YAML::Node &n, const char *key, std::optional<std::string> &value) { if (n[key]) value = n[key].as<std::string>(); };
       const auto readBit = [](const YAML::Node &n, const char *key, std::optional<unsigned> &value) { if (n[key]) value = n[key].as<unsigned>(); };
       readString(drive, "control", hardware.driveControl);

@@ -1,3 +1,9 @@
+## Offline CSP planning — 2027-01-01
+
+EL7211-9014_CSP_ALL uses axis.mode CSP, drive.type 1, whole DS402 control/status words and S32 position output. Shared EL72xx profile provides encoder and drive defaults. Explicit limit inputs required. Tests use synthetic PDOs with the pinned shared profile. The companion hardware catalog and deployment example are still unpublished. Physical execution remains guarded.
+
+Previous ECMC a56ef24 passed full builds 53140992925 and hardware-free 53140992894. Local resolver tests passed both CSV/CSP and mismatches. New integration CI unverified. Next verify CI and qualify the mandatory initialization sequence before hardware use.
+
 ## CSP drive validation — 2027-01-01
 
 84cff4f passed full builds 53139191957 (EPICS, native 15/15, OPC UA) and hardware-free 53139191780. All three ecmccfg workflows passed at 6635bcc.
