@@ -101,14 +101,14 @@ inline MotorCatalog loadMotorCatalog(const std::string &path) {
 inline void validateMotorBindings(const Topology &topology, const MotorCatalog &motors) {
   indexDevices(topology);
   for (const auto &master : topology)
-    for (const auto &slave : master.slaves) {
-      if (slave.motorProfile.empty()) continue;
-      const auto found = motors.find(slave.motorProfile);
-      if (found == motors.end())
-        throw std::runtime_error("Unknown motor profile: " + slave.motorProfile);
-      if (found->second.name != slave.motorProfile)
-        throw std::runtime_error("Motor profile identity mismatch");
-      validateMotorCompatibility(found->second, slave);
-    }
+    for (const auto &slave : master.slaves)
+      for (const auto &binding : motorBindings(slave)) {
+        const auto found = motors.find(binding.second);
+        if (found == motors.end())
+          throw std::runtime_error("Unknown motor profile: " + binding.second);
+        if (found->second.name != binding.second)
+          throw std::runtime_error("Motor profile identity mismatch");
+        validateMotorCompatibility(found->second, slave);
+      }
 }
 }

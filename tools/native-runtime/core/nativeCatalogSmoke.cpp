@@ -362,6 +362,84 @@ sdo:
   try { planBus(genericBus, noPolicy, {{"genericMotor", genericMotor}}); }
   catch (const std::runtime_error &) { missingPolicy = true; }
   CHECK(missingPolicy);
+  // Multi-channel hardware is described entirely by catalog data; each channel
+  // has an independent mandatory SDO policy and completion marker.
+  const auto dualCatalog = parseIndividualHardware(YAML::Load(R"(
+version: 1
+type: DualDrive
+vendor: 2
+product: 5
+requiredSdoChannels: [2, 1]
+motorSettingsByChannel:
+  1:
+    requiredSdo: [{index: 0x9000, subindex: 1, type: U16, min: 1}]
+  2:
+    requiredSdo: [{index: 0x9100, subindex: 1, type: U16, min: 1}]
+syncManagers: []
+)"));
+  const MotorCatalog dualMotors{
+    {"first", {"first", "DualDrive", {{0x9000, 1, 200}}}},
+    {"second", {"second", "DualDrive", {{0x9100, 1, 300}}}}
+  };
+  {
+    std::ofstream yaml(yamlPath);
+    yaml << R"(version: 1
+ethercat:
+  masters:
+    - id: 0
+      slaves:
+        - name: dual
+          type: DualDrive
+          motorProfiles: {1: first, 2: second}
+axes: []
+)";
+  }
+  const auto dualSystem = loadYaml(yamlPath.string());
+  std::filesystem::remove(yamlPath);
+  const auto dualPlan = planBus(dualSystem.topology, dualCatalog, dualMotors);
+  const std::vector<std::string> expectedDual{
+    "Cfg.EcSetMaster(0)", "Cfg.EcSlaveVerify(0,0,0x2,0x5)", "Cfg.EcAddSlave(0,0,0x2,0x5)",
+    "Cfg.EcSetSlaveNeedSDOSettings(0,1,1)", "Cfg.EcSetSlaveNeedSDOSettings(0,2,1)",
+    "Cfg.EcAddSdo(0,0x9000,0x1,200,2)", "Cfg.EcSetSlaveSDOSettingsDone(0,1,1)",
+    "Cfg.EcAddSdo(0,0x9100,0x1,300,2)", "Cfg.EcSetSlaveSDOSettingsDone(0,2,1)",
+    "Cfg.EcApplyConfig(1)"};
+  CHECK(dualPlan == expectedDual);
+  auto partialDual = dualSystem.topology;
+  partialDual.front().slaves.front().motorProfiles.erase(2);
+  const auto partialPlan = planBus(partialDual, dualCatalog, dualMotors);
+  CHECK(std::find(partialPlan.begin(), partialPlan.end(), "Cfg.EcSetSlaveNeedSDOSettings(0,2,1)") != partialPlan.end());
+  CHECK(std::find(partialPlan.begin(), partialPlan.end(), "Cfg.EcSetSlaveSDOSettingsDone(0,2,1)") == partialPlan.end());
+  const auto invalidDualPlan = [&](const Topology &topology, const MotorCatalog &catalog) {
+    try { planBus(topology, dualCatalog, catalog); }
+    catch (const std::runtime_error &) { return true; }
+    return false;
+  };
+  auto wrongChannel = dualSystem.topology;
+  wrongChannel.front().slaves.front().motorProfiles.emplace(3, "second");
+  CHECK(invalidDualPlan(wrongChannel, dualMotors));
+  auto conflict = dualSystem.topology;
+  conflict.front().slaves.front().motorProfile = "first";
+  CHECK(invalidDualPlan(conflict, dualMotors));
+  auto crossWrite = dualMotors;
+  crossWrite.at("first").sdo.push_back({0x9100, 1, 500});
+  CHECK(invalidDualPlan(partialDual, crossWrite));
+  auto invalidSecond = dualMotors;
+  invalidSecond.at("second").sdo.front().value = 0;
+  CHECK(invalidDualPlan(dualSystem.topology, invalidSecond));
+  bool blockedDual = false;
+  try { requireExecutableBus(dualSystem.topology, dualCatalog); }
+  catch (const std::runtime_error &) { blockedDual = true; }
+  CHECK(blockedDual);
+  for (const auto *invalid : {"[0]", "[257]", "[1, 1]", "[]", "1"}) {
+    bool rejectedChannels = false;
+    try {
+      parseIndividualHardware(YAML::Load(
+        std::string("version: 1\ntype: DualDrive\nvendor: 2\nproduct: 5\nsyncManagers: []\nrequiredSdoChannels: ") + invalid));
+    } catch (const std::exception &) { rejectedChannels = true; }
+    CHECK(rejectedChannels);
+  }
+  // Existing one-channel catalogs and topology motorProfile syntax remain supported.
+  CHECK(planBus(driveBus, driveCatalog, motors) == expectedDrive);
   // Canonical CSP startup, with a minimal PDO mapping; published catalog is tested separately.
   const auto servoCatalog = parseIndividualHardware(YAML::Load(R"(
 version: 1

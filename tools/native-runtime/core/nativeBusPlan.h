@@ -24,8 +24,8 @@ inline void requireExecutableBus(const Topology &topology, const HardwareCatalog
       const auto &profile = catalog.at(slave.profile);
       if (profile.offlineOnly)
         throw std::runtime_error("Hardware profile is offline-only: " + slave.profile);
-      if (slave.reset || !slave.motorProfile.empty() ||
-          profile.requiresSdoSettings || profile.startup)
+      if (slave.reset || !motorBindings(slave).empty() ||
+          !sdoChannels(profile).empty() || profile.startup)
         throw std::runtime_error("Mandatory SDO settings not implemented for " + slave.name);
       for (const auto &entry : profile.entries)
         if (!supportedExecutablePdoType(entry.type))
@@ -58,14 +58,22 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
   unsigned position = 0;
   for (const auto &slave : topology.front().slaves) {
     const auto &profile = catalog.at(slave.profile);
+    const auto channels = sdoChannels(profile);
+    const auto bindings = motorBindings(slave);
     const auto pos = std::to_string(position++);
     const auto identity = pos + "," + hexField(profile.vendor) + "," + hexField(profile.product);
     plan.push_back("Cfg.EcSlaveVerify(0," + identity + ")");
     if (profile.startup && profile.startup->resetRequired && !slave.reset)
       throw std::runtime_error("Explicit reset opt-in required: " + slave.name);
     if (slave.reset) {
-      if (!(profile.startup && profile.startup->resetRequired) &&
-          !(profile.motorSettings && profile.motorSettings->allowReset && !slave.motorProfile.empty()))
+      // A slave reset affects every channel. Permit a motor-policy reset only
+      // when every required channel is bound and explicitly allows reset.
+      const bool motorReset = !channels.empty() && std::all_of(channels.begin(), channels.end(),
+        [&](unsigned channel) {
+          const auto *policy = motorPolicy(profile, channel);
+          return bindings.count(channel) && policy && policy->allowReset;
+        });
+      if (!(profile.startup && profile.startup->resetRequired) && !motorReset)
         throw std::runtime_error("Reset requires a supported motor profile: " + slave.name);
       plan.push_back("Cfg.EcWriteSdo(" + pos + ",0x1011,0x1,1684107116,4)");
     }
@@ -98,8 +106,8 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
         plan.push_back("Cfg.EcAddEntryAlias(" + pos + "," + entry.name + "," + alias + ")");
       }
     }
-    if (profile.requiresSdoSettings)
-      plan.push_back("Cfg.EcSetSlaveNeedSDOSettings(" + pos + ",1,1)");
+    for (const auto channel : channels)
+      plan.push_back("Cfg.EcSetSlaveNeedSDOSettings(" + pos + "," + std::to_string(channel) + ",1)");
     if (profile.startup) {
       const auto &startup = *profile.startup;
       if (startup.dcAssignActivate)
@@ -111,14 +119,28 @@ inline std::vector<std::string> planBus(const Topology &topology, const Hardware
       for (const auto &sdo : startup.queuedSdo) appendSdo(sdo, false);
       delaySeconds = std::max(delaySeconds, startup.delaySeconds);
     }
-    if (!slave.motorProfile.empty()) {
-      const auto &motor = motors.at(slave.motorProfile);
-      if (!profile.requiresSdoSettings || !profile.motorSettings)
+    std::set<std::pair<unsigned, unsigned>> motorAddresses;
+    for (const auto &binding : bindings) {
+      const auto channel = binding.first;
+      const auto &motor = motors.at(binding.second);
+      const auto *policy = motorPolicy(profile, channel);
+      if (std::find(channels.begin(), channels.end(), channel) == channels.end() || !policy)
         throw std::runtime_error("Missing terminal motor configuration policy: " + slave.name);
-      validateMotorSettings(motor, *profile.motorSettings);
-      for (const auto &sdo : motor.sdo)
+      validateMotorSettings(motor, *policy);
+      for (const auto &sdo : motor.sdo) {
+        const auto address = std::make_pair(sdo.index, sdo.subindex);
+        if (!motorAddresses.insert(address).second)
+          throw std::runtime_error("Multiple motor bindings write the same SDO address");
+        for (const auto other : channels) {
+          if (other == channel) continue;
+          const auto *otherPolicy = motorPolicy(profile, other);
+          if (otherPolicy && std::any_of(otherPolicy->requiredSdo.begin(), otherPolicy->requiredSdo.end(),
+                [&](const MotorSdoRule &rule) { return address == std::make_pair(rule.index, rule.subindex); }))
+            throw std::runtime_error("Motor binding writes another channel's mandatory SDO");
+        }
         appendSdo(StartupSdo{sdo.index, sdo.subindex, sdo.bytes, sdo.value}, false);
-      plan.push_back("Cfg.EcSetSlaveSDOSettingsDone(" + pos + ",1,1)");
+      }
+      plan.push_back("Cfg.EcSetSlaveSDOSettingsDone(" + pos + "," + std::to_string(channel) + ",1)");
     }
   }
   if (delaySeconds) {

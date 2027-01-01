@@ -121,9 +121,12 @@ inline std::vector<std::string> planPhysicalAxisParameters(const PhysicalAxis &a
   const auto &profile = profiles.at(master->slaves.at(address.position).profile);
   const auto &slave = master->slaves.at(address.position);
   const MotorProfile *motor = nullptr;
-  if (!slave.motorProfile.empty() && !motors.empty()) {
-    const auto found = motors.find(slave.motorProfile);
-    if (found == motors.end()) throw std::runtime_error("Unknown motor profile: " + slave.motorProfile);
+  const auto bindings = motorBindings(slave);
+  // Physical-axis planning currently selects drive channel 1.
+  const auto binding = bindings.find(1);
+  if (binding != bindings.end() && !motors.empty()) {
+    const auto found = motors.find(binding->second);
+    if (found == motors.end()) throw std::runtime_error("Unknown motor profile: " + binding->second);
     validateMotorCompatibility(found->second, slave);
     motor = &found->second;
   }

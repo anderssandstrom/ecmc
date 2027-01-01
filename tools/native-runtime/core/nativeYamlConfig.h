@@ -394,20 +394,31 @@ inline System loadYaml(const std::string &path, const std::string &profileDirect
       const auto slaves = master["slaves"];
       if (!slaves.IsSequence()) throw std::runtime_error("Expected slaves sequence");
       for (const auto &slave : slaves) {
-        checkKeys(slave, {"id", "name", "type", "motorProfile", "reset", "count"});
+        checkKeys(slave, {"id", "name", "type", "motorProfile", "motorProfiles", "reset", "count"});
         if (slave["id"] && slave["id"].as<int>() != static_cast<int>(model.slaves.size()))
           throw std::runtime_error("Slave ID must match physical list position");
         const auto count = slave["count"] ? slave["count"].as<int>() : 1;
         if (count < 1 || count > 65536 || model.slaves.size() + count > 65536 ||
             (count > 1 && slave["name"]))
           throw std::runtime_error("Invalid slave count or repeated named terminal");
-        for (int i = 0; i < count; ++i) {
-        model.slaves.push_back({slave["name"] ? slave["name"].as<std::string>() : std::string{}, slave["type"].as<std::string>(),
+        Slave terminal{slave["name"] ? slave["name"].as<std::string>() : std::string{}, slave["type"].as<std::string>(),
           slave["motorProfile"] ? slave["motorProfile"].as<std::string>() : std::string{},
-          slave["reset"] ? slave["reset"].as<bool>() : false});
-        if (slave["motorProfile"] && model.slaves.back().motorProfile.empty())
+          slave["reset"] ? slave["reset"].as<bool>() : false};
+        if (slave["motorProfile"] && terminal.motorProfile.empty())
           throw std::runtime_error("Empty motor profile reference");
+        if (slave["motorProfiles"]) {
+          const auto bindings = slave["motorProfiles"];
+          if (slave["motorProfile"] || !bindings.IsMap() || !bindings.size())
+            throw std::runtime_error("Expected nonempty motorProfiles mapping without motorProfile");
+          for (const auto &binding : bindings) {
+            const auto channel = binding.first.as<unsigned>();
+            const auto name = binding.second.as<std::string>();
+            if (!channel || channel > maxSdoChannels || name.empty() ||
+                !terminal.motorProfiles.emplace(channel, name).second)
+              throw std::runtime_error("Invalid or duplicate motor channel binding");
+          }
         }
+        for (int i = 0; i < count; ++i) model.slaves.push_back(terminal);
       }
       system.topology.push_back(std::move(model));
     }

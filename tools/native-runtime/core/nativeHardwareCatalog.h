@@ -47,7 +47,18 @@ struct HardwareProfile {
   std::optional<StartupConfig> startup;
   std::optional<MotorSettings> motorSettings;
   bool offlineOnly = false;
+  std::vector<unsigned> requiredSdoChannels;
+  std::map<unsigned, MotorSettings> motorSettingsByChannel;
 };
+inline std::vector<unsigned> sdoChannels(const HardwareProfile &profile) {
+  if (profile.requiresSdoSettings) return {1}; // Legacy single-channel schema.
+  return profile.requiredSdoChannels;
+}
+inline const MotorSettings *motorPolicy(const HardwareProfile &profile, unsigned channel) {
+  if (channel == 1 && profile.motorSettings) return &*profile.motorSettings;
+  const auto found = profile.motorSettingsByChannel.find(channel);
+  return found == profile.motorSettingsByChannel.end() ? nullptr : &found->second;
+}
 // Preserve the existing execution allowlist until the new PDO types have
 // been qualified on hardware. Catalog parsing and offline planning can use
 // all types recognized by the shared core datatype parser.
@@ -187,18 +198,50 @@ inline StartupConfig parseStartup(const YAML::Node &node) {
   return result;
 }
 inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
-  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "requiresSdoSettings", "offlineOnly", "startup", "motorSettings", "syncManagers"});
+  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "requiresSdoSettings", "requiredSdoChannels", "offlineOnly", "startup", "motorSettings", "motorSettingsByChannel", "syncManagers"});
   if (root["version"].as<int>() != 1) throw std::runtime_error("Unsupported catalog version");
   const auto name = root["type"].as<std::string>();
   if (name.empty()) throw std::runtime_error("Empty hardware type");
   HardwareProfile profile{root["vendor"].as<uint32_t>(), root["product"].as<uint32_t>()};
   if (root["portWiringCheck"]) profile.portWiringCheck = root["portWiringCheck"].as<bool>();
   if (root["requiresSdoSettings"]) profile.requiresSdoSettings = root["requiresSdoSettings"].as<bool>();
+  if (root["requiredSdoChannels"]) {
+    const auto channels = root["requiredSdoChannels"];
+    if (root["requiresSdoSettings"] || !channels.IsSequence() || !channels.size())
+      throw std::runtime_error("Specify nonempty requiredSdoChannels or requiresSdoSettings, not both");
+    std::set<unsigned> seen;
+    for (const auto &entry : channels) {
+      const auto channel = bounded(entry, maxSdoChannels);
+      if (!channel || !seen.insert(channel).second)
+        throw std::runtime_error("Invalid or duplicate required SDO channel");
+      profile.requiredSdoChannels.push_back(channel);
+    }
+    std::sort(profile.requiredSdoChannels.begin(), profile.requiredSdoChannels.end());
+  }
   if (root["offlineOnly"]) profile.offlineOnly = root["offlineOnly"].as<bool>();
   if (root["startup"]) profile.startup = parseStartup(root["startup"]);
   if (root["motorSettings"]) {
-    if (!profile.requiresSdoSettings) throw std::runtime_error("Motor settings require SDO completion guard");
+    if (!profile.requiresSdoSettings || root["motorSettingsByChannel"])
+      throw std::runtime_error("Legacy motor settings require the single-channel SDO guard");
     profile.motorSettings = parseMotorSettings(root["motorSettings"]);
+  }
+  if (root["motorSettingsByChannel"]) {
+    const auto policies = root["motorSettingsByChannel"];
+    if (!policies.IsMap() || !policies.size())
+      throw std::runtime_error("Expected nonempty motorSettingsByChannel mapping");
+    const auto channels = sdoChannels(profile);
+    std::set<std::pair<unsigned, unsigned>> addresses;
+    for (const auto &item : policies) {
+      const auto channel = bounded(item.first, maxSdoChannels);
+      if (std::find(channels.begin(), channels.end(), channel) == channels.end())
+        throw std::runtime_error("Motor policy channel requires SDO completion guard");
+      auto policy = parseMotorSettings(item.second);
+      for (const auto &rule : policy.requiredSdo)
+        if (!addresses.emplace(rule.index, rule.subindex).second)
+          throw std::runtime_error("Motor policy SDO address shared by multiple channels");
+      if (!profile.motorSettingsByChannel.emplace(channel, std::move(policy)).second)
+        throw std::runtime_error("Duplicate motor policy channel");
+    }
   }
   const auto groups = root["syncManagers"];
   if (!groups.IsSequence()) throw std::runtime_error("Expected syncManagers sequence");
