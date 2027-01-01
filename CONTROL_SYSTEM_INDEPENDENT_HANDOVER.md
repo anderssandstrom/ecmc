@@ -1,3 +1,9 @@
+## CSP drive validation — 2027-01-01
+
+84cff4f passed full builds 53139191957 (EPICS, native 15/15, OPC UA) and hardware-free 53139191780. All three ecmccfg workflows passed at 6635bcc.
+
+New native production-core test validates an unpowered real-axis object with in-memory control/status words, U64 CSP setpoint, F64 primary encoder and U64 secondary encoder. Expect CSP validation to pass with encoder 2 and reject encoder 1 with ERROR_DRV_INVALID_DRV_MODE. This increment awaits CI. No hardware or RT execution. The native EL7041 planner still maps CSV. Next qualify native CSP profile planning separately before physical startup.
+
 ## Shared encoder mask correction — 2027-01-01
 
 Core masks use integer operations through 64 bits, including shifted contiguous masks. Native planning lifts the temporary 53-bit restriction. Absolute fields are limited to 62 bits because getAbsRangeRaw returns signed 2^bits. The full-width register retains existing disabled turn counting. Double positions still have limited precision. Rebuild consumers of the encoder class because the cached wrap span changes its size.

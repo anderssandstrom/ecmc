@@ -11,6 +11,8 @@
 #include "ecmcGlobalsExtern.h"
 #include "ecmcAxisBase.h"
 #include "ecmcEncoder.h"
+#include "ecmcDriveBase.h"
+#include "ecmcErrorsList.h"
 #include <cstring>
 #include <cstdio>
 
@@ -158,7 +160,7 @@ int main() {
   CHECK(!pvtCtrl_->asynReserved());
   CHECK(ecmcNativeVisitPVTResult(2, visitor, nullptr) != 0 && !pvtCtrl_->asynReserved());
   // CSP selection is only valid on a real-axis object before RT. Create
-  // the object without linking hardware, validating the drive or enabling it.
+  // the object without linking hardware or enabling motion.
   CHECK(command("Cfg.CreateAxis(2,1,0,0)"));
   auto *driveAxis = axes[2];
   CHECK(driveAxis && driveAxis->getCSPEnc() == driveAxis->getPrimEnc());
@@ -189,8 +191,42 @@ int main() {
   CHECK(command("Cfg.SelectAxisEncConfig(2,1)"));
   CHECK(driveAxis->getCSPEnc() == second);
   CHECK(driveAxis->getPrimEnc() == first && driveAxis->getConfigEnc() == first);
+  // Distinct feedback types make the drive binding observable. Only the
+  // second encoder matches the integer CSP setpoint. Keep all storage alive
+  // through axis destruction, with no EtherCAT master or RT worker.
+  double primaryPosition = 0;
+  uint64_t drivePosition = 0, targetPosition = 0;
+  uint16_t controlWord = 0, statusWord = 0;
+  const auto signal = [](void *storage, ecmcEcDataType type, int bits) {
+    ecmcDataAccess access;
+    access.identity = storage;
+    access.data = static_cast<uint8_t *>(storage);
+    access.type = type;
+    access.bits = bits;
+    return access;
+  };
+  auto *drive = driveAxis->getDrv();
+  CHECK(drive);
+  CHECK(first->setDataAtIndex(signal(&primaryPosition, ECMC_EC_F64, 64),
+    ECMC_ENCODER_ENTRY_INDEX_ACTUAL_POSITION, -1) == 0);
+  CHECK(second->setDataAtIndex(signal(&drivePosition, ECMC_EC_U64, 64),
+    ECMC_ENCODER_ENTRY_INDEX_ACTUAL_POSITION, -1) == 0);
+  CHECK(drive->setDataAtIndex(signal(&controlWord, ECMC_EC_U16, 16),
+    ECMC_DRIVEBASE_ENTRY_INDEX_CONTROL_WORD, -1) == 0);
+  CHECK(drive->setDataAtIndex(signal(&statusWord, ECMC_EC_U16, 16),
+    ECMC_DRIVEBASE_ENTRY_INDEX_STATUS_WORD, -1) == 0);
+  CHECK(drive->setDataAtIndex(signal(&targetPosition, ECMC_EC_U64, 64),
+    ECMC_DRIVEBASE_ENTRY_INDEX_POSITION_SETPOINT, -1) == 0);
+  drive->setScaleNum(1);
+  CHECK(drive->setScaleDenom(1) == 0);
+  CHECK(command("Cfg.SetAxisLimitSwitchBwdPLCOverride(2,1)"));
+  CHECK(command("Cfg.SetAxisLimitSwitchFwdPLCOverride(2,1)"));
+  CHECK(command("Cfg.SetAxisHomeSwitchPLCOverride(2,1)"));
+  CHECK(driveAxis->validate() == 0);
+  CHECK(driveAxis->getDrvMode() == ECMC_DRV_MODE_CSP);
   CHECK(command("Cfg.SelectAxisEncCSPDrv(2,1)"));
   CHECK(driveAxis->getCSPEnc() == first);
+  CHECK(driveAxis->validate() == ERROR_DRV_INVALID_DRV_MODE);
   CHECK(second->setBits(-1) != 0 && second->setBits(65) != 0);
   CHECK(second->setAbsBits(-1) != 0 && second->setAbsBits(63) != 0);
   CHECK(second->setRawMask(0) != 0 && second->setRawMask(UINT64_MAX ^ 2) != 0);
