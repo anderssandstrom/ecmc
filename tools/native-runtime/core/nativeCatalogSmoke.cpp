@@ -195,6 +195,49 @@ syncManagers:
   const auto mixedIndex = indexPdos(mixedBus, mixed);
   CHECK(resolvePdo(mixedIndex, "device", "enable2", "output", "U16").path() == "ec0.s0.out");
   CHECK(resolvePdo(mixedIndex, "device", "in", "input", "S16").path() == "ec0.s0.in");
+  // New types are available to the offline bus planner, not to hardware startup.
+  const Topology extendedBus{{0, {{"device", "Extended"}}}};
+  for (const std::string type : {"B2", "B3", "B4", "U8", "S8", "F32", "F64",
+                                  "S8_TO_U8", "S16_TO_U16", "S32_TO_U32", "S64_TO_U64"}) {
+    const auto extended = parseIndividualHardware(YAML::Load(
+      "version: 1\ntype: Extended\nvendor: 2\nproduct: 3\nsyncManagers:\n"
+      "  - {id: 3, direction: input, entries: [{name: value, pdo: 0x1a00, "
+      "index: 0x6000, subindex: 1, type: " + type + "}]}\n"));
+    CHECK(planBus(extendedBus, extended).at(2) ==
+          "Cfg.EcAddEntryDT(0,0x2,0x3,2,3,0x1a00,0x6000,0x1," + type + ",value)");
+    CHECK(resolvePdo(indexPdos(extendedBus, extended), "device", "value", "input", type).entry.type == type);
+    bool blocked = false;
+    try { requireExecutableBus(extendedBus, extended); }
+    catch (const std::runtime_error &) { blocked = true; }
+    CHECK(blocked);
+  }
+  CHECK(!supportedPdoType("B5"));
+  CHECK(!supportedPdoType("U24"));
+  CHECK(!supportedPdoType("NONE"));
+  const auto offline = parseIndividualHardware(YAML::Load(
+    "version: 1\ntype: Extended\nvendor: 2\nproduct: 3\nofflineOnly: true\nsyncManagers: []\n"));
+  CHECK(offline.at("Extended").offlineOnly);
+  CHECK(!planBus(extendedBus, offline).empty());
+  bool offlineBlocked = false;
+  try { requireExecutableBus(extendedBus, offline); }
+  catch (const std::runtime_error &error) {
+    offlineBlocked = std::string(error.what()).find("offline-only") != std::string::npos;
+  }
+  CHECK(offlineBlocked);
+  const auto legacyOffline = parseCatalog(YAML::Load(
+    "version: 1\nprofiles:\n  Extended: {vendor: 2, product: 3, offlineOnly: true, entries: []}\n"));
+  CHECK(legacyOffline.at("Extended").offlineOnly);
+  CHECK(planBus(extendedBus, legacyOffline) == planBus(extendedBus, offline));
+  offlineBlocked = false;
+  try { requireExecutableBus(extendedBus, legacyOffline); }
+  catch (const std::runtime_error &) { offlineBlocked = true; }
+  CHECK(offlineBlocked);
+  // Existing profiles and explicitly false flags retain their old behavior.
+  CHECK(!mixed.at("Mixed").offlineOnly);
+  requireExecutableBus(mixedBus, mixed);
+  const auto qualified = parseIndividualHardware(YAML::Load(
+    "version: 1\ntype: Extended\nvendor: 2\nproduct: 3\nofflineOnly: false\nsyncManagers: []\n"));
+  requireExecutableBus(extendedBus, qualified);
   bool rejected = false;
   try { validateProfiles({{0, {{"missing", "unknown"}}}}, catalog); }
   catch (const std::runtime_error &) { rejected = true; }

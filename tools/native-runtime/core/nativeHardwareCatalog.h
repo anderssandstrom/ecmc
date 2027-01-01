@@ -46,10 +46,21 @@ struct HardwareProfile {
   std::vector<PdoEntry> entries;
   std::optional<StartupConfig> startup;
   std::optional<MotorSettings> motorSettings;
+  bool offlineOnly = false;
 };
-inline bool supportedPdoType(const std::string &type) {
+// Preserve the existing execution allowlist until the new PDO types have
+// been qualified on hardware. Catalog parsing and offline planning can use
+// all types recognized by the shared core datatype parser.
+inline bool supportedExecutablePdoType(const std::string &type) {
   return type == "B1" || type == "U16" || type == "S16" ||
     type == "U32" || type == "S32" || type == "U64" || type == "S64";
+}
+inline bool supportedPdoType(const std::string &type) {
+  return supportedExecutablePdoType(type) ||
+    type == "B2" || type == "B3" || type == "B4" ||
+    type == "U8" || type == "S8" || type == "F32" || type == "F64" ||
+    type == "S8_TO_U8" || type == "S16_TO_U16" ||
+    type == "S32_TO_U32" || type == "S64_TO_U64";
 }
 using HardwareCatalog = std::map<std::string, HardwareProfile>;
 inline unsigned bounded(const YAML::Node &node, unsigned max) {
@@ -66,9 +77,10 @@ inline HardwareCatalog parseCatalog(const YAML::Node &root) {
   for (const auto &item : profiles) {
     const auto name = item.first.as<std::string>();
     const auto node = item.second;
-    checkKeys(node, {"vendor", "product", "portWiringCheck", "direction", "syncManager", "entries"});
+    checkKeys(node, {"vendor", "product", "portWiringCheck", "offlineOnly", "direction", "syncManager", "entries"});
     HardwareProfile profile{node["vendor"].as<uint32_t>(), node["product"].as<uint32_t>()};
     if (node["portWiringCheck"]) profile.portWiringCheck = node["portWiringCheck"].as<bool>();
+    if (node["offlineOnly"]) profile.offlineOnly = node["offlineOnly"].as<bool>();
     const auto entries = node["entries"];
     if (!entries.IsSequence()) throw std::runtime_error("Expected entries sequence");
     if (node["direction"]) profile.direction = node["direction"].as<std::string>();
@@ -175,13 +187,14 @@ inline StartupConfig parseStartup(const YAML::Node &node) {
   return result;
 }
 inline HardwareCatalog parseIndividualHardware(const YAML::Node &root) {
-  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "requiresSdoSettings", "startup", "motorSettings", "syncManagers"});
+  checkKeys(root, {"version", "type", "vendor", "product", "portWiringCheck", "requiresSdoSettings", "offlineOnly", "startup", "motorSettings", "syncManagers"});
   if (root["version"].as<int>() != 1) throw std::runtime_error("Unsupported catalog version");
   const auto name = root["type"].as<std::string>();
   if (name.empty()) throw std::runtime_error("Empty hardware type");
   HardwareProfile profile{root["vendor"].as<uint32_t>(), root["product"].as<uint32_t>()};
   if (root["portWiringCheck"]) profile.portWiringCheck = root["portWiringCheck"].as<bool>();
   if (root["requiresSdoSettings"]) profile.requiresSdoSettings = root["requiresSdoSettings"].as<bool>();
+  if (root["offlineOnly"]) profile.offlineOnly = root["offlineOnly"].as<bool>();
   if (root["startup"]) profile.startup = parseStartup(root["startup"]);
   if (root["motorSettings"]) {
     if (!profile.requiresSdoSettings) throw std::runtime_error("Motor settings require SDO completion guard");

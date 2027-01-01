@@ -20,10 +20,17 @@ inline void requireExecutableBus(const Topology &topology, const HardwareCatalog
   validateProfiles(topology, catalog);
   for (const auto &master : topology) {
     if (master.sampleRateHz) throw std::runtime_error("Explicit sample rate is offline-only");
-    for (const auto &slave : master.slaves)
+    for (const auto &slave : master.slaves) {
+      const auto &profile = catalog.at(slave.profile);
+      if (profile.offlineOnly)
+        throw std::runtime_error("Hardware profile is offline-only: " + slave.profile);
       if (slave.reset || !slave.motorProfile.empty() ||
-          catalog.at(slave.profile).requiresSdoSettings || catalog.at(slave.profile).startup)
+          profile.requiresSdoSettings || profile.startup)
         throw std::runtime_error("Mandatory SDO settings not implemented for " + slave.name);
+      for (const auto &entry : profile.entries)
+        if (!supportedExecutablePdoType(entry.type))
+          throw std::runtime_error("PDO type is not qualified for native hardware execution: " + entry.type);
+    }
   }
 }
 // Initial execution target is master zero, matching the existing hardware scripts.
