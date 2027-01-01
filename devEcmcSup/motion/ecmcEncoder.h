@@ -335,7 +335,7 @@ protected:
   double rawPosDoubleOld_;
   double rawPosMultiTurn_;
   double rawPosOffset_;
-  int64_t rawRange_;
+  uint64_t rawRange_;  // inclusive maximum for the unshifted register
   int64_t rawAbsRange_;
   int64_t rawTurns_;
   int64_t rawTurnsOld_;
@@ -474,6 +474,7 @@ protected:
   double delayCompMinTrustedVel_;
   double delayCompMaxDistance_;
   bool allowOverUnderFlow_;
+  double rawWrapSpan_; // 2^bits, computed during configuration
 };
 
 #endif  /* ECMCENCODER_H_ */

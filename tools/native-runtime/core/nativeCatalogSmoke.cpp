@@ -621,13 +621,15 @@ POSITION=@p@pos@channel@
     catch (const std::runtime_error &) { return true; }
     return false;
   };
-  CHECK(rejectedPlan(wide));
-  wide.encoderBits = 54;
-  CHECK(rejectedPlan(wide));
-  wide.encoderBits = 53;
   const auto widePlan = planPhysicalAxisParameters(wide, driveBus, axisHardware, profiles);
-  CHECK(std::find(widePlan.begin(), widePlan.end(), "Cfg.SetAxisEncBits(1,53)") != widePlan.end());
-  wide.encoderBits = 64;
+  CHECK(std::find(widePlan.begin(), widePlan.end(), "Cfg.SetAxisEncBits(1,64)") != widePlan.end());
+  wide.encoderType = 1;
+  wide.encoderAbsBits = 62;
+  CHECK(!rejectedPlan(wide));
+  wide.encoderAbsBits = 63;
+  CHECK(rejectedPlan(wide));
+  wide.encoderType = 0;
+  wide.encoderAbsBits = 0;
   wide.encoderPosition = "ec0.s0.pos32";
   bool badWidth = false;
   try { resolvePhysicalAxis(wide, driveBus, axisHardware, profiles); }
@@ -679,9 +681,9 @@ POSITION=@p@pos@channel@
   CHECK(rejectedPlan(invalidMulti));
   other.encoderDenominator = 10000;
   other.encoderPosition = "ec0.s0.pos64";
-  other.encoderBits = 54;
+  other.encoderBits = 65;
   CHECK(rejectedPlan(invalidMulti));
-  other.encoderBits = 53;
+  other.encoderBits = 64;
   CHECK(!rejectedPlan(invalidMulti));
   multi.additionalEncoders[0].encoderRefAtStartup = 2;
   bool badReference = false;

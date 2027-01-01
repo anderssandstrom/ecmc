@@ -166,15 +166,36 @@ int main() {
   CHECK(command("Cfg.AddAxisEnc(2)"));
   auto *second = driveAxis->getConfigEnc();
   CHECK(second && second != first);
-  CHECK(command("Cfg.SetAxisEncBits(2,53)"));
-  CHECK(second->getBits() == 53);
-  CHECK(second->getRawMask() == (uint64_t{1} << 53) - 1);
+  CHECK(command("Cfg.SetAxisEncBits(2,0)"));
+  CHECK(second->getRawMask() == 0 && second->getBits() == 0);
+  uint64_t expectedMask = 0;
+  for (int width = 1; width <= 64; ++width) {
+    expectedMask = (expectedMask << 1) | 1;
+    CHECK(second->setBits(width) == 0);
+    CHECK(second->getBits() == width && second->getRawMask() == expectedMask);
+    for (int shift = 1; shift <= 64 - width; ++shift) {
+      const auto shifted = expectedMask << shift;
+      CHECK(second->setRawMask(shifted) == 0);
+      CHECK(second->getBits() == width && second->getRawMask() == shifted);
+    }
+  }
+  CHECK(command("Cfg.SetAxisEncRawMask(2,0x8000000000000000)"));
+  CHECK(second->getBits() == 1 && second->getRawMask() == (uint64_t{1} << 63));
+  CHECK(command("Cfg.SetAxisEncBits(2,64)"));
+  CHECK(command("Cfg.SetAxisEncAbsBits(2,62)"));
+  CHECK(second->getRawMask() == UINT64_MAX);
+  CHECK(second->getAbsRangeRaw() == (int64_t{1} << 62));
   CHECK(command("Cfg.SelectAxisEncCSPDrv(2,2)"));
   CHECK(command("Cfg.SelectAxisEncConfig(2,1)"));
   CHECK(driveAxis->getCSPEnc() == second);
   CHECK(driveAxis->getPrimEnc() == first && driveAxis->getConfigEnc() == first);
   CHECK(command("Cfg.SelectAxisEncCSPDrv(2,1)"));
   CHECK(driveAxis->getCSPEnc() == first);
+  CHECK(second->setBits(-1) != 0 && second->setBits(65) != 0);
+  CHECK(second->setAbsBits(-1) != 0 && second->setAbsBits(63) != 0);
+  CHECK(second->setRawMask(0) != 0 && second->setRawMask(UINT64_MAX ^ 2) != 0);
+  CHECK(second->getBits() == 64 && second->getRawMask() == UINT64_MAX);
+  CHECK(second->getAbsBits() == 62);
   delete axes[2]; axes[2] = nullptr;
   // Native teardown removes registry entries before their owners disappear.
   auto descriptor = port.find("ax1.actpos")->getArrayAccess();

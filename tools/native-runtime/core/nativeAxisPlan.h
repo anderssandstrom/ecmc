@@ -66,10 +66,8 @@ inline void appendEncoderSettings(std::vector<std::string> &commands,
   const auto encType = encoder.encoderType.value_or(defaultType);
   const auto encBits = encoder.encoderBits.value_or(defaultBits);
   const auto absBits = encoder.encoderAbsBits.value_or(defaultAbsBits);
-  // setBits builds the raw mask as pow(2, bits) - 1 in double.
-  // A wide PDO can still carry a narrower, exactly representable encoder.
-  if (encBits > std::numeric_limits<double>::digits)
-    throw std::runtime_error("Encoder width exceeds exact core mask precision");
+  if (encBits > 64 || absBits > ECMC_ENC_MAX_ABS_BITS)
+    throw std::runtime_error("Encoder register or absolute width exceeds core limit");
   set("SetAxisEncBits", encBits);
   if (encType > 1 || absBits > encBits || (encType == 1 && absBits == 0))
     throw std::runtime_error("Invalid encoder type or absolute bit count");

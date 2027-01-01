@@ -1,3 +1,9 @@
+## Shared encoder mask correction — 2027-01-01
+
+Core masks use integer operations through 64 bits, including shifted contiguous masks. Native planning lifts the temporary 53-bit restriction. Absolute fields are limited to 62 bits because getAbsRangeRaw returns signed 2^bits. The full-width register retains existing disabled turn counting. Double positions still have limited precision. Rebuild consumers of the encoder class because the cached wrap span changes its size.
+
+Isolated Clang UBSan tests of the changed methods passed all 2,080 contiguous masks, both wrap directions, invalid widths and legacy thresholds. Native core and catalog tests expanded. Prior 08d78ef workflows 53138716814 and 53138716556 were running at last check. Latest CI unverified. Next check full builds and hardware-free tests, then qualify CSP drive binding. Physical startup stays guarded.
+
 ## CSP and encoder validation — 2027-01-01
 
 b101ba9 passed full builds 53125459318 (EPICS, native, OPC UA) and hardware-free 53125459354. Companion ecmccfg 4c0a39c passed all three workflows. This increment awaits CI.

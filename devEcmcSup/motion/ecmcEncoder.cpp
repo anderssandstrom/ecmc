@@ -116,6 +116,8 @@ void ecmcEncoder::initVars() {
   encType_                = ECMC_ENCODER_TYPE_INCREMENTAL;
   rawPosMultiTurn_        = 0;
   rawRange_               = 0;
+  rawWrapSpan_            = 1.0;
+  rawAbsRange_            = 0;
   rawLimit_               = 0;
   rawAbsLimit_            = 0;
   bits_                   = 0;
@@ -536,19 +538,18 @@ int ecmcEncoder::setBits(int bits) {
     // with external source will lead to config error
     bits_             = 0;
     rawRange_         = 0;
+    rawWrapSpan_      = 1.0;
     rawLimit_         = 0;
     totalRawRegShift_ = 0;
     totalRawMask_     = 0;
     return 0;
   }
 
-  int errorCode = setRawMask((uint64_t)(pow(2, bits) - 1));
-
-  if (errorCode) {
-    return errorCode;
+  if (bits < 0 || bits > 64) {
+    return setErrorID(__FILE__, __FUNCTION__, __LINE__, ERROR_ENC_RAW_MASK_INVALID);
   }
-
-  return 0;
+  // Right shift by 0..63, including an exact full-width mask.
+  return setRawMask(UINT64_MAX >> (64 - bits));
 }
 
 int ecmcEncoder::getBits() {
@@ -556,9 +557,9 @@ int ecmcEncoder::getBits() {
 }
 
 int ecmcEncoder::setAbsBits(int absBits) {
-  if (absBits > bits_) {
+  if (absBits < 0 || absBits > ECMC_ENC_MAX_ABS_BITS || absBits > bits_) {
     ecmcRtLoggerLogError(
-      "%s/%s:%d: Encoder abs. bit count invalid. (abs. bits > total bits) (0x%x).\n",
+      "%s/%s:%d: Encoder absolute bit count outside supported range. (0x%x).\n",
       __FILE__,
       __FUNCTION__,
       __LINE__,
@@ -567,13 +568,8 @@ int ecmcEncoder::setAbsBits(int absBits) {
                       ERROR_ENC_ABS_BIT_COUNT_INVALID);
   }
 
-  // if bits_ is not set
-  if (bits_ == 0) {
-    bits_ = absBits;
-  }
-
   absBits_     = absBits;
-  rawAbsRange_ = pow(2, absBits_);
+  rawAbsRange_ = int64_t{1} << absBits_;
   rawAbsLimit_ = rawAbsRange_ * ECMC_OVER_UNDER_FLOW_FACTOR;  // Limit for over/under-flow
   return 0;
 }
@@ -601,11 +597,13 @@ int ecmcEncoder::setRawMask(uint64_t mask) {
   }
 
   bits_     = bitWidth;
-  rawRange_ = pow(2, bits_) - 1;
+  rawRange_ = mask >> trailingZeros;
+  // Powers of two remain exact in double, even for the full 64-bit span.
+  rawWrapSpan_ = std::ldexp(1.0, bits_);
 
   // Limit for over/under-flow
   rawLimit_         = rawRange_ * ECMC_OVER_UNDER_FLOW_FACTOR;
-  totalRawRegShift_ = pow(2, trailingZeros) - 1;
+  totalRawRegShift_ = (uint64_t{1} << trailingZeros) - 1;
   totalRawMask_     = mask;
   return 0;
 }
@@ -725,7 +723,7 @@ int ecmcEncoder::readHwActPos(bool masterOK, bool domainOK) {
                                        rawTurns_,
                                        rawLimit_,
                                        bits_);
-    const double rawWrapSpan = static_cast<double>(rawRange_) + 1.0;
+    const double rawWrapSpan = rawWrapSpan_;
     rawPosMultiTurn_ = static_cast<double>(rawTurns_) * rawWrapSpan +
                        static_cast<double>(rawPosUint_) + rawPosOffset_;
   }
@@ -960,7 +958,7 @@ int ecmcEncoder::readHwLatch(bool domainOK) {
                                           rawTurnsOld_,
                                           rawLimit_,
                                           bits_);
-      const double rawWrapSpan = static_cast<double>(rawRange_) + 1.0;
+      const double rawWrapSpan = rawWrapSpan_;
       rawEncLatchPosMultiTurn_ = static_cast<double>(turns) * rawWrapSpan +
                                  rawEncLatchPos_ + rawPosOffset_;
     }
@@ -1035,7 +1033,7 @@ int ecmcEncoder::readHwTouchProbe(bool domainOK) {
         rawTurnsOld_,
         rawLimit_,
         bits_);
-      const double rawWrapSpan = static_cast<double>(rawRange_) + 1.0;
+      const double rawWrapSpan = rawWrapSpan_;
       rawTouchProbePosMultiTurn_ = static_cast<double>(turns) * rawWrapSpan +
                                    rawTouchProbePos_ + rawPosOffset_;
     }
@@ -1814,7 +1812,6 @@ int ecmcEncoder::countTrailingZerosInMask(uint64_t mask) {
 int ecmcEncoder::countBitWidthOfMask(uint64_t mask, int trailZeros) {
   // Shift away trailing zeros
   mask = mask >> trailZeros;
-  uint64_t maskNoTrailingZeros = mask;
 
   // Count all ones in a "row" (without zeros)
   int ones = 0;
@@ -1825,7 +1822,7 @@ int ecmcEncoder::countBitWidthOfMask(uint64_t mask, int trailZeros) {
   }
 
   // ensure no more ones in more significant part (must be a cont. ones)
-  if (maskNoTrailingZeros > (pow(2, ones) - 1)) {
+  if (mask != 0) {
     return -1;
   }
   return ones;

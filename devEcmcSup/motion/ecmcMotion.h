@@ -2258,7 +2258,9 @@ int setAxisEncType(int axisIndex,
  * instead.
  *
  * \param[in] axisIndex  Axis index.\n
- * \param[in] bits Encoder register bit count.\n
+ * \param[in] bits Register width 1..64, or 0 for an external source.\n
+ * A 64-bit register has no automatic rollover tracking. Engineering\n
+ * positions use double precision and can round large raw counts.\n
  *
  * \return 0 if success or otherwise an error code.\n
  *
@@ -2277,7 +2279,7 @@ int setAxisEncBits(int axisIndex,
  * setAxisEncRawMask() for more information.\n
  *
  * \param[in] axisIndex  Axis index.\n
- * \param[in] bits Encoder register bit count for absolute data.\n
+ * \param[in] bits Absolute width 0..62, bounded by the register width.\n
  *
  * \return 0 if success or otherwise an error code.\n
  *

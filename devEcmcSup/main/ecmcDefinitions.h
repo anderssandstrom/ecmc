@@ -124,6 +124,8 @@ typedef struct {
 
 // Encoders
 #define ECMC_MAX_ENCODERS 8
+// The absolute range in counts (2^bits) must fit getAbsRangeRaw's int64_t.
+#define ECMC_ENC_MAX_ABS_BITS 62
 
 // Monitor drive entries
 #define ECMC_MON_ENTRY_INDEX_LOWLIM 0
