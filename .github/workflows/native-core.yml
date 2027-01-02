@@ -120,7 +120,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: anderssandstrom/ecmccfg
-          ref: 02be12c290f7272e54b1ac8a4a024a379e63973b
+          ref: 394c21dfbc0b2f80d18d9ad7f516763bdc972c99
           path: .ci-deps/ecmccfg
           persist-credentials: false
       - name: Verify native planner against actual ecmccfg profiles
@@ -141,6 +141,11 @@ jobs:
             grep -Fx "Cfg.EcAddSdo($slave,0x8010,0x1,2000,2)" build-logs/shared-motor-plan.log
             grep -Fx "Cfg.EcSetSlaveSDOSettingsDone($slave,1,1)" build-logs/shared-motor-plan.log
           done
+      - name: Verify expanded generated hardware catalog (offline)
+        if: matrix.backend != 'epics'
+        run: |
+          bash tools/native-runtime/check-hardware-catalog.sh \
+            build/native-core/ecmc-native .ci-deps/ecmccfg build-logs
       - name: Build standalone ECB for native configuration integration
         if: matrix.backend != 'epics'
         run: |

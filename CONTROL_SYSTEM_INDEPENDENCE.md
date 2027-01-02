@@ -1,6 +1,24 @@
 # Control-system independence
 
-Baseline: v11.2.5_RC2. Preserve the native EPICS build and its RT callbacks.
+Updated 2027-01-02. Development branch: `control-system-independent` in ECMC and ecmccfg. Baseline: v11.2.5_RC2 (merged history). See [current handover](CONTROL_SYSTEM_INDEPENDENT_HANDOVER.md) for verified commits, qualification limits and next tasks.
+
+## Architecture and compatibility
+
+- One common ECMC motion, EtherCAT, PLC, sequencer, PVT, plugin and parser implementation. The production native build is independent of EPICS/asyn/motor; OPC UA is an optional native control-system adapter, not a separate motion core.
+- The EPICS build retains existing IOCSH startup, record/asyn integration, RT callbacks and compatibility. Compile-time platform and parameter-store selection avoids introducing mandatory native queues, copies, locks or dispatch in the EPICS RT path.
+- Native/OPC UA system configuration is typed YAML interpreted in C++, with inline and existing axis YAML support, multiple encoders, reusable hardware profiles, named devices and declarative PDO/SDO/startup definitions. It does not require IOCSH or Python for production startup. Internally it reuses existing core configuration operations.
+- ecmccfg remains the hardware/axis configuration source of truth. Existing EPICS scripts, Python/Jinja engineering renderer and ECB workflows remain supported. The engineering-only converter derives catalogs from existing scripts, rejecting unsupported constructs rather than guessing. The shared hardware-profile resolver is checked byte-for-byte in CI.
+- The native offline planner supports generic PDO datatypes, multi-channel motor-SDO guards, typed DC timing, watchdogs, reset opt-in, startup delays, endpoint timing and U32 sum checks. New generated catalogs are offline-only. No terminal-specific C++ branches. Full native/EPICS functionality and hardware support are objectives, not yet proven parity.
+
+## Verification and release gates
+
+The full EPICS/native/OPC UA builds at `7f24c3a` passed. Hardware-free tests at that revision passed 107/108; standalone PLC library compilation exceeded its 120-second timeout. ecmccfg `394c21d` passed all three workflows. The next revision adds actual ecmccfg catalog integration to native and OPC UA full-build CI; results pending.
+
+Before lifting physical startup guards: complete conversion audit and unsupported features; implement generic motor/axis channel binding and verification; compare actual startup sequences and hardware behavior with EPICS; exercise shared integration tests (including real motion and EtherCAT timing); measure RT latency/jitter and confirm EPICS regression parity on representative systems. Offline plans are not hardware qualification.
+
+## Historical dependency audit
+
+The original dependency audit below is retained for context, not a current task list.
 
 ## Initial verified dependency audit
 
@@ -17,14 +35,6 @@ Baseline: v11.2.5_RC2. Preserve the native EPICS build and its RT callbacks.
 - Preserve existing EPICS build and use the same motion algorithms for all backends.
 - Native backend must eventually build without EPICS headers or libraries.
 
-## Next steps
-
-1. Inventory concrete asyn references and transitive EPICS includes, including globals, EtherCAT, motion, PLC and plugins.
-2. Establish existing test and hardware timing baselines before runtime changes.
-3. Extract startup-only type/registration boundaries first; prefer compile-time selection and retain existing EPICS code path.
-4. Evaluate standalone platform primitives and native data backend separately. Do not change RT locking without dedicated equivalence tests.
-
-This is an initial audit, not a completed dependency inventory or performance qualification.
 
 ## Production native implementation and verification
 

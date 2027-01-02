@@ -1,3 +1,16 @@
+# Control-system-independent ECMC — current handover
+
+Updated 2027-01-02.
+
+- Branch: `control-system-independent` in both `anderssandstrom/ecmc` and `anderssandstrom/ecmccfg`. Preserve the existing EPICS workflows and full RC2 history. Keep this handover and the [architecture overview](CONTROL_SYSTEM_INDEPENDENCE.md) current after meaningful changes.
+- Latest verified ECMC revision: `7f24c3a`, full EPICS/native/OPC UA builds [passed](https://github.com/anderssandstrom/ecmc/actions/runs/53214283438); [hardware-free](https://github.com/anderssandstrom/ecmc/actions/runs/53214283445) 107/108 passed, test_plc_libraries.py failed on a 120-second standalone compilation timeout, not a PLC assertion. Test unchanged.
+- Latest verified ecmccfg revision: `394c21d`, offline conversion, legacy Jinja and hardware-free workflows all passed. Native and EPICS shared hardware-profile headers are identical.
+- This revision updates the ecmccfg CI pin to `394c21dfbc0b2f80d18d9ad7f516763bdc972c99` and adds actual-catalog integration for both native and OPC UA full builds (new CI pending): EL7062/EL7062_CSP CSV/CSP plans at 1/2 kHz, reset consent, both PDO channels, DC/endpoint timing, queued/immediate SDOs, watchdog, U32 sum checks, canonical channel guards, mixed eight-terminal catalog (50 PDOs, six U64), existing EL7211-9014 CSP example, physical rejection before hardware access. No production or RT code changes. No local execution; GitHub CI only.
+- Next: generic motor profiles/policies and axis/channel bindings for multiple channels, broader conversion of the existing hardware database (audit counts scripts, not terminals), parameterized FAN/DC variants without production Python, the rest of the generic native configuration lifecycle, hardware/RT qualification. Do not remove physical startup guards yet. Keep IOCSH, Python/Jinja, ECB, EPICS RT semantics and native/OPC UA shared core intact.
+- User workflow: direct GitHub connector only, no local execution or Work Mode; avoid CI polling. Verify actual CI before claiming success.
+
+## Development history
+
 ## Declarative DC, endpoint timing and startup sum checks — 2027-01-02
 
 ECMC b471499 full builds 53212814276 and hardware-free 53212814282 passed. ecmccfg 055032c offline conversion 53213613098 passed; audit now 168/876 scripts (not terminals). Remaining Jinja 53213613115 and hardware-free 53213613093 running at last check. Largest rejection groups include missing standalone identity 175, unsupported epicsEnvSet 158, unresolved macro 106, macro/shell expressions 103 and file checks 41; DC timing and multi-channel motor support remain important.
